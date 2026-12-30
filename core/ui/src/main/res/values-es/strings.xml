@@ -818,6 +818,12 @@
     <string name="gesture_double_tap_delay">Añade una breve demora antes de activar un toque simple central.</string>
     <string name="gesture_two_finger_tap">Toque con dos dedos</string>
     <string name="gesture_two_finger_double_tap">Doble toque con dos dedos</string>
+    <string name="gesture_section_image_open">Abrir imagen</string>
+    <string name="gesture_image_open_sub">Elige cómo abrir y ampliar imágenes al leer.</string>
+    <string name="gesture_image_single_tap">Toque simple</string>
+    <string name="gesture_image_double_tap">Doble toque</string>
+    <string name="gesture_image_long_press">Pulsación larga</string>
+    <string name="gesture_image_pinch_zoom">Pellizcar para ampliar</string>
     <string name="gesture_section_hardware">Hardware y opciones</string>
     <string name="gesture_volume_keys">Botones de volumen</string>
     <string name="gesture_invert_volume">Invertir subir / bajar</string>

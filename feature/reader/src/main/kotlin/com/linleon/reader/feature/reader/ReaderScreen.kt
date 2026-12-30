@@ -148,6 +148,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.BookOpen
@@ -4208,6 +4209,7 @@ private fun QuickCollectionsDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ZoomableImageDialog(
     imagePath: String,
@@ -4226,7 +4228,7 @@ private fun ZoomableImageDialog(
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ApplyGlassWindowBlur(enabled = glassEnabled)
         Box(
@@ -4239,7 +4241,18 @@ private fun ZoomableImageDialog(
                         .fillMaxSize()
                         .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useLiquidGlass)
                         .background(semantic.scrim)
-                        .pointerInput(Unit) {
+                        .pointerInput(imagePath) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.05f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                },
+                            )
+                        }.pointerInput(imagePath) {
                             detectTransformGestures { _, pan, zoom, _ ->
                                 scale = (scale * zoom).coerceIn(1f, MAX_IMAGE_ZOOM)
                                 offset = if (scale > 1f) offset + pan else Offset.Zero
@@ -4270,7 +4283,9 @@ private fun ZoomableImageDialog(
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(16.dp),
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout))
+                        .padding(12.dp)
+                        .zIndex(2f),
             )
         }
     }

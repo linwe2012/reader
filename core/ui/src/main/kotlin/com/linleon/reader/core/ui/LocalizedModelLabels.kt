@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.HeadingDetectionMode
 import com.linleon.reader.model.HeadingPreset
+import com.linleon.reader.model.ImageOpenGesture
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.LocalAiModelSpec
@@ -83,6 +84,15 @@ fun VolumeKeyAction.localizedLabel(): String =
         VolumeKeyAction.PAGE_TURN -> stringResource(R.string.gesture_vol_page_turn)
         VolumeKeyAction.CHAPTER_JUMP -> stringResource(R.string.gesture_vol_chapter_jump)
         VolumeKeyAction.BRIGHTNESS -> stringResource(R.string.gesture_vol_brightness)
+    }
+
+@Composable
+fun ImageOpenGesture.localizedLabel(): String =
+    when (this) {
+        ImageOpenGesture.SINGLE_TAP -> stringResource(R.string.gesture_image_single_tap)
+        ImageOpenGesture.DOUBLE_TAP -> stringResource(R.string.gesture_image_double_tap)
+        ImageOpenGesture.LONG_PRESS -> stringResource(R.string.gesture_image_long_press)
+        ImageOpenGesture.PINCH_ZOOM -> stringResource(R.string.gesture_image_pinch_zoom)
     }
 
 @Composable

@@ -828,6 +828,12 @@
     <string name="gesture_double_tap_delay">Adds a short delay before single center taps trigger.</string>
     <string name="gesture_two_finger_tap">Two-finger tap</string>
     <string name="gesture_two_finger_double_tap">Two-finger double-tap</string>
+    <string name="gesture_section_image_open">Open image</string>
+    <string name="gesture_image_open_sub">Choose how to open and enlarge images while reading.</string>
+    <string name="gesture_image_single_tap">Single tap</string>
+    <string name="gesture_image_double_tap">Double tap</string>
+    <string name="gesture_image_long_press">Long press</string>
+    <string name="gesture_image_pinch_zoom">Pinch to zoom</string>
     <string name="gesture_section_hardware">Hardware &amp; options</string>
     <string name="gesture_volume_keys">Volume keys</string>
     <string name="gesture_invert_volume">Invert Up / Down</string>

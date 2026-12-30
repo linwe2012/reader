@@ -818,6 +818,12 @@
     <string name="gesture_double_tap_delay">Ajoute un court délai avant le déclenchement d\'un appui simple au centre.</string>
     <string name="gesture_two_finger_tap">Appui à deux doigts</string>
     <string name="gesture_two_finger_double_tap">Double appui à deux doigts</string>
+    <string name="gesture_section_image_open">Ouvrir l\'image</string>
+    <string name="gesture_image_open_sub">Choisissez comment ouvrir et agrandir les images pendant la lecture.</string>
+    <string name="gesture_image_single_tap">Appui simple</string>
+    <string name="gesture_image_double_tap">Double appui</string>
+    <string name="gesture_image_long_press">Appui long</string>
+    <string name="gesture_image_pinch_zoom">Pincer pour zoomer</string>
     <string name="gesture_section_hardware">Matériel et options</string>
     <string name="gesture_volume_keys">Boutons de volume</string>
     <string name="gesture_invert_volume">Inverser Haut / Bas</string>

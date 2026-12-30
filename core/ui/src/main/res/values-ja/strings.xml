@@ -812,6 +812,12 @@
     <string name="gesture_double_tap_delay">中央のシングルタップにわずかな遅延が加わります。</string>
     <string name="gesture_two_finger_tap">2 本指タップ</string>
     <string name="gesture_two_finger_double_tap">2 本指ダブルタップ</string>
+    <string name="gesture_section_image_open">画像を開く</string>
+    <string name="gesture_image_open_sub">読書中に画像を拡大表示する操作を選びます。</string>
+    <string name="gesture_image_single_tap">シングルタップ</string>
+    <string name="gesture_image_double_tap">ダブルタップ</string>
+    <string name="gesture_image_long_press">長押し</string>
+    <string name="gesture_image_pinch_zoom">ピンチズーム</string>
     <string name="gesture_section_hardware">ハードウェアとオプション</string>
     <string name="gesture_volume_keys">音量ボタン</string>
     <string name="gesture_invert_volume">音量の上下を反転</string>

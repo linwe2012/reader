@@ -81,6 +81,7 @@ class ReaderGesturesTest {
                     volumeKeyAction = VolumeKeyAction.CHAPTER_JUMP,
                     invertVolumeKeys = true,
                     mirrorInRtl = false,
+                    imageOpenGestures = setOf(ImageOpenGesture.SINGLE_TAP, ImageOpenGesture.DOUBLE_TAP),
                 )
 
         val encoded = ReaderGestureCodec.encode(custom)
@@ -88,10 +89,21 @@ class ReaderGesturesTest {
         assertEquals(custom, decoded)
         assertEquals(ReaderGestureConfig(), ReaderGestureCodec.decode("bad-payload"))
 
-        val legacyEncoded = encoded.substringBeforeLast(";")
+        val emptyImageGestures = custom.copy(imageOpenGestures = emptySet())
         assertEquals(
-            ReaderGestureConfig.DEFAULT_TOP_GUARD_DP,
-            ReaderGestureCodec.decode(legacyEncoded).topEdgeGuardDp,
+            emptySet<ImageOpenGesture>(),
+            ReaderGestureCodec.decode(ReaderGestureCodec.encode(emptyImageGestures)).imageOpenGestures,
+        )
+
+        val legacy16FieldEncoded = encoded.split(";").take(16).joinToString(";")
+        val decodedLegacy16 = ReaderGestureCodec.decode(legacy16FieldEncoded)
+        assertEquals(ReaderGestureConfig.DEFAULT_TOP_GUARD_DP, decodedLegacy16.topEdgeGuardDp)
+        assertEquals(ReaderGestureConfig.DEFAULT_IMAGE_OPEN_GESTURES, decodedLegacy16.imageOpenGestures)
+
+        val legacy17FieldEncoded = encoded.split(";").take(17).joinToString(";")
+        assertEquals(
+            ReaderGestureConfig.DEFAULT_IMAGE_OPEN_GESTURES,
+            ReaderGestureCodec.decode(legacy17FieldEncoded).imageOpenGestures,
         )
     }
 

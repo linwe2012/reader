@@ -818,6 +818,12 @@
     <string name="gesture_double_tap_delay">会为单击中央区域增加极短延迟。</string>
     <string name="gesture_two_finger_tap">双指单击</string>
     <string name="gesture_two_finger_double_tap">双指双击</string>
+    <string name="gesture_section_image_open">打开图片</string>
+    <string name="gesture_image_open_sub">选择阅读时放大查看图片的触发方式。</string>
+    <string name="gesture_image_single_tap">单击</string>
+    <string name="gesture_image_double_tap">双击</string>
+    <string name="gesture_image_long_press">长按</string>
+    <string name="gesture_image_pinch_zoom">双指捏合缩放</string>
     <string name="gesture_section_hardware">按键与选项</string>
     <string name="gesture_volume_keys">音量键</string>
     <string name="gesture_invert_volume">反转音量上/下键</string>

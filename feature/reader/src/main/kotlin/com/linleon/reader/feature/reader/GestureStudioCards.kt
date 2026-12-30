@@ -49,15 +49,19 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.ChevronsLeft
 import com.composables.icons.lucide.ChevronsRight
+import com.composables.icons.lucide.Hand
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize2
 import com.composables.icons.lucide.Moon
+import com.composables.icons.lucide.MousePointerClick
 import com.composables.icons.lucide.PanelTopBottomDashed
+import com.composables.icons.lucide.Pointer
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Type
 import com.composables.icons.lucide.Volume2
+import com.composables.icons.lucide.ZoomIn
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
@@ -66,6 +70,7 @@ import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.EdgeDragAction
+import com.linleon.reader.model.ImageOpenGesture
 import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderActionCategory
 import com.linleon.reader.model.ReaderGestureConfig
@@ -224,6 +229,34 @@ internal fun MultiTouchCard(
             icon = config.twoFingerDoubleTap.pickerIconOrNull(),
             chrome = chrome,
             onClick = onPickTwoFingerDouble,
+        )
+    }
+}
+
+@Composable
+internal fun ImageOpenGesturesCard(
+    config: ReaderGestureConfig,
+    chrome: QuietChromeTokens,
+    onToggleGesture: (ImageOpenGesture) -> Unit,
+) {
+    QuietGroupCard(chrome = chrome) {
+        Text(
+            text = stringResource(UiR.string.gesture_section_image_open),
+            style = MaterialTheme.typography.titleSmall,
+            color = chrome.ink,
+        )
+        Text(
+            text = stringResource(UiR.string.gesture_image_open_sub),
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+        PickerTileGrid(
+            items = ImageOpenGesture.entries.toList(),
+            chrome = chrome,
+            isSelected = { it in config.imageOpenGestures },
+            labelOf = { it.localizedLabel() },
+            iconOf = { it.pickerIcon() },
+            onSelect = onToggleGesture,
         )
     }
 }
@@ -491,6 +524,7 @@ private fun PickerActionTile(
     Box(
         modifier =
             modifier
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(13.dp))
                 .background(bg)
                 .border(borderWidth, borderColor, RoundedCornerShape(13.dp))
@@ -676,6 +710,14 @@ private fun VolumeKeyAction.pickerIcon(): ImageVector =
         VolumeKeyAction.PAGE_TURN -> Lucide.BookOpen
         VolumeKeyAction.CHAPTER_JUMP -> Lucide.ChevronsRight
         VolumeKeyAction.BRIGHTNESS -> Lucide.Sun
+    }
+
+private fun ImageOpenGesture.pickerIcon(): ImageVector =
+    when (this) {
+        ImageOpenGesture.SINGLE_TAP -> Lucide.Pointer
+        ImageOpenGesture.DOUBLE_TAP -> Lucide.MousePointerClick
+        ImageOpenGesture.LONG_PRESS -> Lucide.Hand
+        ImageOpenGesture.PINCH_ZOOM -> Lucide.ZoomIn
     }
 
 @Composable

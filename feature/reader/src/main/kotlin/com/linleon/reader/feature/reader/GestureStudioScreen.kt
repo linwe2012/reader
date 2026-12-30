@@ -264,6 +264,22 @@ fun GestureStudioScreen(
                         onPickTwoFingerDouble = { activePicker = GesturePickerTarget.TwoFingerDoubleTap },
                     )
 
+                    ImageOpenGesturesCard(
+                        config = pageConfig,
+                        chrome = chrome,
+                        onToggleGesture = { gesture ->
+                            updateConfigFor(pageVertical) { current ->
+                                val next =
+                                    if (gesture in current.imageOpenGestures) {
+                                        current.imageOpenGestures - gesture
+                                    } else {
+                                        current.imageOpenGestures + gesture
+                                    }
+                                current.copy(imageOpenGestures = next)
+                            }
+                        },
+                    )
+
                     VolumeAndOptionsCard(
                         config = pageConfig,
                         chrome = chrome,

@@ -52,6 +52,16 @@ enum class VolumeKeyAction(
     BRIGHTNESS("Adjust brightness"),
 }
 
+/** Gestures that can open or enlarge an inline image while reading. */
+enum class ImageOpenGesture(
+    val label: String,
+) {
+    SINGLE_TAP("Single tap"),
+    DOUBLE_TAP("Double tap"),
+    LONG_PRESS("Long press"),
+    PINCH_ZOOM("Pinch to zoom"),
+}
+
 /** Normalized 3x3 grid cells representing clickable areas of the reading viewport. */
 enum class TapGridCell {
     TOP_LEFT,
@@ -97,6 +107,7 @@ data class ReaderGestureConfig(
     val volumeKeyAction: VolumeKeyAction = VolumeKeyAction.PAGE_TURN,
     val invertVolumeKeys: Boolean = false,
     val mirrorInRtl: Boolean = true,
+    val imageOpenGestures: Set<ImageOpenGesture> = DEFAULT_IMAGE_OPEN_GESTURES,
 ) {
     /** Returns a copy with split ratios and strip widths clamped to safe non-overlapping ranges. */
     fun sanitized(): ReaderGestureConfig {
@@ -154,6 +165,13 @@ data class ReaderGestureConfig(
         const val MIN_TOP_GUARD_DP = 0
         const val MAX_TOP_GUARD_DP = 64
         const val DEFAULT_TOP_GUARD_DP = 5
+
+        val DEFAULT_IMAGE_OPEN_GESTURES: Set<ImageOpenGesture> =
+            setOf(
+                ImageOpenGesture.DOUBLE_TAP,
+                ImageOpenGesture.LONG_PRESS,
+                ImageOpenGesture.PINCH_ZOOM,
+            )
 
         fun defaultBalancedGrid(): Map<TapGridCell, ReaderAction> =
             mapOf(
@@ -407,6 +425,7 @@ object ReaderGestureCodec {
             safe.invertVolumeKeys.toString(),
             safe.mirrorInRtl.toString(),
             safe.topEdgeGuardDp.toString(),
+            encodeImageOpenGestures(safe.imageOpenGestures),
         ).joinToString(FIELD_SEP)
     }
 
@@ -436,7 +455,24 @@ object ReaderGestureCodec {
                     .getOrNull(IDX_TOP_GUARD)
                     ?.toIntOrNull()
                     ?: ReaderGestureConfig.DEFAULT_TOP_GUARD_DP,
+            imageOpenGestures = decodeImageOpenGestures(parts.getOrNull(IDX_IMAGE_OPEN_GESTURES)),
         ).sanitized()
+    }
+
+    private fun encodeImageOpenGestures(gestures: Set<ImageOpenGesture>): String =
+        if (gestures.isEmpty()) {
+            NONE_SENTINEL
+        } else {
+            gestures.sortedBy { it.ordinal }.joinToString(ENTRY_SEP) { it.name }
+        }
+
+    private fun decodeImageOpenGestures(raw: String?): Set<ImageOpenGesture> {
+        if (raw.isNullOrBlank()) return ReaderGestureConfig.DEFAULT_IMAGE_OPEN_GESTURES
+        if (raw == NONE_SENTINEL) return emptySet()
+        return raw
+            .split(ENTRY_SEP)
+            .mapNotNull { name -> runCatching { ImageOpenGesture.valueOf(name) }.getOrNull() }
+            .toSet()
     }
 
     private fun decodeGrid(raw: String): Map<TapGridCell, ReaderAction> {
@@ -474,4 +510,6 @@ object ReaderGestureCodec {
     private const val IDX_VOLUME_INVERT = 14
     private const val IDX_MIRROR_RTL = 15
     private const val IDX_TOP_GUARD = 16
+    private const val IDX_IMAGE_OPEN_GESTURES = 17
+    private const val NONE_SENTINEL = "NONE"
 }

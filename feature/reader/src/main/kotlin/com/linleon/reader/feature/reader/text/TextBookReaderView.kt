@@ -155,6 +155,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietGlassLensBackdropState
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.quietGlassBackground
@@ -182,6 +183,7 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
+import com.linleon.reader.model.ImageOpenGesture
 import com.linleon.reader.model.IrBorderStyleKind
 import com.linleon.reader.model.IrCssLength
 import com.linleon.reader.model.IrCssLengthUnit
@@ -197,6 +199,7 @@ import com.linleon.reader.model.IrWritingDirection
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderAction
+import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TapGridCell
@@ -773,6 +776,7 @@ fun TextBookReaderView(
     var readerWindowOrigin by remember { mutableStateOf(Offset.Zero) }
     val blockHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
     val linkHitTargets = remember { mutableMapOf<String, BlockTextHitTarget>() }
+    val imageHitTargets = remember { mutableMapOf<String, ImageBlockHitTarget>() }
     val latestOnLiveGuideGeometryChanged by rememberUpdatedState(onLiveGuideGeometryChanged)
     val trackBlockTargets = isTtsPlayerActive || isLayoutDragging
     var layoutGeometryVersion by remember { mutableIntStateOf(0) }
@@ -889,6 +893,9 @@ fun TextBookReaderView(
                         var lastSentenceTapMs = 0L
                         var lastSentenceTapLine = -1
                         var pendingSentenceTapJob: Job? = null
+                        var lastImageTapMs = 0L
+                        var lastImageTapPath = ""
+                        var pendingImageTapJob: Job? = null
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             if (isSelectionToolbarVisible || latestHasActiveFootnotePreview || latestHasActiveZoomedImage) {
@@ -1089,6 +1096,54 @@ fun TextBookReaderView(
                                                 }
                                             }
                                             break
+                                        }
+                                        val tappedImageHit =
+                                            hitTestImageAtRootPoint(
+                                                rootPoint = readerRootOrigin + Offset(releasedAtX, releasedAtY),
+                                                targets = imageHitTargets.values,
+                                            )
+                                        if (tappedImageHit != null) {
+                                            val openMethods = cfg.imageOpenGestures
+                                            if (ImageOpenGesture.SINGLE_TAP in openMethods) {
+                                                pendingImageTapJob?.cancel()
+                                                pendingImageTapJob = null
+                                                pendingCenterJob?.cancel()
+                                                pendingCenterJob = null
+                                                lastImageTapMs = 0L
+                                                lastImageTapPath = ""
+                                                activeZoomedImage = tappedImageHit.toActiveZoomedImage()
+                                                break
+                                            }
+                                            if (ImageOpenGesture.DOUBLE_TAP in openMethods) {
+                                                if (now - lastImageTapMs < SENTENCE_DOUBLE_TAP_MS &&
+                                                    lastImageTapPath == tappedImageHit.resourcePath
+                                                ) {
+                                                    pendingImageTapJob?.cancel()
+                                                    pendingImageTapJob = null
+                                                    pendingCenterJob?.cancel()
+                                                    pendingCenterJob = null
+                                                    lastImageTapMs = 0L
+                                                    lastImageTapPath = ""
+                                                    activeZoomedImage = tappedImageHit.toActiveZoomedImage()
+                                                } else {
+                                                    lastImageTapMs = now
+                                                    lastImageTapPath = tappedImageHit.resourcePath
+                                                    pendingImageTapJob?.cancel()
+                                                    pendingImageTapJob =
+                                                        scope.launch {
+                                                            delay(SENTENCE_DOUBLE_TAP_MS)
+                                                            lastImageTapMs = 0L
+                                                            lastImageTapPath = ""
+                                                            runNormalTap()
+                                                        }
+                                                }
+                                                break
+                                            }
+                                        } else if (pendingImageTapJob != null) {
+                                            pendingImageTapJob?.cancel()
+                                            pendingImageTapJob = null
+                                            lastImageTapMs = 0L
+                                            lastImageTapPath = ""
                                         }
                                         if (latestIsTtsPlayerActive) {
                                             val hit =
@@ -1612,6 +1667,9 @@ fun TextBookReaderView(
                                             blockHitTargets = if (isActivePage) blockHitTargets else null,
                                             linkHitTargetKey = if (isInteractiveCurrentPage) "p_${pageIdx}_${block.index}" else "",
                                             linkHitTargets = if (isInteractiveCurrentPage) linkHitTargets else null,
+                                            imageHitTargetKey = if (isInteractiveCurrentPage) "p_${pageIdx}_${block.index}" else "",
+                                            imageHitTargets = if (isInteractiveCurrentPage) imageHitTargets else null,
+                                            imageOpenGestures = settings.effectiveGestureConfig(settings.readingMode).imageOpenGestures,
                                             onLayoutMeasured =
                                                 if (isActivePage && isLayoutDragging) {
                                                     ({ layoutGeometryVersion++ })
@@ -2297,6 +2355,9 @@ fun TextBookReaderView(
                                         blockHitTargets = if (trackBlockTargets) blockHitTargets else null,
                                         linkHitTargetKey = "v_${start + index}",
                                         linkHitTargets = linkHitTargets,
+                                        imageHitTargetKey = "v_${start + index}",
+                                        imageHitTargets = imageHitTargets,
+                                        imageOpenGestures = settings.effectiveGestureConfig(settings.readingMode).imageOpenGestures,
                                         onLayoutMeasured = if (isLayoutDragging) ({ layoutGeometryVersion++ }) else null,
                                         isUsingNativeIrEngine = isUsingNativeIrEngine,
                                         irEmbeddedFonts = irEmbeddedFonts,
@@ -2456,54 +2517,65 @@ internal fun ImageViewerCloseButton(
     modifier: Modifier = Modifier,
 ) {
     val contentDesc = stringResource(com.linleon.reader.core.ui.R.string.reader_close_zoom_cd)
-    if (useLiquidGlass) {
-        Box(
-            modifier =
-                modifier
-                    .size(44.dp)
-                    .quietLiquidGlassLensBackdropPanel(
-                        backdrop = lensBackdrop,
-                        shape = CircleShape,
-                        surfaceColor = Color(0xFF1C1C1E),
-                        isDark = true,
-                        shadowRadius = 10.dp,
-                    ).clip(CircleShape)
-                    .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Lucide.X,
-                contentDescription = contentDesc,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    } else {
-        Box(
-            modifier =
-                modifier
-                    .size(44.dp)
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black,
-                        spotColor = Color.Black,
-                    ).clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)), CircleShape)
-                    .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Lucide.X,
-                contentDescription = contentDesc,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-            )
+    val glassPolicy = LocalQuietGlassRuntimePolicy.current
+    val useGlassBackdrop = useLiquidGlass && (glassPolicy?.allowLiveRefraction != false)
+    Box(
+        modifier =
+            modifier
+                .zIndex(2f)
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (useGlassBackdrop) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(44.dp)
+                        .quietLiquidGlassLensBackdropPanel(
+                            backdrop = lensBackdrop,
+                            shape = CircleShape,
+                            surfaceColor = Color(0xFF1C1C1E),
+                            isDark = true,
+                            shadowRadius = 10.dp,
+                        ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.X,
+                    contentDescription = contentDesc,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .size(44.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.Black,
+                            spotColor = Color.Black,
+                        ).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.X,
+                    contentDescription = contentDesc,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IrImageZoomDialog(
     active: ActiveZoomedImage,
@@ -2597,7 +2669,7 @@ private fun IrImageZoomDialog(
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout))
                         .padding(12.dp),
             )
             if (active.caption.isNotBlank() && scale <= 1.05f) {
@@ -2960,6 +3032,9 @@ private fun SingleBlockView(
     blockHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
     linkHitTargetKey: String = "",
     linkHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
+    imageHitTargetKey: String = "",
+    imageHitTargets: MutableMap<String, ImageBlockHitTarget>? = null,
+    imageOpenGestures: Set<ImageOpenGesture> = ReaderGestureConfig.DEFAULT_IMAGE_OPEN_GESTURES,
     onLayoutMeasured: (() -> Unit)? = null,
     measurementKey: Int = block.index,
     isUsingNativeIrEngine: Boolean = false,
@@ -3162,7 +3237,10 @@ private fun SingleBlockView(
                         bodyStyle = bodyStyle,
                         baseFontSizeSp = baseFontSizeSp,
                         wrapCodeBlocks = wrapCodeBlocks,
-                        modifier = Modifier.fillMaxWidth().then(typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles)),
+                        modifier =
+                            Modifier.fillMaxWidth().then(
+                                typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles),
+                            ),
                     )
                     return@LayoutGroupContainer
                 }
@@ -3226,7 +3304,10 @@ private fun SingleBlockView(
                             annotated = annotated,
                         )
                     },
-                    modifier = Modifier.fillMaxWidth().then(typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles)),
+                    modifier =
+                        Modifier.fillMaxWidth().then(
+                            typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles),
+                        ),
                 )
             }
             is TextBlock.ListItem -> {
@@ -3345,15 +3426,30 @@ private fun SingleBlockView(
                 }
                 val latestBitmap by rememberUpdatedState(bitmap)
                 val latestOnRequestImageZoom by rememberUpdatedState(onRequestImageZoom)
+                val latestImageOpenGestures by rememberUpdatedState(imageOpenGestures)
                 val haptic = LocalHapticFeedback.current
+                val trackImageHitTarget = imageHitTargetKey.isNotEmpty() && imageHitTargets != null
+                DisposableEffect(imageHitTargetKey, imageHitTargets) {
+                    onDispose {
+                        if (imageHitTargetKey.isNotEmpty()) {
+                            imageHitTargets?.remove(imageHitTargetKey)
+                        }
+                    }
+                }
+                val enablePointerImageOpen =
+                    onRequestImageZoom != null &&
+                        (ImageOpenGesture.LONG_PRESS in imageOpenGestures || ImageOpenGesture.PINCH_ZOOM in imageOpenGestures)
                 val imageGestureModifier =
-                    if (onRequestImageZoom != null) {
+                    if (enablePointerImageOpen) {
                         Modifier.pointerInput(block.resourcePath) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                val openMethods = latestImageOpenGestures
+                                val allowLongPress = ImageOpenGesture.LONG_PRESS in openMethods
+                                val allowPinchZoom = ImageOpenGesture.PINCH_ZOOM in openMethods
                                 var cumulativeZoom = 1f
                                 var triggered = false
-                                var longPressEligible = true
+                                var longPressEligible = allowLongPress
                                 val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
                                 val touchSlop = viewConfiguration.touchSlop
                                 val downTimeMs = System.currentTimeMillis()
@@ -3386,20 +3482,22 @@ private fun SingleBlockView(
                                     if (pressedCount == 0) break
                                     if (pressedCount >= 2) {
                                         longPressEligible = false
-                                        val zoomChange = event.calculateZoom()
-                                        if (zoomChange > 0f && zoomChange.isFinite()) {
-                                            cumulativeZoom *= zoomChange
-                                        }
-                                        event.changes.forEach { it.consume() }
-                                        if (!triggered && cumulativeZoom >= 1.10f) {
-                                            triggered = true
-                                            latestOnRequestImageZoom?.invoke(
-                                                ActiveZoomedImage(
-                                                    resourcePath = block.resourcePath,
-                                                    caption = block.caption.ifBlank { block.alt },
-                                                    previewBitmap = latestBitmap,
-                                                ),
-                                            )
+                                        if (allowPinchZoom) {
+                                            val zoomChange = event.calculateZoom()
+                                            if (zoomChange > 0f && zoomChange.isFinite()) {
+                                                cumulativeZoom *= zoomChange
+                                            }
+                                            event.changes.forEach { it.consume() }
+                                            if (!triggered && cumulativeZoom >= 1.10f) {
+                                                triggered = true
+                                                latestOnRequestImageZoom?.invoke(
+                                                    ActiveZoomedImage(
+                                                        resourcePath = block.resourcePath,
+                                                        caption = block.caption.ifBlank { block.alt },
+                                                        previewBitmap = latestBitmap,
+                                                    ),
+                                                )
+                                            }
                                         }
                                     } else if (triggered) {
                                         event.changes.forEach { it.consume() }
@@ -3445,11 +3543,35 @@ private fun SingleBlockView(
                                     else ->
                                         Modifier.fillMaxWidth().heightIn(max = 420.dp)
                                 }
+                            val hitTrackModifier =
+                                if (trackImageHitTarget) {
+                                    Modifier.onGloballyPositioned { coords ->
+                                        val origin = coords.positionInRoot()
+                                        val sz = coords.size
+                                        if (sz.width > 0 && sz.height > 0) {
+                                            imageHitTargets[imageHitTargetKey] =
+                                                ImageBlockHitTarget(
+                                                    resourcePath = block.resourcePath,
+                                                    caption = block.caption.ifBlank { block.alt },
+                                                    previewBitmap = latestBitmap,
+                                                    boundsInRoot =
+                                                        Rect(
+                                                            left = origin.x,
+                                                            top = origin.y,
+                                                            right = origin.x + sz.width,
+                                                            bottom = origin.y + sz.height,
+                                                        ),
+                                                )
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                }
                             Image(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = block.alt.ifBlank { block.caption },
                                 contentScale = ContentScale.Fit,
-                                modifier = imgModifier,
+                                modifier = imgModifier.then(hitTrackModifier),
                             )
                         } else if (block.alt.isNotBlank()) {
                             Text(
@@ -3803,7 +3925,18 @@ private fun rememberInlineMathRender(
     if (bitmaps.isEmpty()) {
         return InlineMathRenderResult(baseAnnotated, emptyMap())
     }
-    return remember(text, spans, mathSpans, bitmaps, baseFontSizeSp, accentColor, codeBg, density, respectPublisherStyles, irEmbeddedFonts) {
+    return remember(
+        text,
+        spans,
+        mathSpans,
+        bitmaps,
+        baseFontSizeSp,
+        accentColor,
+        codeBg,
+        density,
+        respectPublisherStyles,
+        irEmbeddedFonts,
+    ) {
         val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size)
         val nonMathSpans = spans.filter { it.mathSource.isNullOrBlank() }
         val len = text.length
@@ -4753,6 +4886,25 @@ private data class LinkHitResult(
     val annotation: String,
     val anchorRectInRoot: Rect,
 )
+
+private data class ImageBlockHitTarget(
+    val resourcePath: String,
+    val caption: String,
+    val previewBitmap: Bitmap?,
+    val boundsInRoot: Rect,
+) {
+    fun toActiveZoomedImage(): ActiveZoomedImage =
+        ActiveZoomedImage(
+            resourcePath = resourcePath,
+            caption = caption,
+            previewBitmap = previewBitmap,
+        )
+}
+
+private fun hitTestImageAtRootPoint(
+    rootPoint: Offset,
+    targets: Collection<ImageBlockHitTarget>,
+): ImageBlockHitTarget? = targets.firstOrNull { it.boundsInRoot.contains(rootPoint) }
 
 private fun hitTestLinkAtRootPoint(
     rootPoint: Offset,
