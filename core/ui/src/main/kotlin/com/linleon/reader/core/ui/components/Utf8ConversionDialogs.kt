@@ -101,33 +101,31 @@ fun ConvertToUtf8Dialog(
             HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
-                QuietGroupCard(chrome = chrome) {
-                    Text(
-                        text = stringResource(R.string.utf8_current_encoding, bookTitle, sourceCharsetName),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = chrome.ink,
-                    )
-                    Text(
-                        text =
-                            if (isConverting) {
-                                stringResource(R.string.utf8_converting_verifying)
-                            } else {
-                                stringResource(R.string.utf8_convert_benefit_body)
-                            },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                    Text(
-                        text = stringResource(R.string.utf8_external_copy_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.utf8_current_encoding, bookTitle, sourceCharsetName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                )
+                Text(
+                    text =
+                        if (isConverting) {
+                            stringResource(R.string.utf8_converting_verifying)
+                        } else {
+                            stringResource(R.string.utf8_convert_benefit_body)
+                        },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+                Text(
+                    text = stringResource(R.string.utf8_external_copy_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -197,27 +195,25 @@ fun WhyConvertUtf8Dialog(
             HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
-                QuietGroupCard(chrome = chrome) {
-                    Text(
-                        text = stringResource(R.string.utf8_why_bullet_no_garbled),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = chrome.ink,
-                    )
-                    Text(
-                        text = stringResource(R.string.utf8_why_bullet_faster),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = chrome.ink,
-                    )
-                    Text(
-                        text = stringResource(R.string.utf8_why_bullet_safe),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = chrome.ink,
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.utf8_why_bullet_no_garbled),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(R.string.utf8_why_bullet_faster),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(R.string.utf8_why_bullet_safe),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = chrome.ink,
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

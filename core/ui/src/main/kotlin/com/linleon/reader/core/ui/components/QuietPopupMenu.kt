@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -89,6 +90,7 @@ internal data class ActiveQuietPopup(
     val styleConfig: QuietGlassStyleConfig,
     val minWidth: Dp,
     val maxWidth: Dp,
+    val bottomClearance: Dp = 0.dp,
     val onDismissRequest: () -> Unit,
     val content: @Composable ColumnScope.() -> Unit,
 )
@@ -159,6 +161,12 @@ fun QuietPopupOverlayHost(
         var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
         val marginPx = with(density) { 12.dp.toPx() }
         val gapPx = with(density) { 6.dp.toPx() }
+        val topInsetPx = WindowInsets.statusBars.getTop(density).toFloat()
+        val bottomInsetPx =
+            maxOf(
+                WindowInsets.navigationBars.getBottom(density).toFloat(),
+                with(density) { popup.bottomClearance.toPx() },
+            )
 
         BackHandler(enabled = modals.isEmpty(), onBack = popup.onDismissRequest)
         BoxWithConstraints(
@@ -173,11 +181,29 @@ fun QuietPopupOverlayHost(
         ) {
             val hostWidthPx = with(density) { maxWidth.toPx() }
             val hostHeightPx = with(density) { maxHeight.toPx() }
-            val hostMaxHeight = maxHeight
             val hasAnchor = !popup.anchorBoundsInRoot.isEmpty
             val localAnchor = popup.anchorBoundsInRoot.translate(-hostOriginInRoot.x, -hostOriginInRoot.y)
             val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { popup.minWidth.toPx() })
             val menuH = menuSize.height.toFloat()
+            val topLimitPx = topInsetPx + marginPx
+            val bottomLimitPx = (hostHeightPx - bottomInsetPx - marginPx).coerceAtLeast(topLimitPx)
+            val totalAvailablePx = (bottomLimitPx - topLimitPx).coerceAtLeast(with(density) { 120.dp.toPx() })
+            val spaceBelowPx = (bottomLimitPx - (localAnchor.bottom + gapPx)).coerceAtLeast(0f)
+            val spaceAbovePx = ((localAnchor.top - gapPx) - topLimitPx).coerceAtLeast(0f)
+            val openBelow =
+                when {
+                    menuH <= 1f -> true
+                    menuH <= spaceBelowPx -> true
+                    menuH <= spaceAbovePx -> false
+                    else -> spaceBelowPx >= spaceAbovePx
+                }
+            val constrainedMaxPx =
+                if (menuH > 1f && menuH > spaceBelowPx && menuH > spaceAbovePx) {
+                    maxOf(spaceBelowPx, spaceAbovePx).coerceAtLeast(with(density) { 120.dp.toPx() })
+                } else {
+                    totalAvailablePx
+                }
+            val effectiveMenuH = menuH.coerceAtMost(constrainedMaxPx)
 
             val preferredX =
                 (localAnchor.right - menuW).coerceIn(
@@ -185,13 +211,15 @@ fun QuietPopupOverlayHost(
                     (hostWidthPx - menuW - marginPx).coerceAtLeast(marginPx),
                 )
             val preferredY =
-                if (localAnchor.bottom + gapPx + menuH <= hostHeightPx - marginPx || menuH <= 1f) {
-                    (localAnchor.bottom + gapPx).coerceAtLeast(marginPx)
+                if (openBelow) {
+                    (localAnchor.bottom + gapPx)
+                        .coerceIn(topLimitPx, (bottomLimitPx - effectiveMenuH).coerceAtLeast(topLimitPx))
                 } else {
-                    (localAnchor.top - menuH - gapPx)
-                        .coerceIn(marginPx, (hostHeightPx - menuH - marginPx).coerceAtLeast(marginPx))
+                    (localAnchor.top - effectiveMenuH - gapPx)
+                        .coerceIn(topLimitPx, (bottomLimitPx - effectiveMenuH).coerceAtLeast(topLimitPx))
                 }
             val readyToShow = hasAnchor && menuSize != IntSize.Zero
+            val menuMaxHeightDp = with(density) { constrainedMaxPx.toDp() }
 
             CompositionLocalProvider(
                 LocalQuietGlassBackdrop provides popup.backdrop,
@@ -219,7 +247,7 @@ fun QuietPopupOverlayHost(
                         modifier =
                             Modifier
                                 .widthIn(min = popup.minWidth, max = popup.maxWidth)
-                                .heightIn(max = (hostMaxHeight - 96.dp).coerceAtLeast(240.dp)),
+                                .heightIn(max = menuMaxHeightDp),
                     ) {
                         Column(
                             modifier =
@@ -377,6 +405,7 @@ fun QuietPopupMenu(
     val backdrop = LocalQuietGlassBackdrop.current
     val overlayState = LocalQuietPopupOverlay.current
     val styleConfig = LocalQuietGlassConfig.current
+    val bottomClearance = LocalFloatingBottomBarClearance.current
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
 
     val popupId = remember { Any() }
@@ -399,7 +428,17 @@ fun QuietPopupMenu(
     )
 
     if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
-        LaunchedEffect(expanded, anchorBounds, chrome, backdrop, styleConfig, minWidth, maxWidth, content) {
+        LaunchedEffect(
+            expanded,
+            anchorBounds,
+            chrome,
+            backdrop,
+            styleConfig,
+            minWidth,
+            maxWidth,
+            bottomClearance,
+            content,
+        ) {
             if (expanded) {
                 overlayState.activePopup =
                     ActiveQuietPopup(
@@ -410,6 +449,7 @@ fun QuietPopupMenu(
                         styleConfig = styleConfig,
                         minWidth = minWidth,
                         maxWidth = maxWidth,
+                        bottomClearance = bottomClearance,
                         onDismissRequest = onDismissRequest,
                         content = content,
                     )

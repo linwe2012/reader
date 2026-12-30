@@ -644,6 +644,8 @@ private fun KeepScreenOnDropdownRow(
                     expanded = expanded,
                     onDismissRequest = { onExpandedChange(false) },
                     chrome = chrome,
+                    minWidth = 148.dp,
+                    maxWidth = 192.dp,
                 ) {
                     for ((minutes, label) in options) {
                         val isSelected = activeMinutes == minutes && !(minutes == 0 && settings.keepScreenOnWhileReading)
