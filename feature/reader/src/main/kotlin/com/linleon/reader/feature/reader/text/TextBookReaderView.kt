@@ -69,6 +69,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -173,6 +174,7 @@ import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.pageturn.PagePaperStyleConfig
 import com.linleon.reader.feature.reader.pageturn.PageTurnController
 import com.linleon.reader.feature.reader.pageturn.PageTurnDirection
+import com.linleon.reader.feature.reader.pageturn.LocalOnPageMediaLoaded
 import com.linleon.reader.feature.reader.pageturn.PageTurnStage
 import com.linleon.reader.feature.reader.rememberBatteryPercent
 import com.linleon.reader.feature.reader.rememberFormattedClock
@@ -589,6 +591,8 @@ private class PaginationInput(
  * - Smooth 120 FPS finger-tracking HorizontalPager without competing scroll/selection subtrees.
  * - Guaranteed high-contrast surface/text palette matching system theme when following system.
  */
+private val LocalCachedIrImageProvider = compositionLocalOf<((String) -> Bitmap?)?> { null }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextBookReaderView(
@@ -628,6 +632,7 @@ fun TextBookReaderView(
     isLayoutDragging: Boolean = false,
     isUsingNativeIrEngine: Boolean = false,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
+    irCachedImageProvider: ((String) -> Bitmap?)? = null,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     irOriginalImageLoader: (suspend (String) -> Bitmap?)? = null,
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
@@ -872,7 +877,10 @@ fun TextBookReaderView(
                 .union(WindowInsets.navigationBarsIgnoringVisibility)
         }
 
-    CompositionLocalProvider(LocalContentColor provides palette.textColor) {
+    CompositionLocalProvider(
+        LocalContentColor provides palette.textColor,
+        LocalCachedIrImageProvider provides irCachedImageProvider,
+    ) {
         Box(
             modifier =
                 modifier
@@ -1612,6 +1620,23 @@ fun TextBookReaderView(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
+                    }
+                    // Prefetch embedded images on adjacent pages so page turns draw them synchronously.
+                    LaunchedEffect(pagerState.currentPage, pages, irImageLoader, irCachedImageProvider) {
+                        val loader = irImageLoader ?: return@LaunchedEffect
+                        if (!pageLayoutReady || pages.isEmpty()) return@LaunchedEffect
+                        val center = pagerState.currentPage
+                        val targets = listOf(center + 1, center - 1, center + 2)
+                        for (idx in targets) {
+                            val targetPage = pages.getOrNull(idx) ?: continue
+                            for (blk in targetPage.blocks) {
+                                if (blk is TextBlock.Image && blk.resourcePath.isNotBlank()) {
+                                    if (irCachedImageProvider?.invoke(blk.resourcePath) == null) {
+                                        loader(blk.resourcePath)
+                                    }
+                                }
+                            }
+                        }
                     }
                     val reduceMotion =
                         remember(context) {
@@ -3439,9 +3464,22 @@ private fun SingleBlockView(
                 )
             }
             is TextBlock.Image -> {
-                var bitmap by remember(block.resourcePath) { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(block.resourcePath, irImageLoader) {
-                    bitmap = irImageLoader?.invoke(block.resourcePath)
+                val cachedImageProvider = LocalCachedIrImageProvider.current
+                val onPageMediaLoaded = LocalOnPageMediaLoaded.current
+                var bitmap by remember(block.resourcePath, cachedImageProvider) {
+                    mutableStateOf(cachedImageProvider?.invoke(block.resourcePath))
+                }
+                LaunchedEffect(block.resourcePath, irImageLoader, cachedImageProvider) {
+                    val current = bitmap ?: cachedImageProvider?.invoke(block.resourcePath)
+                    if (current != null) {
+                        bitmap = current
+                        return@LaunchedEffect
+                    }
+                    val loaded = irImageLoader?.invoke(block.resourcePath)
+                    if (loaded != null) {
+                        bitmap = loaded
+                        onPageMediaLoaded?.invoke()
+                    }
                 }
                 val latestBitmap by rememberUpdatedState(bitmap)
                 val latestOnRequestImageZoom by rememberUpdatedState(onRequestImageZoom)

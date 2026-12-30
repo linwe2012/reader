@@ -3836,6 +3836,7 @@ class MainActivity : AppCompatActivity() {
                         onLoadMoreSearchResults = readerViewModel::loadMoreSearchResults,
                         onSwitchRenderEngineMode = readerViewModel::switchRenderEngineMode,
                         onToggleIrNativeMath = readerViewModel::toggleIrNativeMath,
+                        onGetCachedIrImage = readerViewModel::getCachedIrImage,
                         onLoadIrImage = readerViewModel::loadIrImage,
                         onLoadIrOriginalImage = readerViewModel::loadIrOriginalImage,
                         onRenderIrSvg = readerViewModel::renderIrSvg,

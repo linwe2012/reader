@@ -10,8 +10,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -651,6 +653,12 @@ internal fun PageTurnStage(
     }
 }
 
+/**
+ * Notifies the enclosing [PageCaptureSlot] that async page media (e.g. embedded images)
+ * finished loading so only that page's cached snapshot is re-captured with the loaded pixels.
+ */
+internal val LocalOnPageMediaLoaded = compositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 private fun PageCaptureSlot(
     pageIndex: Int,
@@ -664,11 +672,18 @@ private fun PageCaptureSlot(
 ) {
     val captureLayer: GraphicsLayer = rememberGraphicsLayer()
     val recordedFlag = remember(pageIndex, captureGeneration) { booleanArrayOf(false) }
+    var mediaRevision by remember(pageIndex, captureGeneration) { mutableIntStateOf(0) }
+    val notifyMediaLoaded: () -> Unit = remember(pageIndex, captureGeneration) { { mediaRevision += 1 } }
     val latestOnCaptured by rememberUpdatedState(onCaptured)
 
-    LaunchedEffect(pageIndex, captureGeneration, viewportWidthPx, viewportHeightPx) {
+    LaunchedEffect(pageIndex, captureGeneration, viewportWidthPx, viewportHeightPx, mediaRevision) {
         if (viewportWidthPx <= 0 || viewportHeightPx <= 0) return@LaunchedEffect
-        if (bitmapCache.getCached(pageIndex)?.let { !it.isRecycled } == true) return@LaunchedEffect
+        if (mediaRevision == 0 && bitmapCache.getCached(pageIndex)?.let { !it.isRecycled } == true) return@LaunchedEffect
+        if (mediaRevision > 0) {
+            // Allow Compose one frame to re-draw with the newly loaded bitmap before re-capturing.
+            recordedFlag[0] = false
+            withFrameNanos { }
+        }
         var waitFrames = 0
         while (!recordedFlag[0] && waitFrames < MAX_CAPTURE_WAIT_FRAMES) {
             withFrameNanos { }
@@ -704,7 +719,9 @@ private fun PageCaptureSlot(
                     }
                 },
     ) {
-        pageContent(pageIndex, drawOnScreen)
+        CompositionLocalProvider(LocalOnPageMediaLoaded provides notifyMediaLoaded) {
+            pageContent(pageIndex, drawOnScreen)
+        }
     }
 }
 

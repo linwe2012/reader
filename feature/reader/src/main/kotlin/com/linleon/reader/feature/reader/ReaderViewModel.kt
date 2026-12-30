@@ -2816,6 +2816,8 @@ class ReaderViewModel(
         super.onCleared()
     }
 
+    fun getCachedIrImage(resourcePath: String): Bitmap? = activeNativeIrSession?.getCachedBitmap(resourcePath)
+
     suspend fun loadIrImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadBitmap(resourcePath)
 
     suspend fun loadIrOriginalImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadOriginalBitmap(resourcePath)
