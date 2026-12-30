@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -56,6 +57,12 @@ interface SpeechSynthesisEngine {
 
     /** Returns the engine's current character offset within the active sentence (API 26+ on Android TTS). */
     fun currentCharOffset(): Int = 0
+
+    /**
+     * Maximum character budget for grouping consecutive sentences into a single synthesis request.
+     * Returning 0 keeps per-sentence playback; cloud engines with tight RPD quotas return > 0.
+     */
+    fun maxBatchChars(): Int = 0
 
     /**
      * Optional background pre-synthesis hint for the next sentence or dialogue segment so
@@ -129,6 +136,12 @@ interface PcmAudioPlayer {
         isCancelled: () -> Boolean,
     )
 
+    fun play(
+        audio: SynthesizedAudio,
+        speed: Float,
+        isCancelled: () -> Boolean,
+    ) = play(audio, isCancelled)
+
     fun stop()
 }
 
@@ -139,6 +152,12 @@ class AndroidAudioTrackPcmPlayer : PcmAudioPlayer {
 
     override fun play(
         audio: SynthesizedAudio,
+        isCancelled: () -> Boolean,
+    ) = play(audio, speed = 1.0f, isCancelled = isCancelled)
+
+    override fun play(
+        audio: SynthesizedAudio,
+        speed: Float,
         isCancelled: () -> Boolean,
     ) {
         if (audio.samples.isEmpty() || audio.sampleRate <= 0 || isCancelled()) return
@@ -172,6 +191,10 @@ class AndroidAudioTrackPcmPlayer : PcmAudioPlayer {
 
         activeTrack = track
         try {
+            val safeSpeed = speed.coerceIn(0.5f, 3.0f)
+            if (kotlin.math.abs(safeSpeed - 1.0f) > 0.01f) {
+                runCatching { track.playbackParams = PlaybackParams().setSpeed(safeSpeed) }
+            }
             track.play()
             var offset = 0
             while (offset < audio.samples.size && !isCancelled()) {

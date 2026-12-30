@@ -29,7 +29,10 @@ import com.linleon.reader.feature.reader.style.CustomFontImporter
 import com.linleon.reader.feature.tts.BookDialogueStore
 import com.linleon.reader.feature.tts.ReaderTtsController
 import com.linleon.reader.feature.tts.engine.AndroidTtsEngine
+import com.linleon.reader.feature.tts.engine.CloudTtsAudioCache
+import com.linleon.reader.feature.tts.engine.GeminiTtsEngine
 import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
+import com.linleon.reader.feature.tts.engine.OpenAiCompatibleTtsEngine
 import com.linleon.reader.feature.tts.engine.SherpaOnnxOfflineEngine
 import com.linleon.reader.model.AppDataBackupManager
 import com.linleon.reader.model.AppUpdateChecker
@@ -213,9 +216,17 @@ object AppModule {
     ): TtsController {
         val packManager = OfflineVoicePackManager(context)
         val dialogueStore = BookDialogueStore(context)
+        val cloudAudioCache = CloudTtsAudioCache(java.io.File(context.cacheDir, "tts_cloud_cache"))
         var controllerRef: ReaderTtsController? = null
         val androidEngine = AndroidTtsEngine(context) { controllerRef?.refreshVoices() }
         val offlineEngine = SherpaOnnxOfflineEngine(packManager)
+        val geminiEngine =
+            GeminiTtsEngine(
+                audioCache = cloudAudioCache,
+                onStatusNotice = { notice -> controllerRef?.onCloudStatusNotice(notice) },
+                onQuotaExhausted = { reason -> controllerRef?.onCloudQuotaExhaustedFallback(reason) ?: false },
+            )
+        val openAiEngine = OpenAiCompatibleTtsEngine(audioCache = cloudAudioCache)
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
         var activeFocusRequest: android.media.AudioFocusRequest? = null
         lateinit var controller: ReaderTtsController
@@ -238,6 +249,9 @@ object AppModule {
                 packManager = packManager,
                 dialogueAdvisor = localLlmAdvisor,
                 dialogueStore = dialogueStore,
+                geminiEngine = geminiEngine,
+                openAiEngine = openAiEngine,
+                cloudAudioCache = cloudAudioCache,
                 onServiceStateChanged = { active ->
                     val serviceIntent =
                         android.content.Intent(

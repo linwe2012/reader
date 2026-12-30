@@ -583,6 +583,7 @@ class RoomAppDataBackupManager(
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
             .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
+            .put("ttsEngineType", s.ttsEngineType.name)
             .put("ttsEnginePackage", s.ttsEnginePackage ?: JSONObject.NULL)
             .put("ttsMultilingualMode", s.ttsMultilingualMode)
             .put("ttsStripQuotesAndSymbols", s.ttsStripQuotesAndSymbols)
@@ -590,6 +591,14 @@ class RoomAppDataBackupManager(
             .put("ttsVoiceId", s.ttsVoiceId ?: JSONObject.NULL)
             .put("ttsSpeechRate", s.ttsSpeechRate.toDouble())
             .put("ttsPitch", s.ttsPitch.toDouble())
+            // Cloud TTS non-secret settings only; API keys stay in KeystoreCredentialVault.
+            .put("ttsGeminiModel", s.ttsGeminiModel)
+            .put("ttsGeminiStylePrompt", s.ttsGeminiStylePrompt)
+            .put("ttsGeminiAutoFallbackModel", s.ttsGeminiAutoFallbackModel)
+            .put("ttsGeminiAutoFallbackOffline", s.ttsGeminiAutoFallbackOffline)
+            .put("ttsOpenAiBaseUrl", s.ttsOpenAiBaseUrl)
+            .put("ttsOpenAiModel", s.ttsOpenAiModel)
+            .put("ttsOpenAiCustomVoice", s.ttsOpenAiCustomVoice)
             .put("showFooterBar", s.showFooterBar)
             .put("showFooterChapter", s.showFooterChapter)
             .put("showFooterProgress", s.showFooterProgress)
@@ -1013,6 +1022,7 @@ class RoomAppDataBackupManager(
             readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
             readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,
+            ttsEngineType = o.optEnum("ttsEngineType", base.ttsEngineType),
             ttsEnginePackage = o.optStringOrNull("ttsEnginePackage"),
             ttsMultilingualMode = o.optBoolean("ttsMultilingualMode", base.ttsMultilingualMode),
             ttsStripQuotesAndSymbols = o.optBoolean("ttsStripQuotesAndSymbols", base.ttsStripQuotesAndSymbols),
@@ -1026,6 +1036,13 @@ class RoomAppDataBackupManager(
                 o
                     .optFloat("ttsPitch", base.ttsPitch)
                     .coerceIn(TtsUiState.MIN_PITCH, TtsUiState.MAX_PITCH),
+            ttsGeminiModel = o.optString("ttsGeminiModel", base.ttsGeminiModel),
+            ttsGeminiStylePrompt = o.optString("ttsGeminiStylePrompt", base.ttsGeminiStylePrompt),
+            ttsGeminiAutoFallbackModel = o.optBoolean("ttsGeminiAutoFallbackModel", base.ttsGeminiAutoFallbackModel),
+            ttsGeminiAutoFallbackOffline = o.optBoolean("ttsGeminiAutoFallbackOffline", base.ttsGeminiAutoFallbackOffline),
+            ttsOpenAiBaseUrl = o.optString("ttsOpenAiBaseUrl", base.ttsOpenAiBaseUrl),
+            ttsOpenAiModel = o.optString("ttsOpenAiModel", base.ttsOpenAiModel),
+            ttsOpenAiCustomVoice = o.optString("ttsOpenAiCustomVoice", base.ttsOpenAiCustomVoice),
             showFooterBar = o.optBoolean("showFooterBar", base.showFooterBar),
             showFooterChapter = o.optBoolean("showFooterChapter", base.showFooterChapter),
             showFooterProgress = o.optBoolean("showFooterProgress", base.showFooterProgress),

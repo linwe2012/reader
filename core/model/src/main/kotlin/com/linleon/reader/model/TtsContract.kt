@@ -4,6 +4,8 @@ package com.linleon.reader.model
 enum class TtsEngineType {
     ANDROID_TTS,
     SHERPA_ONNX,
+    GEMINI_TTS,
+    OPENAI_COMPATIBLE,
 }
 
 /** Playback lifecycle for read-aloud listening. */
@@ -60,6 +62,30 @@ data class TtsAndroidEngineInfo(
     val label: String,
 )
 
+/** Runtime configuration for Bring-Your-Own-Key cloud TTS engines (Gemini & OpenAI-compatible). */
+data class TtsCloudConfig(
+    val geminiApiKey: String = "",
+    val geminiModel: String = DEFAULT_GEMINI_MODEL,
+    val geminiStylePrompt: String = "",
+    val geminiAutoFallbackModel: Boolean = true,
+    val geminiAutoFallbackOffline: Boolean = true,
+    val geminiBatchMaxChars: Int = DEFAULT_GEMINI_BATCH_MAX_CHARS,
+    val openAiBaseUrl: String = DEFAULT_OPENAI_BASE_URL,
+    val openAiApiKey: String = "",
+    val openAiModel: String = DEFAULT_OPENAI_MODEL,
+    val openAiCustomVoice: String = "",
+) {
+    companion object {
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash-tts"
+        const val FALLBACK_GEMINI_MODEL = "gemini-3.8-flash-lite-tts"
+        const val DEFAULT_GEMINI_BATCH_MAX_CHARS = 1800
+        val DEFAULT_OPENAI_BASE_URL: String = "https://" + "api.openai.com/v1"
+        const val DEFAULT_OPENAI_MODEL = "tts-1"
+        val GEMINI_MODEL_PRESETS = listOf(DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL)
+        val OPENAI_MODEL_PRESETS = listOf("tts-1", "tts-1-hd", "gpt-4o-mini-tts", "kokoro")
+    }
+}
+
 /** Immutable state snapshot for TTS controls. */
 data class TtsUiState(
     val bookId: BookId? = null,
@@ -82,6 +108,8 @@ data class TtsUiState(
     val activeSpeakerLabel: String? = null,
     val downloadingPackId: String? = null,
     val downloadingPackProgress: Float? = null,
+    val cloudAudioCacheBytes: Long = 0L,
+    val statusNotice: String? = null,
     val errorMessage: String? = null,
 ) {
     companion object {

@@ -42,6 +42,8 @@ import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TtsCloudConfig
+import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.VolumeKeyAction
@@ -516,7 +518,22 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_READER_MENU_ORDER]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 } ?: defaults.readerMenuOrder,
+            ttsEngineType =
+                prefs[KEY_TTS_ENGINE_TYPE]
+                    ?.let { runCatching { TtsEngineType.valueOf(it) }.getOrNull() }
+                    ?: defaults.ttsEngineType,
             ttsEnginePackage = prefs[KEY_TTS_ENGINE_PACKAGE]?.takeIf { it.isNotBlank() },
+            ttsGeminiModel = prefs[KEY_TTS_GEMINI_MODEL]?.takeIf { it.isNotBlank() } ?: defaults.ttsGeminiModel,
+            ttsGeminiStylePrompt = prefs[KEY_TTS_GEMINI_STYLE_PROMPT] ?: defaults.ttsGeminiStylePrompt,
+            ttsGeminiAutoFallbackModel =
+                prefs[KEY_TTS_GEMINI_AUTO_FALLBACK_MODEL] ?: defaults.ttsGeminiAutoFallbackModel,
+            ttsGeminiAutoFallbackOffline =
+                prefs[KEY_TTS_GEMINI_AUTO_FALLBACK_OFFLINE] ?: defaults.ttsGeminiAutoFallbackOffline,
+            ttsOpenAiBaseUrl =
+                prefs[KEY_TTS_OPENAI_BASE_URL]?.takeIf { it.isNotBlank() } ?: defaults.ttsOpenAiBaseUrl,
+            ttsOpenAiModel =
+                prefs[KEY_TTS_OPENAI_MODEL]?.takeIf { it.isNotBlank() } ?: defaults.ttsOpenAiModel,
+            ttsOpenAiCustomVoice = prefs[KEY_TTS_OPENAI_CUSTOM_VOICE] ?: defaults.ttsOpenAiCustomVoice,
             ttsMultilingualMode = prefs[KEY_TTS_MULTILINGUAL] ?: defaults.ttsMultilingualMode,
             ttsStripQuotesAndSymbols = prefs[KEY_TTS_STRIP_QUOTES_SYMBOLS] ?: defaults.ttsStripQuotesAndSymbols,
             ttsDoubleTapToJumpSentence = prefs[KEY_TTS_DOUBLE_TAP_JUMP] ?: defaults.ttsDoubleTapToJumpSentence,
@@ -821,7 +838,18 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
+        prefs[KEY_TTS_ENGINE_TYPE] = settings.ttsEngineType.name
         prefs[KEY_TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage.orEmpty()
+        prefs[KEY_TTS_GEMINI_MODEL] =
+            settings.ttsGeminiModel.trim().ifBlank { TtsCloudConfig.DEFAULT_GEMINI_MODEL }
+        prefs[KEY_TTS_GEMINI_STYLE_PROMPT] = settings.ttsGeminiStylePrompt
+        prefs[KEY_TTS_GEMINI_AUTO_FALLBACK_MODEL] = settings.ttsGeminiAutoFallbackModel
+        prefs[KEY_TTS_GEMINI_AUTO_FALLBACK_OFFLINE] = settings.ttsGeminiAutoFallbackOffline
+        prefs[KEY_TTS_OPENAI_BASE_URL] =
+            settings.ttsOpenAiBaseUrl.trim().ifBlank { TtsCloudConfig.DEFAULT_OPENAI_BASE_URL }
+        prefs[KEY_TTS_OPENAI_MODEL] =
+            settings.ttsOpenAiModel.trim().ifBlank { TtsCloudConfig.DEFAULT_OPENAI_MODEL }
+        prefs[KEY_TTS_OPENAI_CUSTOM_VOICE] = settings.ttsOpenAiCustomVoice.trim()
         prefs[KEY_TTS_MULTILINGUAL] = settings.ttsMultilingualMode
         prefs[KEY_TTS_STRIP_QUOTES_SYMBOLS] = settings.ttsStripQuotesAndSymbols
         prefs[KEY_TTS_DOUBLE_TAP_JUMP] = settings.ttsDoubleTapToJumpSentence
@@ -1052,7 +1080,15 @@ class DataStoreReaderSettingsRepository(
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
+        private val KEY_TTS_ENGINE_TYPE = stringPreferencesKey("tts_engine_type")
         private val KEY_TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
+        private val KEY_TTS_GEMINI_MODEL = stringPreferencesKey("tts_gemini_model")
+        private val KEY_TTS_GEMINI_STYLE_PROMPT = stringPreferencesKey("tts_gemini_style_prompt")
+        private val KEY_TTS_GEMINI_AUTO_FALLBACK_MODEL = booleanPreferencesKey("tts_gemini_auto_fallback_model")
+        private val KEY_TTS_GEMINI_AUTO_FALLBACK_OFFLINE = booleanPreferencesKey("tts_gemini_auto_fallback_offline")
+        private val KEY_TTS_OPENAI_BASE_URL = stringPreferencesKey("tts_openai_base_url")
+        private val KEY_TTS_OPENAI_MODEL = stringPreferencesKey("tts_openai_model")
+        private val KEY_TTS_OPENAI_CUSTOM_VOICE = stringPreferencesKey("tts_openai_custom_voice")
         private val KEY_TTS_MULTILINGUAL = booleanPreferencesKey("tts_multilingual_mode")
         private val KEY_TTS_STRIP_QUOTES_SYMBOLS = booleanPreferencesKey("tts_strip_quotes_symbols")
         private val KEY_TTS_DOUBLE_TAP_JUMP = booleanPreferencesKey("tts_double_tap_jump_sentence")

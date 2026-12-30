@@ -261,6 +261,9 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var backupManager: AppDataBackupManager
 
+    @Inject
+    lateinit var credentialVault: com.linleon.reader.core.network.crypto.CredentialVault
+
     private var activeNavigatorController: ReaderNavigatorController? = null
     private var activeTextNavigatorController: TextReaderNavigatorController? = null
     private var activeComicNavigatorController: ComicReaderNavigatorController? = null
@@ -369,15 +372,69 @@ class MainActivity : AppCompatActivity() {
                     com.linleon.reader.model.AppThemeMode.LIGHT -> false
                     com.linleon.reader.model.AppThemeMode.DARK -> true
                 }
+            var geminiTtsApiKey by remember { mutableStateOf("") }
+            var openAiTtsApiKey by remember { mutableStateOf("") }
+            var cloudKeysLoaded by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 val initial = settingsRepository.settings.first()
+                val loadedKeys =
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        val gKey = runCatching { credentialVault.getSecret(TTS_GEMINI_KEY_ID) }.getOrNull().orEmpty()
+                        val oKey = runCatching { credentialVault.getSecret(TTS_OPENAI_KEY_ID) }.getOrNull().orEmpty()
+                        gKey to oKey
+                    }
+                geminiTtsApiKey = loadedKeys.first
+                openAiTtsApiKey = loadedKeys.second
+                cloudKeysLoaded = true
+                ttsController.setCloudConfig(
+                    com.linleon.reader.model.TtsCloudConfig(
+                        geminiApiKey = loadedKeys.first,
+                        geminiModel = initial.ttsGeminiModel,
+                        geminiStylePrompt = initial.ttsGeminiStylePrompt,
+                        geminiAutoFallbackModel = initial.ttsGeminiAutoFallbackModel,
+                        geminiAutoFallbackOffline = initial.ttsGeminiAutoFallbackOffline,
+                        openAiBaseUrl = initial.ttsOpenAiBaseUrl,
+                        openAiApiKey = loadedKeys.second,
+                        openAiModel = initial.ttsOpenAiModel,
+                        openAiCustomVoice = initial.ttsOpenAiCustomVoice,
+                    ),
+                )
                 ttsController.setAndroidEngine(initial.ttsEnginePackage)
+                ttsController.setEngine(initial.ttsEngineType)
                 ttsController.setMultilingualMode(initial.ttsMultilingualMode)
                 ttsController.setStripQuotesAndSymbols(initial.ttsStripQuotesAndSymbols)
                 ttsController.setLanguage(initial.ttsLanguageTag)
                 ttsController.setVoice(initial.ttsVoiceId.orEmpty())
                 ttsController.setSpeechRate(initial.ttsSpeechRate)
                 ttsController.setPitch(initial.ttsPitch)
+            }
+            LaunchedEffect(
+                cloudKeysLoaded,
+                geminiTtsApiKey,
+                openAiTtsApiKey,
+                appSettings.ttsGeminiModel,
+                appSettings.ttsGeminiStylePrompt,
+                appSettings.ttsGeminiAutoFallbackModel,
+                appSettings.ttsGeminiAutoFallbackOffline,
+                appSettings.ttsOpenAiBaseUrl,
+                appSettings.ttsOpenAiModel,
+                appSettings.ttsOpenAiCustomVoice,
+            ) {
+                if (cloudKeysLoaded) {
+                    ttsController.setCloudConfig(
+                        com.linleon.reader.model.TtsCloudConfig(
+                            geminiApiKey = geminiTtsApiKey,
+                            geminiModel = appSettings.ttsGeminiModel,
+                            geminiStylePrompt = appSettings.ttsGeminiStylePrompt,
+                            geminiAutoFallbackModel = appSettings.ttsGeminiAutoFallbackModel,
+                            geminiAutoFallbackOffline = appSettings.ttsGeminiAutoFallbackOffline,
+                            openAiBaseUrl = appSettings.ttsOpenAiBaseUrl,
+                            openAiApiKey = openAiTtsApiKey,
+                            openAiModel = appSettings.ttsOpenAiModel,
+                            openAiCustomVoice = appSettings.ttsOpenAiCustomVoice,
+                        ),
+                    )
+                }
             }
             LaunchedEffect(appSettings.disabledDictionaryPackIds) {
                 CustomDictionaryStore.setDisabledPackIds(appSettings.disabledDictionaryPackIds)
@@ -2782,13 +2839,92 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                         },
-                                        onSetEngine = ttsController::setEngine,
+                                        onSetEngine = { engine ->
+                                            ttsController.setEngine(engine)
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsEngineType = engine) }
+                                            }
+                                        },
                                         onInstallVoicePack = { packId ->
                                             scope.launch { ttsController.installVoicePack(packId) }
                                         },
                                         onRemoveVoicePack = { packId ->
                                             scope.launch { ttsController.removeVoicePack(packId) }
                                         },
+                                        cloudConfig =
+                                            com.linleon.reader.model.TtsCloudConfig(
+                                                geminiApiKey = geminiTtsApiKey,
+                                                geminiModel = appSettings.ttsGeminiModel,
+                                                geminiStylePrompt = appSettings.ttsGeminiStylePrompt,
+                                                geminiAutoFallbackModel = appSettings.ttsGeminiAutoFallbackModel,
+                                                geminiAutoFallbackOffline = appSettings.ttsGeminiAutoFallbackOffline,
+                                                openAiBaseUrl = appSettings.ttsOpenAiBaseUrl,
+                                                openAiApiKey = openAiTtsApiKey,
+                                                openAiModel = appSettings.ttsOpenAiModel,
+                                                openAiCustomVoice = appSettings.ttsOpenAiCustomVoice,
+                                            ),
+                                        onSaveGeminiApiKey = { key ->
+                                            val trimmed = key.trim()
+                                            geminiTtsApiKey = trimmed
+                                            scope.launch(Dispatchers.IO) {
+                                                runCatching {
+                                                    if (trimmed.isBlank()) {
+                                                        credentialVault.deleteSecret(TTS_GEMINI_KEY_ID)
+                                                    } else {
+                                                        credentialVault.saveSecret(TTS_GEMINI_KEY_ID, trimmed)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onSelectGeminiModel = { model ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsGeminiModel = model.trim()) }
+                                            }
+                                        },
+                                        onChangeGeminiStylePrompt = { prompt ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsGeminiStylePrompt = prompt) }
+                                            }
+                                        },
+                                        onToggleGeminiAutoFallbackModel = { enabled ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsGeminiAutoFallbackModel = enabled) }
+                                            }
+                                        },
+                                        onToggleGeminiAutoFallbackOffline = { enabled ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsGeminiAutoFallbackOffline = enabled) }
+                                            }
+                                        },
+                                        onSaveOpenAiApiKey = { key ->
+                                            val trimmed = key.trim()
+                                            openAiTtsApiKey = trimmed
+                                            scope.launch(Dispatchers.IO) {
+                                                runCatching {
+                                                    if (trimmed.isBlank()) {
+                                                        credentialVault.deleteSecret(TTS_OPENAI_KEY_ID)
+                                                    } else {
+                                                        credentialVault.saveSecret(TTS_OPENAI_KEY_ID, trimmed)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onChangeOpenAiBaseUrl = { url ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsOpenAiBaseUrl = url.trim()) }
+                                            }
+                                        },
+                                        onChangeOpenAiModel = { model ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsOpenAiModel = model.trim()) }
+                                            }
+                                        },
+                                        onChangeOpenAiCustomVoice = { voice ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(ttsOpenAiCustomVoice = voice.trim()) }
+                                            }
+                                        },
+                                        onClearCloudAudioCache = { ttsController.clearCloudAudioCache() },
                                         dialogueConfig = appSettings.toTtsDialogueConfig(),
                                         installedAiModels = installedAiModels,
                                         onUpdateDialogueConfig = { next ->
@@ -4144,6 +4280,8 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_READER_LAYOUT_STUDIO = "reader_layout_studio"
         private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
+        private const val TTS_GEMINI_KEY_ID = "tts_gemini_api_key"
+        private const val TTS_OPENAI_KEY_ID = "tts_openai_api_key"
         private const val ROUTE_LOCAL_AI_SETTINGS = "local_ai_settings"
         private const val ROUTE_DICTIONARY_SETTINGS = "dictionary_settings"
         private const val ROUTE_NOTES = "notes"

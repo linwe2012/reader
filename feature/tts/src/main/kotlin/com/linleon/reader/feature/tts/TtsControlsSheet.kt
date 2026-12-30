@@ -311,6 +311,17 @@ fun TtsDrawerContent(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        state.statusNotice?.let { notice ->
+            Text(
+                text = notice,
+                color = chrome.accent,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         // 2. Centered transport stage without surrounding card borders or status pills.
         Box(

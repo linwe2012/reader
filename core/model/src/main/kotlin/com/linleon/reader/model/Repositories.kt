@@ -257,6 +257,10 @@ interface TtsController {
 
     fun setAndroidEngine(packageName: String?) = Unit
 
+    fun setCloudConfig(config: TtsCloudConfig) = Unit
+
+    fun clearCloudAudioCache() = Unit
+
     fun setSleepTimerMinutes(minutes: Int?)
 
     suspend fun installVoicePack(packId: String): Result<TtsVoicePack>

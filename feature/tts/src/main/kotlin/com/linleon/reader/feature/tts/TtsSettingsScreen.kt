@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,10 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +51,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,11 +97,14 @@ import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiModelSpec
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.TtsCloudConfig
 import com.linleon.reader.model.TtsDialogueConfig
+import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.TtsVoiceSlot
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
@@ -153,9 +162,20 @@ fun TtsSettingsScreen(
     ttsPlayerShadow: Float = ReaderSettings.DEFAULT_TTS_PLAYER_SHADOW,
     onSetTtsPlayerShadow: (Float) -> Unit = {},
     onSetAndroidEngine: (String?) -> Unit = {},
-    onSetEngine: (com.linleon.reader.model.TtsEngineType) -> Unit = {},
+    onSetEngine: (TtsEngineType) -> Unit = {},
     onInstallVoicePack: (String) -> Unit = {},
     onRemoveVoicePack: (String) -> Unit = {},
+    cloudConfig: TtsCloudConfig = TtsCloudConfig(),
+    onSaveGeminiApiKey: (String) -> Unit = {},
+    onSelectGeminiModel: (String) -> Unit = {},
+    onChangeGeminiStylePrompt: (String) -> Unit = {},
+    onToggleGeminiAutoFallbackModel: (Boolean) -> Unit = {},
+    onToggleGeminiAutoFallbackOffline: (Boolean) -> Unit = {},
+    onSaveOpenAiApiKey: (String) -> Unit = {},
+    onChangeOpenAiBaseUrl: (String) -> Unit = {},
+    onChangeOpenAiModel: (String) -> Unit = {},
+    onChangeOpenAiCustomVoice: (String) -> Unit = {},
+    onClearCloudAudioCache: () -> Unit = {},
     dialogueConfig: TtsDialogueConfig = TtsDialogueConfig(),
     installedAiModels: List<LocalAiModelSpec> = emptyList(),
     onUpdateDialogueConfig: (TtsDialogueConfig) -> Unit = {},
@@ -407,6 +427,13 @@ fun TtsSettingsScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                state.statusNotice?.let { notice ->
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.accent,
+                    )
+                }
             }
 
             // 2. Reading & Text
@@ -588,193 +615,228 @@ fun TtsSettingsScreen(
             QuietGroupCard(chrome = chrome) {
                 val engineTypes =
                     listOf(
-                        com.linleon.reader.model.TtsEngineType.ANDROID_TTS,
-                        com.linleon.reader.model.TtsEngineType.SHERPA_ONNX,
+                        TtsEngineType.ANDROID_TTS,
+                        TtsEngineType.SHERPA_ONNX,
+                        TtsEngineType.GEMINI_TTS,
+                        TtsEngineType.OPENAI_COMPATIBLE,
                     )
                 QuietSegmentedControl(
                     items =
                         listOf(
                             stringResource(UiR.string.tts_engine_system),
                             stringResource(UiR.string.tts_engine_offline_neural),
+                            stringResource(UiR.string.tts_engine_gemini),
+                            stringResource(UiR.string.tts_engine_openai),
                         ),
                     selectedIndex = engineTypes.indexOf(state.engineType).coerceAtLeast(0),
                     onSelect = { idx -> onSetEngine(engineTypes[idx]) },
                     chrome = chrome,
                 )
                 QuietHairlineDivider(chrome)
-                if (state.engineType == com.linleon.reader.model.TtsEngineType.SHERPA_ONNX) {
-                    Text(
-                        text = stringResource(UiR.string.tts_offline_packs_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                    for (pack in state.voicePacks) {
-                        val isDownloading = state.downloadingPackId == pack.id
-                        val isSelected =
-                            pack.isInstalled &&
-                                (state.selectedVoiceId == pack.id || state.selectedVoiceId?.startsWith("${pack.id}#") == true)
-                        val hasMultiSpeakers =
-                            com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
-                                .speakersForPack(pack.id)
-                                .size > 1
-                        val sizeMb = pack.sizeBytes / (1024L * 1024L)
-                        QuietHairlineDivider(chrome)
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                when (state.engineType) {
+                    TtsEngineType.SHERPA_ONNX -> {
+                        Text(
+                            text = stringResource(UiR.string.tts_offline_packs_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                        for (pack in state.voicePacks) {
+                            val isDownloading = state.downloadingPackId == pack.id
+                            val isSelected =
+                                pack.isInstalled &&
+                                    (state.selectedVoiceId == pack.id || state.selectedVoiceId?.startsWith("${pack.id}#") == true)
+                            val hasMultiSpeakers =
+                                com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
+                                    .speakersForPack(pack.id)
+                                    .size > 1
+                            val sizeMb = pack.sizeBytes / (1024L * 1024L)
+                            QuietHairlineDivider(chrome)
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = pack.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = chrome.ink,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${pack.locale} · $sizeMb MB", // i18n-ignore
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = chrome.inkMuted,
-                                    )
-                                }
-                                if (pack.isInstalled) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        if (hasMultiSpeakers) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = pack.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = chrome.ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${pack.locale} · $sizeMb MB", // i18n-ignore
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.inkMuted,
+                                        )
+                                    }
+                                    if (pack.isInstalled) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (hasMultiSpeakers) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
+                                                        if (!isSelected) {
+                                                            onSetVoice("${pack.id}#0")
+                                                        }
+                                                        showVoicePicker = true
+                                                    },
+                                                ) {
+                                                    Text(stringResource(UiR.string.tts_voice_label))
+                                                }
+                                            }
                                             OutlinedButton(
                                                 onClick = {
                                                     onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
                                                     if (!isSelected) {
-                                                        onSetVoice("${pack.id}#0")
+                                                        onSetVoice(if (hasMultiSpeakers) "${pack.id}#0" else pack.id)
                                                     }
-                                                    showVoicePicker = true
                                                 },
                                             ) {
-                                                Text(stringResource(UiR.string.tts_voice_label))
+                                                Text(
+                                                    text =
+                                                        stringResource(
+                                                            if (isSelected) UiR.string.tts_pack_active else UiR.string.tts_pack_use,
+                                                        ),
+                                                )
+                                            }
+                                            IconButton(onClick = { onRemoveVoicePack(pack.id) }) {
+                                                Icon(
+                                                    Lucide.Trash2,
+                                                    contentDescription = stringResource(UiR.string.ai_delete_model),
+                                                    tint = chrome.inkMuted,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
                                             }
                                         }
-                                        OutlinedButton(
-                                            onClick = {
-                                                onSetEngine(com.linleon.reader.model.TtsEngineType.SHERPA_ONNX)
-                                                if (!isSelected) {
-                                                    onSetVoice(if (hasMultiSpeakers) "${pack.id}#0" else pack.id)
-                                                }
-                                            },
-                                        ) {
-                                            Text(
-                                                text =
-                                                    stringResource(
-                                                        if (isSelected) UiR.string.tts_pack_active else UiR.string.tts_pack_use,
-                                                    ),
-                                            )
-                                        }
-                                        IconButton(onClick = { onRemoveVoicePack(pack.id) }) {
-                                            Icon(
-                                                Lucide.Trash2,
-                                                contentDescription = stringResource(UiR.string.ai_delete_model),
-                                                tint = chrome.inkMuted,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
+                                    } else {
+                                        val prog = state.downloadingPackProgress ?: 0f
+                                        val isExtracting = isDownloading && prog >= 0.99f
+                                        QuietDownloadButton(
+                                            isDownloading = isDownloading,
+                                            progress = if (isExtracting) null else prog.coerceIn(0f, 1f),
+                                            indeterminate = isExtracting || prog <= 0f,
+                                            statusLabel =
+                                                if (isExtracting) {
+                                                    stringResource(UiR.string.tts_pack_extracting)
+                                                } else {
+                                                    null
+                                                },
+                                            enabled = state.downloadingPackId == null,
+                                            chrome = chrome,
+                                            onClick = { onInstallVoicePack(pack.id) },
+                                        )
                                     }
-                                } else {
-                                    val prog = state.downloadingPackProgress ?: 0f
-                                    val isExtracting = isDownloading && prog >= 0.99f
-                                    QuietDownloadButton(
-                                        isDownloading = isDownloading,
-                                        progress = if (isExtracting) null else prog.coerceIn(0f, 1f),
-                                        indeterminate = isExtracting || prog <= 0f,
-                                        statusLabel =
-                                            if (isExtracting) {
-                                                stringResource(UiR.string.tts_pack_extracting)
-                                            } else {
-                                                null
-                                            },
-                                        enabled = state.downloadingPackId == null,
-                                        chrome = chrome,
-                                        onClick = { onInstallVoicePack(pack.id) },
-                                    )
                                 }
-                            }
-                            val prosCons = voicePackProsCons(pack.id)
-                            if (prosCons != null) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = stringResource(prosCons.first),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = chrome.accent,
-                                    )
-                                    Text(
-                                        text = stringResource(prosCons.second),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = chrome.inkMuted,
-                                    )
+                                val prosCons = voicePackProsCons(pack.id)
+                                if (prosCons != null) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = stringResource(prosCons.first),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.accent,
+                                        )
+                                        Text(
+                                            text = stringResource(prosCons.second),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.inkMuted,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                } else {
-                    if (state.availableAndroidEngines.isNotEmpty()) {
-                        EngineOptionRow(
-                            title = stringResource(UiR.string.tts_system_default),
-                            subtitle = stringResource(UiR.string.tts_system_engine_sub),
-                            selected = state.selectedAndroidEnginePackage == null,
+
+                    TtsEngineType.GEMINI_TTS -> {
+                        GeminiTtsConfigPanel(
+                            cloudConfig = cloudConfig,
+                            cacheBytes = state.cloudAudioCacheBytes,
                             chrome = chrome,
-                            onClick = { onSetAndroidEngine(null) },
+                            onSaveApiKey = onSaveGeminiApiKey,
+                            onSelectModel = onSelectGeminiModel,
+                            onChangeStylePrompt = onChangeGeminiStylePrompt,
+                            onToggleAutoFallbackModel = onToggleGeminiAutoFallbackModel,
+                            onToggleAutoFallbackOffline = onToggleGeminiAutoFallbackOffline,
+                            onClearCache = onClearCloudAudioCache,
                         )
-                        for (engine in state.availableAndroidEngines) {
-                            EngineOptionRow(
-                                title = engine.label,
-                                subtitle = engine.packageName,
-                                selected = state.selectedAndroidEnginePackage == engine.packageName,
-                                chrome = chrome,
-                                onClick = { onSetAndroidEngine(engine.packageName) },
-                            )
-                        }
-                        QuietHairlineDivider(chrome)
                     }
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .quietPressHighlight(
-                                    chrome = chrome,
-                                    onClick = onOpenSystemTtsSettings,
-                                    cornerRadius = 12.dp,
-                                    bleedHorizontal = 6.dp,
-                                    bleedVertical = 4.dp,
-                                ).padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        TtsQuietIconBadge(Lucide.Settings, chrome)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(UiR.string.tts_system_tts_settings),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = chrome.ink,
+
+                    TtsEngineType.OPENAI_COMPATIBLE -> {
+                        OpenAiTtsConfigPanel(
+                            cloudConfig = cloudConfig,
+                            cacheBytes = state.cloudAudioCacheBytes,
+                            chrome = chrome,
+                            onSaveApiKey = onSaveOpenAiApiKey,
+                            onChangeBaseUrl = onChangeOpenAiBaseUrl,
+                            onChangeModel = onChangeOpenAiModel,
+                            onChangeCustomVoice = onChangeOpenAiCustomVoice,
+                            onClearCache = onClearCloudAudioCache,
+                        )
+                    }
+
+                    TtsEngineType.ANDROID_TTS -> {
+                        if (state.availableAndroidEngines.isNotEmpty()) {
+                            EngineOptionRow(
+                                title = stringResource(UiR.string.tts_system_default),
+                                subtitle = stringResource(UiR.string.tts_system_engine_sub),
+                                selected = state.selectedAndroidEnginePackage == null,
+                                chrome = chrome,
+                                onClick = { onSetAndroidEngine(null) },
                             )
-                            Text(
-                                text = stringResource(UiR.string.tts_installed_voices_sub, state.availableVoices.size),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.inkMuted,
+                            for (engine in state.availableAndroidEngines) {
+                                EngineOptionRow(
+                                    title = engine.label,
+                                    subtitle = engine.packageName,
+                                    selected = state.selectedAndroidEnginePackage == engine.packageName,
+                                    chrome = chrome,
+                                    onClick = { onSetAndroidEngine(engine.packageName) },
+                                )
+                            }
+                            QuietHairlineDivider(chrome)
+                        }
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .quietPressHighlight(
+                                        chrome = chrome,
+                                        onClick = onOpenSystemTtsSettings,
+                                        cornerRadius = 12.dp,
+                                        bleedHorizontal = 6.dp,
+                                        bleedVertical = 4.dp,
+                                    ).padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TtsQuietIconBadge(Lucide.Settings, chrome)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(UiR.string.tts_system_tts_settings),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = chrome.ink,
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.tts_installed_voices_sub, state.availableVoices.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                )
+                            }
+                            Icon(
+                                Lucide.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = chrome.inkMuted,
                             )
                         }
-                        Icon(
-                            Lucide.ChevronRight,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = chrome.inkMuted,
-                        )
                     }
                 }
             }
@@ -1690,6 +1752,326 @@ private fun TtsSectionLabel(
         color = chrome.inkMuted,
         modifier = Modifier.padding(start = 6.dp, top = 6.dp),
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GeminiTtsConfigPanel(
+    cloudConfig: TtsCloudConfig,
+    cacheBytes: Long,
+    chrome: QuietChromeTokens,
+    onSaveApiKey: (String) -> Unit,
+    onSelectModel: (String) -> Unit,
+    onChangeStylePrompt: (String) -> Unit,
+    onToggleAutoFallbackModel: (Boolean) -> Unit,
+    onToggleAutoFallbackOffline: (Boolean) -> Unit,
+    onClearCache: () -> Unit,
+) {
+    var modelDraft by remember(cloudConfig.geminiModel) { mutableStateOf(cloudConfig.geminiModel) }
+    var styleDraft by remember(cloudConfig.geminiStylePrompt) { mutableStateOf(cloudConfig.geminiStylePrompt) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(UiR.string.tts_gemini_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+        CloudApiKeyEditor(
+            label = stringResource(UiR.string.tts_gemini_api_key_label),
+            placeholder = stringResource(UiR.string.tts_gemini_api_key_placeholder),
+            savedKey = cloudConfig.geminiApiKey,
+            chrome = chrome,
+            onSave = onSaveApiKey,
+        )
+        QuietHairlineDivider(chrome)
+        Text(
+            text = stringResource(UiR.string.tts_gemini_model_label),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = chrome.ink,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (preset in TtsCloudConfig.GEMINI_MODEL_PRESETS) {
+                FilterChip(
+                    selected = cloudConfig.geminiModel == preset,
+                    onClick = {
+                        modelDraft = preset
+                        onSelectModel(preset)
+                    },
+                    label = { Text(preset, style = MaterialTheme.typography.labelMedium) },
+                )
+            }
+        }
+        OutlinedTextField(
+            value = modelDraft,
+            onValueChange = {
+                modelDraft = it
+                onSelectModel(it)
+            },
+            label = { Text(stringResource(UiR.string.tts_gemini_custom_model_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = styleDraft,
+            onValueChange = {
+                styleDraft = it
+                onChangeStylePrompt(it)
+            },
+            label = { Text(stringResource(UiR.string.tts_gemini_style_prompt_label)) },
+            placeholder = { Text(stringResource(UiR.string.tts_gemini_style_prompt_placeholder)) },
+            maxLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.tts_gemini_fallback_model_title),
+            subtitle = stringResource(UiR.string.tts_gemini_fallback_model_sub),
+            checked = cloudConfig.geminiAutoFallbackModel,
+            onCheckedChange = onToggleAutoFallbackModel,
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.tts_gemini_fallback_offline_title),
+            subtitle = stringResource(UiR.string.tts_gemini_fallback_offline_sub),
+            checked = cloudConfig.geminiAutoFallbackOffline,
+            onCheckedChange = onToggleAutoFallbackOffline,
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
+        CloudCacheRow(
+            cacheBytes = cacheBytes,
+            chrome = chrome,
+            onClearCache = onClearCache,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OpenAiTtsConfigPanel(
+    cloudConfig: TtsCloudConfig,
+    cacheBytes: Long,
+    chrome: QuietChromeTokens,
+    onSaveApiKey: (String) -> Unit,
+    onChangeBaseUrl: (String) -> Unit,
+    onChangeModel: (String) -> Unit,
+    onChangeCustomVoice: (String) -> Unit,
+    onClearCache: () -> Unit,
+) {
+    var baseUrlDraft by remember(cloudConfig.openAiBaseUrl) { mutableStateOf(cloudConfig.openAiBaseUrl) }
+    var modelDraft by remember(cloudConfig.openAiModel) { mutableStateOf(cloudConfig.openAiModel) }
+    var voiceDraft by remember(cloudConfig.openAiCustomVoice) { mutableStateOf(cloudConfig.openAiCustomVoice) }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = stringResource(UiR.string.tts_openai_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = cloudConfig.openAiBaseUrl == TtsCloudConfig.DEFAULT_OPENAI_BASE_URL,
+                onClick = {
+                    baseUrlDraft = TtsCloudConfig.DEFAULT_OPENAI_BASE_URL
+                    onChangeBaseUrl(TtsCloudConfig.DEFAULT_OPENAI_BASE_URL)
+                },
+                label = { Text(stringResource(UiR.string.tts_openai_preset_openai)) },
+            )
+        }
+        OutlinedTextField(
+            value = baseUrlDraft,
+            onValueChange = {
+                baseUrlDraft = it
+                onChangeBaseUrl(it)
+            },
+            label = { Text(stringResource(UiR.string.tts_openai_base_url_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        CloudApiKeyEditor(
+            label = stringResource(UiR.string.tts_openai_api_key_label),
+            placeholder = stringResource(UiR.string.tts_openai_api_key_placeholder),
+            savedKey = cloudConfig.openAiApiKey,
+            chrome = chrome,
+            onSave = onSaveApiKey,
+        )
+        QuietHairlineDivider(chrome)
+        Text(
+            text = stringResource(UiR.string.tts_openai_model_label),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = chrome.ink,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (preset in TtsCloudConfig.OPENAI_MODEL_PRESETS) {
+                FilterChip(
+                    selected = cloudConfig.openAiModel == preset,
+                    onClick = {
+                        modelDraft = preset
+                        onChangeModel(preset)
+                    },
+                    label = { Text(preset, style = MaterialTheme.typography.labelMedium) },
+                )
+            }
+        }
+        OutlinedTextField(
+            value = modelDraft,
+            onValueChange = {
+                modelDraft = it
+                onChangeModel(it)
+            },
+            label = { Text(stringResource(UiR.string.tts_openai_model_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = voiceDraft,
+            onValueChange = {
+                voiceDraft = it
+                onChangeCustomVoice(it)
+            },
+            label = { Text(stringResource(UiR.string.tts_openai_custom_voice_label)) },
+            placeholder = { Text(stringResource(UiR.string.tts_openai_custom_voice_placeholder)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        QuietHairlineDivider(chrome)
+        CloudCacheRow(
+            cacheBytes = cacheBytes,
+            chrome = chrome,
+            onClearCache = onClearCache,
+        )
+    }
+}
+
+@Composable
+private fun CloudApiKeyEditor(
+    label: String,
+    placeholder: String,
+    savedKey: String,
+    chrome: QuietChromeTokens,
+    onSave: (String) -> Unit,
+) {
+    var draft by remember(savedKey) { mutableStateOf(savedKey) }
+    var reveal by remember { mutableStateOf(false) }
+    val isDirty = draft.trim() != savedKey.trim()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = { Text(label) },
+            placeholder = { Text(placeholder) },
+            singleLine = true,
+            visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                TextButton(onClick = { reveal = !reveal }) {
+                    Text(
+                        text =
+                            stringResource(
+                                if (reveal) UiR.string.tts_cloud_hide_key else UiR.string.tts_cloud_show_key,
+                            ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = chrome.accent,
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text =
+                    stringResource(
+                        if (savedKey.isNotBlank()) UiR.string.tts_cloud_key_saved else UiR.string.tts_cloud_key_missing,
+                    ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (savedKey.isNotBlank()) chrome.accent else chrome.inkMuted,
+                modifier = Modifier.weight(1f),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (savedKey.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            draft = ""
+                            onSave("")
+                        },
+                    ) {
+                        Text(stringResource(UiR.string.tts_cloud_clear_key), color = chrome.inkMuted)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { onSave(draft.trim()) },
+                    enabled = isDirty,
+                ) {
+                    Text(stringResource(UiR.string.action_save))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudCacheRow(
+    cacheBytes: Long,
+    chrome: QuietChromeTokens,
+    onClearCache: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(UiR.string.tts_cloud_cache_title),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = chrome.ink,
+            )
+            Text(
+                text = stringResource(UiR.string.tts_cloud_cache_sub, formatCloudCacheBytes(cacheBytes)),
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+        }
+        OutlinedButton(
+            onClick = onClearCache,
+            enabled = cacheBytes > 0L,
+        ) {
+            Text(stringResource(UiR.string.tts_cloud_cache_clear))
+        }
+    }
+}
+
+private fun formatCloudCacheBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    return if (kb < 1024.0) {
+        String.format(Locale.US, "%.0f KB", kb)
+    } else {
+        String.format(Locale.US, "%.1f MB", kb / 1024.0)
+    }
 }
 
 @Composable

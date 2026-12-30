@@ -1,6 +1,9 @@
 package com.linleon.reader.feature.tts
 
+import com.linleon.reader.feature.tts.engine.CloudTtsAudioCache
+import com.linleon.reader.feature.tts.engine.GeminiTtsEngine
 import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
+import com.linleon.reader.feature.tts.engine.OpenAiCompatibleTtsEngine
 import com.linleon.reader.feature.tts.engine.SpeechSynthesisEngine
 import com.linleon.reader.feature.tts.service.TtsServiceRegistry
 import com.linleon.reader.model.BookId
@@ -11,6 +14,7 @@ import com.linleon.reader.model.DialogueTone
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.TtsCloudConfig
 import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsDialogueConfig
 import com.linleon.reader.model.TtsEngineType
@@ -46,6 +50,9 @@ class ReaderTtsController(
     private val onAudioFocusRequest: (request: Boolean) -> Unit = {},
     private val dialogueAdvisor: LocalLlmAdvisor? = null,
     private val dialogueStore: BookDialogueStore? = null,
+    private val geminiEngine: SpeechSynthesisEngine? = null,
+    private val openAiEngine: SpeechSynthesisEngine? = null,
+    private val cloudAudioCache: CloudTtsAudioCache? = null,
 ) : TtsController {
     private val _state =
         MutableStateFlow(
@@ -53,6 +60,7 @@ class ReaderTtsController(
                 availableAndroidEngines = androidEngine.availableAndroidEngines(),
                 selectedAndroidEnginePackage = androidEngine.selectedAndroidEnginePackage(),
                 voicePacks = packManager?.catalog().orEmpty(),
+                cloudAudioCacheBytes = cloudAudioCache?.totalSizeBytes() ?: 0L,
             ),
         )
     override val state: StateFlow<TtsUiState> = _state.asStateFlow()
@@ -74,8 +82,45 @@ class ReaderTtsController(
         TtsServiceRegistry.attach(this)
     }
 
-    private fun activeEngine(): SpeechSynthesisEngine =
-        if (_state.value.engineType == TtsEngineType.SHERPA_ONNX) offlineEngine else androidEngine
+    private fun activeEngine(type: TtsEngineType = _state.value.engineType): SpeechSynthesisEngine =
+        when (type) {
+            TtsEngineType.SHERPA_ONNX -> offlineEngine
+            TtsEngineType.GEMINI_TTS -> geminiEngine ?: androidEngine
+            TtsEngineType.OPENAI_COMPATIBLE -> openAiEngine ?: androidEngine
+            TtsEngineType.ANDROID_TTS -> androidEngine
+        }
+
+    fun onCloudStatusNotice(notice: String?) {
+        scope.launch {
+            _state.update {
+                it.copy(
+                    statusNotice = notice,
+                    cloudAudioCacheBytes = cloudAudioCache?.totalSizeBytes() ?: it.cloudAudioCacheBytes,
+                )
+            }
+        }
+    }
+
+    fun onCloudQuotaExhaustedFallback(reason: String): Boolean {
+        if (sentences.isEmpty() || isPreviewing) return false
+        val hasOfflinePack = packManager?.catalog()?.any { it.isInstalled } == true
+        val fallbackType = if (hasOfflinePack) TtsEngineType.SHERPA_ONNX else TtsEngineType.ANDROID_TTS
+        scope.launch {
+            val resumeIndex = _state.value.sentenceIndex.coerceIn(0, sentences.lastIndex)
+            activeEngine().stop()
+            _state.update {
+                it.copy(
+                    engineType = fallbackType,
+                    availableVoices = activeEngine(fallbackType).availableVoices(),
+                    selectedVoiceId = null,
+                    statusNotice = "Cloud quota reached · switched to local TTS",
+                    errorMessage = null,
+                )
+            }
+            speakIndex(resumeIndex)
+        }
+        return true
+    }
 
     override suspend fun loadAndPlay(
         bookId: BookId,
@@ -178,6 +223,8 @@ class ReaderTtsController(
         sentences = emptyList()
         androidEngine.stop()
         offlineEngine.stop()
+        geminiEngine?.stop()
+        openAiEngine?.stop()
         onAudioFocusRequest(false)
         onServiceStateChanged(false)
         _state.update {
@@ -437,21 +484,40 @@ class ReaderTtsController(
     override fun setEngine(engineType: TtsEngineType) {
         val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
         activeEngine().stop()
+        val targetEngine = activeEngine(engineType)
         _state.update {
             it.copy(
                 engineType = engineType,
                 playbackState = if (wasPlaying && sentences.isEmpty()) TtsPlaybackState.IDLE else it.playbackState,
-                availableVoices =
-                    if (engineType == TtsEngineType.SHERPA_ONNX) {
-                        offlineEngine.availableVoices()
-                    } else {
-                        androidEngine.availableVoices()
-                    },
+                availableVoices = targetEngine.availableVoices(),
                 selectedVoiceId = null,
+                statusNotice = null,
                 errorMessage = null,
+                cloudAudioCacheBytes = cloudAudioCache?.totalSizeBytes() ?: it.cloudAudioCacheBytes,
             )
         }
         if (wasPlaying && sentences.isNotEmpty()) play()
+    }
+
+    override fun setCloudConfig(config: TtsCloudConfig) {
+        (geminiEngine as? GeminiTtsEngine)?.updateConfig(config)
+        (openAiEngine as? OpenAiCompatibleTtsEngine)?.updateConfig(config)
+        val currentType = _state.value.engineType
+        if (currentType == TtsEngineType.GEMINI_TTS || currentType == TtsEngineType.OPENAI_COMPATIBLE) {
+            val voices = activeEngine(currentType).availableVoices()
+            _state.update { cur ->
+                cur.copy(
+                    availableVoices = voices,
+                    cloudAudioCacheBytes = cloudAudioCache?.totalSizeBytes() ?: cur.cloudAudioCacheBytes,
+                    errorMessage = if (activeEngine(currentType).isReady()) null else cur.errorMessage,
+                )
+            }
+        }
+    }
+
+    override fun clearCloudAudioCache() {
+        cloudAudioCache?.clear()
+        _state.update { it.copy(cloudAudioCacheBytes = 0L) }
     }
 
     override fun setAndroidEngine(packageName: String?) {
@@ -579,18 +645,21 @@ class ReaderTtsController(
                 }
             }
         }
-        val spokenText = prepareTextForSpeech(sentence.text, current.stripQuotesAndSymbols)
+        val engine = activeEngine()
+        val batchBudget = if (!config.enabled && startCharOffset == 0) engine.maxBatchChars() else 0
+        val batch = if (batchBudget > 0) buildBatchedChunk(index, batchBudget, current.stripQuotesAndSymbols) else null
+        val spokenText = batch?.text ?: prepareTextForSpeech(sentence.text, current.stripQuotesAndSymbols)
+        val nextIndexAfterThis = (batch?.endIndex ?: index) + 1
         if (spokenText.isBlank()) {
-            val next = index + 1
-            if (next < sentences.size) {
-                speakIndex(next)
+            if (nextIndexAfterThis < sentences.size) {
+                speakIndex(nextIndexAfterThis)
             } else {
                 stop()
             }
             return
         }
         val safeOffset =
-            if (startCharOffset in 1 until spokenText.length) {
+            if (batch == null && startCharOffset in 1 until spokenText.length) {
                 snapToWordBoundary(spokenText, startCharOffset)
             } else {
                 0
@@ -603,7 +672,10 @@ class ReaderTtsController(
                 sentence.copy(text = sliceText, startOffset = safeOffset)
             }
         val gen = ++playbackGeneration
-        val initialState = if (activeEngine().isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
+        val isCloudEngine =
+            current.engineType == TtsEngineType.GEMINI_TTS || current.engineType == TtsEngineType.OPENAI_COMPATIBLE
+        val initialState =
+            if (!isCloudEngine && engine.isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
         _state.update {
             it.copy(
                 playbackState = initialState,
@@ -613,7 +685,7 @@ class ReaderTtsController(
                 errorMessage = null,
             )
         }
-        activeEngine().speak(
+        engine.speak(
             sentence = spokenSentence,
             voiceId = current.selectedVoiceId,
             languageTag = current.selectedLanguageTag,
@@ -624,21 +696,26 @@ class ReaderTtsController(
                 scope.launch {
                     if (gen != playbackGeneration) return@launch
                     _state.update {
-                        if (it.playbackState == TtsPlaybackState.BUFFERING) {
-                            it.copy(playbackState = TtsPlaybackState.PLAYING)
-                        } else {
-                            it
-                        }
+                        it.copy(
+                            playbackState =
+                                if (it.playbackState == TtsPlaybackState.BUFFERING) {
+                                    TtsPlaybackState.PLAYING
+                                } else {
+                                    it.playbackState
+                                },
+                            cloudAudioCacheBytes = cloudAudioCache?.totalSizeBytes() ?: it.cloudAudioCacheBytes,
+                        )
                     }
                 }
             },
             onFinished = {
                 scope.launch {
                     if (gen != playbackGeneration) return@launch
-                    if (_state.value.playbackState == TtsPlaybackState.PLAYING) {
-                        val next = index + 1
-                        if (next < sentences.size) {
-                            speakIndex(next)
+                    if (_state.value.playbackState == TtsPlaybackState.PLAYING ||
+                        _state.value.playbackState == TtsPlaybackState.BUFFERING
+                    ) {
+                        if (nextIndexAfterThis < sentences.size) {
+                            speakIndex(nextIndexAfterThis)
                         } else {
                             stop()
                         }
@@ -657,7 +734,7 @@ class ReaderTtsController(
                 }
             },
         )
-        prefetchNextAudio(index + 1)
+        prefetchNextAudio(nextIndexAfterThis)
     }
 
     private fun speakDialogueSegment(
@@ -891,9 +968,16 @@ class ReaderTtsController(
                 }
             }
         }
-        val spokenText = prepareTextForSpeech(nextSentence.text, current.stripQuotesAndSymbols)
+        val engine = activeEngine()
+        val batchBudget = if (!config.enabled) engine.maxBatchChars() else 0
+        val spokenText =
+            if (batchBudget > 0) {
+                buildBatchedChunk(nextIndex, batchBudget, current.stripQuotesAndSymbols).text
+            } else {
+                prepareTextForSpeech(nextSentence.text, current.stripQuotesAndSymbols)
+            }
         if (spokenText.isBlank()) return
-        activeEngine().prefetch(
+        engine.prefetch(
             sentence = nextSentence.copy(text = spokenText, startOffset = 0),
             voiceId = current.selectedVoiceId,
             rate = current.speechRate,
@@ -1017,6 +1101,44 @@ class ReaderTtsController(
         return i
     }
 
+    private data class BatchedChunk(
+        val endIndex: Int,
+        val text: String,
+    )
+
+    private fun buildBatchedChunk(
+        startIndex: Int,
+        maxChars: Int,
+        stripQuotesAndSymbols: Boolean,
+    ): BatchedChunk {
+        val first = sentences[startIndex]
+        val chapterHref = first.locator.href.substringBefore('#')
+        val builder = StringBuilder()
+        var lastIndex = startIndex
+        var count = 0
+        var i = startIndex
+        while (i < sentences.size && count < MAX_BATCH_SENTENCES) {
+            val candidate = sentences[i]
+            val candidateChapter = candidate.locator.href.substringBefore('#')
+            if (i > startIndex && chapterHref.isNotBlank() && candidateChapter != chapterHref) {
+                break
+            }
+            val cleaned = prepareTextForSpeech(candidate.text, stripQuotesAndSymbols).trim()
+            if (cleaned.isNotEmpty()) {
+                val separatorLen = if (builder.isEmpty()) 0 else 1
+                if (builder.isNotEmpty() && builder.length + separatorLen + cleaned.length > maxChars) {
+                    break
+                }
+                if (builder.isNotEmpty()) builder.append(' ')
+                builder.append(cleaned)
+            }
+            lastIndex = i
+            count++
+            i++
+        }
+        return BatchedChunk(endIndex = lastIndex, text = builder.toString())
+    }
+
     private fun prepareTextForSpeech(
         text: String,
         stripQuotesAndSymbols: Boolean,
@@ -1034,5 +1156,6 @@ class ReaderTtsController(
         private const val RATE_RESTART_DEBOUNCE_MS = 120L
         private const val DIALOGUE_LOOKAHEAD_WINDOW = 12
         private const val DIALOGUE_CONTEXT_PREFIX = 2
+        private const val MAX_BATCH_SENTENCES = 16
     }
 }
