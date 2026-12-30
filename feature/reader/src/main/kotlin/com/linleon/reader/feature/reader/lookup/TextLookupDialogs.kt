@@ -216,7 +216,7 @@ fun TextLookupDialog(
     QuietModalDialog(
         onDismissRequest = onDismiss,
         chrome = chrome,
-        role = QuietMaterialRole.LARGE_PANEL,
+        role = QuietMaterialRole.MODAL_DIALOG,
         shape = dialogShape,
         maxHeight = 640.dp,
     ) {

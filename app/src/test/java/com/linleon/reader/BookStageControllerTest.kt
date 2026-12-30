@@ -362,4 +362,53 @@ class BookStageControllerTest {
         assertEquals(false, offLib.coverPom)
         assertEquals(false, offLib.pageLightingOverlay)
     }
+
+    @Test
+    fun shouldKeepBookStageVisibleUnderNavOnlyForPushedRoutesOverMountedBook() {
+        assertTrue(
+            shouldKeepBookStageVisibleUnderNav(
+                isBookMounted = true,
+                isStageOnTop = false,
+                currentRoute = "gesture_studio",
+                stageHostRoute = "library",
+            ),
+        )
+        assertEquals(
+            false,
+            shouldKeepBookStageVisibleUnderNav(
+                isBookMounted = true,
+                isStageOnTop = true,
+                currentRoute = "library",
+                stageHostRoute = "library",
+            ),
+        )
+        assertEquals(
+            false,
+            shouldKeepBookStageVisibleUnderNav(
+                isBookMounted = true,
+                isStageOnTop = false,
+                currentRoute = "library",
+                stageHostRoute = "library",
+            ),
+        )
+        assertEquals(
+            false,
+            shouldKeepBookStageVisibleUnderNav(
+                isBookMounted = false,
+                isStageOnTop = false,
+                currentRoute = "gesture_studio",
+                stageHostRoute = "library",
+            ),
+        )
+        assertEquals(
+            false,
+            shouldKeepBookStageVisibleUnderNav(
+                isBookMounted = true,
+                isStageOnTop = false,
+                currentRoute = "book_detail/{bookId}",
+                stageHostRoute = "library",
+                pendingCloseToBookDetail = true,
+            ),
+        )
+    }
 }

@@ -97,7 +97,7 @@ fun HeadingRulesSheet(
     QuietModalDialog(
         onDismissRequest = onDismiss,
         chrome = baseChrome,
-        role = QuietMaterialRole.LARGE_PANEL,
+        role = QuietMaterialRole.MODAL_DIALOG,
         shape = RoundedCornerShape(24.dp),
         maxHeight = MAX_MODAL_HEIGHT_DP.dp,
         modifier = modifier,

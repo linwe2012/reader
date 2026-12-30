@@ -1462,7 +1462,7 @@ internal fun LibraryDeleteConfirmSheet(
     QuietModalSheet(
         onDismissRequest = onDismiss,
         chrome = chrome,
-        role = QuietMaterialRole.LARGE_PANEL,
+        role = QuietMaterialRole.MODAL_DIALOG,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Column(

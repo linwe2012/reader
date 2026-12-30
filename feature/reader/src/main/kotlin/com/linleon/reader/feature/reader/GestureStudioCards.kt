@@ -331,7 +331,7 @@ internal fun GesturePickerDialog(
     QuietModalDialog(
         onDismissRequest = onDismiss,
         chrome = chrome,
-        role = QuietMaterialRole.LARGE_PANEL,
+        role = QuietMaterialRole.MODAL_DIALOG,
         shape = RoundedCornerShape(20.dp),
     ) {
         val chrome = chrome.adaptedForQuietGlass()

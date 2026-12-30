@@ -55,6 +55,7 @@ import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.QuietGlassTier
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
@@ -358,6 +359,7 @@ internal fun ReaderPopoverPanel(
         border = BorderStroke(1.dp, chrome.border),
         tonalElevation = 0.dp,
         shadowElevation = shadowElevation,
+        tier = QuietGlassTier.POPUP,
         lightAlpha = surfaceAlpha ?: 0.72f,
         darkAlpha = surfaceAlpha ?: 0.68f,
         blurRadius = blurRadius,
@@ -433,7 +435,7 @@ internal fun CustomizeReaderControlsDialog(
     QuietModalDialog(
         onDismissRequest = onDismiss,
         chrome = chrome,
-        role = QuietMaterialRole.LARGE_PANEL,
+        role = QuietMaterialRole.MODAL_DIALOG,
         shape = RoundedCornerShape(24.dp),
     ) {
         val chrome = chrome.adaptedForQuietGlass()

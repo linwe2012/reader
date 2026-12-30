@@ -689,6 +689,23 @@ internal fun isBookStageOnTop(
     return stageHostRoute != libraryRoute || activeTab == stageHostTab
 }
 
+/**
+ * Returns true when a mounted book stage should remain visible underneath [NavHost] because the
+ * user navigated from the reader to a secondary route (such as Gesture Studio or Settings).
+ * Keeping the stage visible while hiding the underlying host route prevents the host screen
+ * (e.g. the Library) from flashing during the push transition.
+ */
+internal fun shouldKeepBookStageVisibleUnderNav(
+    isBookMounted: Boolean,
+    isStageOnTop: Boolean,
+    currentRoute: String?,
+    stageHostRoute: String,
+    pendingCloseToBookDetail: Boolean = false,
+): Boolean {
+    if (!isBookMounted || isStageOnTop || pendingCloseToBookDetail) return false
+    return currentRoute != null && currentRoute != stageHostRoute
+}
+
 private class ShelfBlurSnapshotState {
     var hasSnapshot: Boolean = false
     var recordedSize: IntSize = IntSize.Zero

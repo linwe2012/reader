@@ -490,7 +490,7 @@ private fun LibraryNoteEditSheet(
     QuietModalSheet(
         onDismissRequest = onDismiss,
         chrome = chrome,
-        role = QuietMaterialRole.LARGE_PANEL,
+        role = QuietMaterialRole.MODAL_DIALOG,
         showDragHandle = false,
     ) {
         Column(

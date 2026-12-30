@@ -297,7 +297,7 @@ fun QuietModalSheet(
     onDismissRequest: () -> Unit,
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
-    role: QuietMaterialRole = QuietMaterialRole.LARGE_PANEL,
+    role: QuietMaterialRole = QuietMaterialRole.MODAL_DIALOG,
     shape: CornerBasedShape =
         RoundedCornerShape(
             topStart = role.spec().defaultCornerRadius,
