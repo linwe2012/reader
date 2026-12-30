@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Bookmark
 import com.composables.icons.lucide.BookmarkCheck
+import com.composables.icons.lucide.ChevronsDown
 import com.composables.icons.lucide.Focus
 import com.composables.icons.lucide.FolderPlus
 import com.composables.icons.lucide.Heading
@@ -78,6 +79,7 @@ internal enum class ReaderControlItem(
     LOOKUP(id = "lookup", label = "Dictionary & Translate", isPanel = false), // i18n-ignore
     BOOKMARK(id = "bookmark", label = "Bookmark", isPanel = false), // i18n-ignore
     COLLECTIONS(id = "collections", label = "Collections", isPanel = false), // i18n-ignore
+    AUTO_SCROLL(id = "auto_scroll", label = "Auto scroll", isPanel = false), // i18n-ignore
     FOCUS(id = "focus", label = "Focus mode", isPanel = false), // i18n-ignore
     HEADINGS(id = "headings", label = "Headings", isPanel = false, textBookOnly = true), // i18n-ignore
     ;
@@ -98,6 +100,7 @@ internal fun ReaderControlItem.localizedLabel(): String =
         ReaderControlItem.LOOKUP -> stringResource(UiR.string.reader_lookup_dictionary)
         ReaderControlItem.BOOKMARK -> stringResource(UiR.string.reader_control_bookmark)
         ReaderControlItem.COLLECTIONS -> stringResource(UiR.string.reader_control_collections)
+        ReaderControlItem.AUTO_SCROLL -> stringResource(UiR.string.reader_control_auto_scroll)
         ReaderControlItem.FOCUS -> stringResource(UiR.string.reader_control_focus_mode)
         ReaderControlItem.HEADINGS -> stringResource(UiR.string.reader_control_headings)
     }
@@ -239,6 +242,8 @@ internal fun ReaderControlIcon(
             )
         ReaderControlItem.COLLECTIONS ->
             Icon(Lucide.FolderPlus, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        ReaderControlItem.AUTO_SCROLL ->
+            Icon(Lucide.ChevronsDown, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.FOCUS ->
             Icon(Lucide.Focus, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.HEADINGS ->

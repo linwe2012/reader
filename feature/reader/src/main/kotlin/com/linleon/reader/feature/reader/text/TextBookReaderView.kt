@@ -230,10 +230,16 @@ class TextReaderNavigatorController {
     internal var jumpToProgression: ((Double) -> Unit)? = null
     internal var stepPage: ((Int) -> Unit)? = null
     internal var captureSnapshot: (() -> Unit)? = null
+    internal var scrollByPx: ((Float) -> Float)? = null
+    internal var canScrollForward: (() -> Boolean)? = null
 
     fun capturePageSnapshot() {
         captureSnapshot?.invoke()
     }
+
+    fun scrollVerticalByPx(deltaPx: Float): Float = scrollByPx?.invoke(deltaPx) ?: 0f
+
+    fun canScrollVerticalForward(): Boolean = canScrollForward?.invoke() ?: false
 
     fun goToLine(
         lineIndex: Int,
@@ -617,6 +623,7 @@ fun TextBookReaderView(
     ttsFontScaleMultiplier: Float = 1f,
     onTtsPinchFontScale: ((Float) -> Unit)? = null,
     onUserScrollDuringTts: (() -> Unit)? = null,
+    onUserInteraction: (() -> Unit)? = null,
     isStageSettled: Boolean = true,
     isLayoutDragging: Boolean = false,
     isUsingNativeIrEngine: Boolean = false,
@@ -732,6 +739,7 @@ fun TextBookReaderView(
     val latestTtsDoubleTapToJump by rememberUpdatedState(ttsDoubleTapToJump)
     val latestOnTtsPinchFontScale by rememberUpdatedState(onTtsPinchFontScale)
     val latestOnUserScrollDuringTts by rememberUpdatedState(onUserScrollDuringTts)
+    val latestOnUserInteraction by rememberUpdatedState(onUserInteraction)
     val textureScrollConnection =
         remember {
             object : NestedScrollConnection {
@@ -745,10 +753,12 @@ fun TextBookReaderView(
                     }
                     if (
                         source == NestedScrollSource.UserInput &&
-                        latestIsTtsPlayerActive &&
                         (kotlin.math.abs(consumed.y) > 2f || kotlin.math.abs(consumed.x) > 2f)
                     ) {
-                        latestOnUserScrollDuringTts?.invoke()
+                        latestOnUserInteraction?.invoke()
+                        if (latestIsTtsPlayerActive) {
+                            latestOnUserScrollDuringTts?.invoke()
+                        }
                     }
                     return Offset.Zero
                 }
@@ -1518,6 +1528,8 @@ fun TextBookReaderView(
                                 }
                             }
                         }
+                        controller.scrollByPx = null
+                        controller.canScrollForward = null
                     }
 
                     LaunchedEffect(pagerState, pages, textWindow, pageLayoutReady) {
@@ -2169,6 +2181,8 @@ fun TextBookReaderView(
                             }
                         }
                     }
+                    controller.scrollByPx = { deltaPx -> listState.dispatchRawDelta(deltaPx) }
+                    controller.canScrollForward = { listState.canScrollForward || textWindow?.hasMoreAfter == true }
                 }
 
                 LaunchedEffect(listState, blocks, textWindow) {

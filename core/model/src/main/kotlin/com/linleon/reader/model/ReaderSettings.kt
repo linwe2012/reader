@@ -368,6 +368,10 @@ data class ReaderSettings(
     val openLastBookOnLaunch: Boolean = false,
     val keepScreenOnWhileReading: Boolean = false,
     val keepScreenOnMinutes: Int = 0,
+    val autoScrollSpeedDpPerSec: Float = DEFAULT_AUTO_SCROLL_SPEED_DP_PER_SEC,
+    val autoScrollPageIntervalSec: Float = DEFAULT_AUTO_SCROLL_PAGE_INTERVAL_SEC,
+    val autoScrollPauseOnTouch: Boolean = true,
+    val autoScrollKeepScreenOn: Boolean = true,
     val epubBackgroundPreloadEnabled: Boolean = true,
     val epubLastPageSnapshotEnabled: Boolean = true,
     val showLibraryBottomBar: Boolean = true,
@@ -804,6 +808,20 @@ data class ReaderSettings(
     val sanitizedKeepScreenOnMinutes: Int
         get() = keepScreenOnMinutes.coerceAtLeast(0)
 
+    val sanitizedAutoScrollSpeedDpPerSec: Float
+        get() =
+            autoScrollSpeedDpPerSec
+                .takeIf { it.isFinite() }
+                ?.coerceIn(MIN_AUTO_SCROLL_SPEED_DP_PER_SEC, MAX_AUTO_SCROLL_SPEED_DP_PER_SEC)
+                ?: DEFAULT_AUTO_SCROLL_SPEED_DP_PER_SEC
+
+    val sanitizedAutoScrollPageIntervalSec: Float
+        get() =
+            autoScrollPageIntervalSec
+                .takeIf { it.isFinite() }
+                ?.coerceIn(MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC, MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC)
+                ?: DEFAULT_AUTO_SCROLL_PAGE_INTERVAL_SEC
+
     /** Returns the gesture config active for [mode] (vertical scroll defaults to all-menu). */
     fun effectiveGestureConfig(mode: ReadingMode): ReaderGestureConfig =
         if (mode == ReadingMode.CONTINUOUS_VERTICAL) {
@@ -1173,6 +1191,14 @@ data class ReaderSettings(
         const val MAX_MARGIN_DP = 64
         const val DEFAULT_HORIZONTAL_MARGIN_DP = 20
         const val DEFAULT_VERTICAL_MARGIN_DP = 16
+        const val MIN_AUTO_SCROLL_SPEED_DP_PER_SEC = 10f
+        const val MAX_AUTO_SCROLL_SPEED_DP_PER_SEC = 200f
+        const val DEFAULT_AUTO_SCROLL_SPEED_DP_PER_SEC = 40f
+
+        const val MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC = 2f
+        const val MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC = 60f
+        const val DEFAULT_AUTO_SCROLL_PAGE_INTERVAL_SEC = 12f
+
         const val MIN_READING_STATS_IDLE_TIMEOUT_MINUTES = 1
         const val MAX_READING_STATS_IDLE_TIMEOUT_MINUTES = 30
         const val DEFAULT_READING_STATS_IDLE_TIMEOUT_MINUTES = 5

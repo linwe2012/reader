@@ -261,6 +261,14 @@ class DataStoreReaderSettingsRepository(
                     prefs[KEY_KEEP_SCREEN_ON_MINUTES]
                         ?: if (prefs[KEY_KEEP_SCREEN_ON] == true) 10 else defaults.keepScreenOnMinutes
                 ).coerceAtLeast(0),
+            autoScrollSpeedDpPerSec =
+                (prefs[KEY_AUTO_SCROLL_SPEED_DP_PER_SEC] ?: defaults.autoScrollSpeedDpPerSec)
+                    .coerceIn(ReaderSettings.MIN_AUTO_SCROLL_SPEED_DP_PER_SEC, ReaderSettings.MAX_AUTO_SCROLL_SPEED_DP_PER_SEC),
+            autoScrollPageIntervalSec =
+                (prefs[KEY_AUTO_SCROLL_PAGE_INTERVAL_SEC] ?: defaults.autoScrollPageIntervalSec)
+                    .coerceIn(ReaderSettings.MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC, ReaderSettings.MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC),
+            autoScrollPauseOnTouch = prefs[KEY_AUTO_SCROLL_PAUSE_ON_TOUCH] ?: defaults.autoScrollPauseOnTouch,
+            autoScrollKeepScreenOn = prefs[KEY_AUTO_SCROLL_KEEP_SCREEN_ON] ?: defaults.autoScrollKeepScreenOn,
             epubBackgroundPreloadEnabled =
                 prefs[KEY_EPUB_BACKGROUND_PRELOAD_ENABLED] ?: defaults.epubBackgroundPreloadEnabled,
             epubLastPageSnapshotEnabled =
@@ -729,6 +737,10 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_OPEN_LAST_BOOK] = settings.openLastBookOnLaunch
         prefs[KEY_KEEP_SCREEN_ON] = settings.keepScreenOnWhileReading
         prefs[KEY_KEEP_SCREEN_ON_MINUTES] = settings.sanitizedKeepScreenOnMinutes
+        prefs[KEY_AUTO_SCROLL_SPEED_DP_PER_SEC] = settings.sanitizedAutoScrollSpeedDpPerSec
+        prefs[KEY_AUTO_SCROLL_PAGE_INTERVAL_SEC] = settings.sanitizedAutoScrollPageIntervalSec
+        prefs[KEY_AUTO_SCROLL_PAUSE_ON_TOUCH] = settings.autoScrollPauseOnTouch
+        prefs[KEY_AUTO_SCROLL_KEEP_SCREEN_ON] = settings.autoScrollKeepScreenOn
         prefs[KEY_EPUB_BACKGROUND_PRELOAD_ENABLED] = settings.epubBackgroundPreloadEnabled
         prefs[KEY_EPUB_LAST_PAGE_SNAPSHOT_ENABLED] = settings.epubLastPageSnapshotEnabled
         prefs[KEY_SHOW_LIBRARY_BOTTOM_BAR] = settings.showLibraryBottomBar
@@ -951,6 +963,10 @@ class DataStoreReaderSettingsRepository(
         private val KEY_OPEN_LAST_BOOK = booleanPreferencesKey("open_last_book_on_launch")
         private val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_reading")
         private val KEY_KEEP_SCREEN_ON_MINUTES = intPreferencesKey("keep_screen_on_minutes")
+        private val KEY_AUTO_SCROLL_SPEED_DP_PER_SEC = floatPreferencesKey("auto_scroll_speed_dp_per_sec")
+        private val KEY_AUTO_SCROLL_PAGE_INTERVAL_SEC = floatPreferencesKey("auto_scroll_page_interval_sec")
+        private val KEY_AUTO_SCROLL_PAUSE_ON_TOUCH = booleanPreferencesKey("auto_scroll_pause_on_touch")
+        private val KEY_AUTO_SCROLL_KEEP_SCREEN_ON = booleanPreferencesKey("auto_scroll_keep_screen_on")
         private val KEY_EPUB_BACKGROUND_PRELOAD_ENABLED =
             booleanPreferencesKey("epub_background_preload_enabled")
         private val KEY_EPUB_LAST_PAGE_SNAPSHOT_ENABLED =

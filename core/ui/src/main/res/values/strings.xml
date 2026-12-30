@@ -1503,4 +1503,20 @@
     <string name="cover_fit_cover">Cover</string>
     <string name="cover_fit_edge_fill">Edge fill</string>
     <string name="cover_fit_blur_fill">Blur fill</string>
+    <string name="reader_control_auto_scroll">Auto scroll</string>
+    <string name="reader_auto_scroll_title">Auto scroll</string>
+    <string name="reader_auto_scroll_start">Start</string>
+    <string name="reader_auto_scroll_stop">Stop</string>
+    <string name="reader_auto_scroll_pause">Pause auto scroll</string>
+    <string name="reader_auto_scroll_resume">Resume auto scroll</string>
+    <string name="reader_auto_scroll_slower">Slower</string>
+    <string name="reader_auto_scroll_faster">Faster</string>
+    <string name="reader_auto_scroll_speed">Scroll speed</string>
+    <string name="reader_auto_scroll_speed_short">%1$d dp/s</string>
+    <string name="reader_auto_scroll_page_interval">Page interval</string>
+    <string name="reader_auto_scroll_interval_short">%1$ds</string>
+    <string name="reader_auto_scroll_pause_on_touch">Pause on touch</string>
+    <string name="reader_auto_scroll_pause_on_touch_sub">Pause automatically when you scroll manually</string>
+    <string name="reader_auto_scroll_keep_screen_on">Keep screen on</string>
+    <string name="reader_auto_scroll_keep_screen_on_sub">Prevent screen sleep while auto-scrolling</string>
 </resources>

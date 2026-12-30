@@ -3,6 +3,7 @@ package com.linleon.reader.feature.reader
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -109,6 +110,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,6 +151,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
@@ -163,10 +166,12 @@ import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
@@ -889,6 +894,28 @@ fun ReaderScreen(
         activePopover = null
     }
 
+    var isAutoScrolling by rememberSaveable(effectiveBookId) { mutableStateOf(false) }
+    var isAutoScrollPaused by rememberSaveable(effectiveBookId) { mutableStateOf(false) }
+    val latestAutoScrollSpeedDp by rememberUpdatedState(state.settings.sanitizedAutoScrollSpeedDpPerSec)
+    val latestAutoScrollPageIntervalSec by rememberUpdatedState(state.settings.sanitizedAutoScrollPageIntervalSec)
+    val latestAutoScrollPauseOnTouch by rememberUpdatedState(state.settings.autoScrollPauseOnTouch)
+    val autoScrollDensity = LocalDensity.current
+
+    fun toggleAutoScroll() {
+        if (isAutoScrolling) {
+            isAutoScrolling = false
+            isAutoScrollPaused = false
+        } else {
+            isAutoScrolling = true
+            isAutoScrollPaused = false
+            if (state.showOverlay) {
+                callbacks.onToggleOverlay()
+            }
+            activePopover = null
+            drawerDetent = DrawerDetent.COLLAPSED
+        }
+    }
+
     fun triggerControl(
         item: ReaderControlItem,
         openPanelAsPopover: Boolean,
@@ -963,6 +990,7 @@ fun ReaderScreen(
             ReaderControlItem.COLLECTIONS -> callbacks.onSetCollectionsVisible(true)
             ReaderControlItem.FOCUS -> Unit
             ReaderControlItem.HEADINGS -> callbacks.onSetHeadingRulesVisible(true)
+            ReaderControlItem.AUTO_SCROLL -> toggleAutoScroll()
         }
     }
 
@@ -1183,6 +1211,110 @@ fun ReaderScreen(
         // Hide the reader HUD while a modal Liquid Glass dialog/sheet is open so glass never
         // stacks on glass; closing the modal automatically restores the previous HUD state.
         val effectiveShowHud = state.showOverlay && !isModalSheetOrDialogOpen
+        val effectiveAutoScrollReadingMode =
+            if (isComicBook) state.settings.comicReadingMode else state.settings.readingMode
+        val isContinuousAutoScroll = effectiveAutoScrollReadingMode == ReadingMode.CONTINUOUS_VERTICAL
+        val isAutoScrollActivelyRunning =
+            isAutoScrolling && !isAutoScrollPaused && !isModalSheetOrDialogOpen && hasReadableContent
+        LaunchedEffect(
+            isAutoScrollActivelyRunning,
+            isContinuousAutoScroll,
+            isNativeTextRender,
+            isComicBook,
+            openedPublication,
+        ) {
+            if (!isAutoScrollActivelyRunning) return@LaunchedEffect
+            if (isContinuousAutoScroll) {
+                when {
+                    isNativeTextRender -> {
+                        val densityPxPerDp = autoScrollDensity.density
+                        var lastFrameNanos = 0L
+                        var stalledFrames = 0
+                        while (true) {
+                            withFrameNanos { frameNanos ->
+                                if (lastFrameNanos != 0L) {
+                                    val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                                    val deltaPx = latestAutoScrollSpeedDp * densityPxPerDp * dtSec
+                                    if (deltaPx > 0f) {
+                                        val consumed = textNavigatorController.scrollVerticalByPx(deltaPx)
+                                        if (
+                                            kotlin.math.abs(consumed) < 0.05f &&
+                                            !textNavigatorController.canScrollVerticalForward()
+                                        ) {
+                                            stalledFrames++
+                                        } else {
+                                            stalledFrames = 0
+                                        }
+                                    }
+                                }
+                                lastFrameNanos = frameNanos
+                            }
+                            if (stalledFrames >= 12) {
+                                isAutoScrolling = false
+                                isAutoScrollPaused = false
+                                break
+                            }
+                        }
+                    }
+                    openedPublication != null -> {
+                        var lastFrameNanos = 0L
+                        var pendingCssPx = 0f
+                        var lastSectionAdvanceMs = 0L
+                        while (true) {
+                            withFrameNanos { frameNanos ->
+                                if (lastFrameNanos != 0L) {
+                                    val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                                    pendingCssPx += latestAutoScrollSpeedDp * dtSec
+                                    if (pendingCssPx >= 1f) {
+                                        val stepPx = pendingCssPx.toInt()
+                                        pendingCssPx -= stepPx
+                                        val webView = navigatorController.findActiveWebView()
+                                        webView?.evaluateJavascript(
+                                            "(function(){var b=window.scrollY;window.scrollBy(0,$stepPx);" +
+                                                "return (window.scrollY===b && (window.innerHeight+window.scrollY)>=" +
+                                                "(document.documentElement.scrollHeight-2))?'END':'OK';})()",
+                                        ) { result ->
+                                            val now = System.currentTimeMillis()
+                                            if (result?.contains("END") == true && now - lastSectionAdvanceMs > 1200L) {
+                                                lastSectionAdvanceMs = now
+                                                navigatorController.goForward(animated = false)
+                                            }
+                                        }
+                                    }
+                                }
+                                lastFrameNanos = frameNanos
+                            }
+                        }
+                    }
+                    else -> {
+                        while (true) {
+                            val intervalMs =
+                                (latestAutoScrollPageIntervalSec * 1000f).roundToInt().toLong().coerceAtLeast(1000L)
+                            delay(intervalMs)
+                            comicNavigatorController.goForward()
+                        }
+                    }
+                }
+            } else {
+                while (true) {
+                    val intervalMs =
+                        (latestAutoScrollPageIntervalSec * 1000f).roundToInt().toLong().coerceAtLeast(1000L)
+                    delay(intervalMs)
+                    when {
+                        isComicBook -> comicNavigatorController.goForward()
+                        isNativeTextRender -> textNavigatorController.goForward()
+                        else -> navigatorController.goForward(animated = state.settings.animatePageTurns)
+                    }
+                }
+            }
+        }
+        if (isAutoScrollActivelyRunning && state.settings.autoScrollKeepScreenOn) {
+            AndroidView(
+                factory = { ctx -> View(ctx).apply { keepScreenOn = true } },
+                update = { it.keepScreenOn = true },
+                modifier = Modifier.size(0.dp),
+            )
+        }
         val isReaderGlassOverlayVisible =
             effectiveShowHud ||
                 isModalSheetOrDialogOpen ||
@@ -1190,7 +1322,8 @@ fun ReaderScreen(
                 snackbarHostState.currentSnackbarData != null ||
                 searchReturnState.canReturn ||
                 (searchExpanded && state.searchMatches.isNotEmpty()) ||
-                (jumpHistory.canGoBack && state.settings.rememberJumpPosition)
+                (jumpHistory.canGoBack && state.settings.rememberJumpPosition) ||
+                isAutoScrolling
         val isTtsGlassSurfaceVisible =
             isTtsPlayerActive ||
                 (effectiveShowHud && activeDrawerTab == ReaderDrawerTab.VOICE) ||
@@ -1362,6 +1495,11 @@ fun ReaderScreen(
                                     onUserScrollDuringTts = {
                                         if (ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 400L) {
                                             ttsAutoFollow = false
+                                        }
+                                    },
+                                    onUserInteraction = {
+                                        if (isAutoScrolling && !isAutoScrollPaused && latestAutoScrollPauseOnTouch) {
+                                            isAutoScrollPaused = true
                                         }
                                     },
                                     isLayoutDragging = isGhostingLayout,
@@ -1700,6 +1838,7 @@ fun ReaderScreen(
                     title = state.book?.effectiveTitle ?: stringResource(UiR.string.reader_title_default),
                     chrome = chrome,
                     isBookmarked = state.isCurrentPositionBookmarked,
+                    isAutoScrolling = isAutoScrolling,
                     isDarkPaper = palette.isDark,
                     hasRemoteSource = state.book?.sourceProfileId != null,
                     topControls = topControls,
@@ -1854,6 +1993,8 @@ fun ReaderScreen(
                         showBottomTabBar = state.settings.showReaderBottomTabBar,
                         bottomControls = bottomControls,
                         isBookmarked = state.isCurrentPositionBookmarked,
+                        isAutoScrolling = isAutoScrolling,
+                        onToggleAutoScroll = ::toggleAutoScroll,
                         onTriggerBottomControl = { item -> triggerControl(item, openPanelAsPopover = false) },
                         onDetentChange = { next ->
                             if (next != DrawerDetent.COLLAPSED) {
@@ -2296,6 +2437,79 @@ fun ReaderScreen(
                 }
             }
 
+            AnimatedVisibility(
+                visible = isAutoScrolling && hasReadableContent && !state.focusModeEnabled,
+                enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
+                exit = slideOutVertically(animationSpec = tween(180)) { it } + fadeOut(animationSpec = tween(150)),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer {
+                            translationY = -animatedFloatingPillLiftPx
+                            alpha = hudGhostAlpha
+                        },
+            ) {
+                ReaderAutoScrollControlPill(
+                    chrome = chrome,
+                    isPaused = isAutoScrollPaused,
+                    isContinuousMode = isContinuousAutoScroll,
+                    speedDpPerSec = state.settings.sanitizedAutoScrollSpeedDpPerSec,
+                    pageIntervalSec = state.settings.sanitizedAutoScrollPageIntervalSec,
+                    extraBottomPadding = if (showFloatingReturnPill || showSearchNavPill) 56.dp else 0.dp,
+                    onTogglePause = { isAutoScrollPaused = !isAutoScrollPaused },
+                    onStepDown = {
+                        if (isContinuousAutoScroll) {
+                            callbacks.onUpdateSettings { current ->
+                                val next =
+                                    (current.sanitizedAutoScrollSpeedDpPerSec - AUTO_SCROLL_SPEED_STEP_DP)
+                                        .coerceIn(
+                                            ReaderSettings.MIN_AUTO_SCROLL_SPEED_DP_PER_SEC,
+                                            ReaderSettings.MAX_AUTO_SCROLL_SPEED_DP_PER_SEC,
+                                        )
+                                current.copy(autoScrollSpeedDpPerSec = next)
+                            }
+                        } else {
+                            callbacks.onUpdateSettings { current ->
+                                val next =
+                                    (current.sanitizedAutoScrollPageIntervalSec - AUTO_SCROLL_INTERVAL_STEP_SEC)
+                                        .coerceIn(
+                                            ReaderSettings.MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC,
+                                            ReaderSettings.MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC,
+                                        )
+                                current.copy(autoScrollPageIntervalSec = next)
+                            }
+                        }
+                    },
+                    onStepUp = {
+                        if (isContinuousAutoScroll) {
+                            callbacks.onUpdateSettings { current ->
+                                val next =
+                                    (current.sanitizedAutoScrollSpeedDpPerSec + AUTO_SCROLL_SPEED_STEP_DP)
+                                        .coerceIn(
+                                            ReaderSettings.MIN_AUTO_SCROLL_SPEED_DP_PER_SEC,
+                                            ReaderSettings.MAX_AUTO_SCROLL_SPEED_DP_PER_SEC,
+                                        )
+                                current.copy(autoScrollSpeedDpPerSec = next)
+                            }
+                        } else {
+                            callbacks.onUpdateSettings { current ->
+                                val next =
+                                    (current.sanitizedAutoScrollPageIntervalSec + AUTO_SCROLL_INTERVAL_STEP_SEC)
+                                        .coerceIn(
+                                            ReaderSettings.MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC,
+                                            ReaderSettings.MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC,
+                                        )
+                                current.copy(autoScrollPageIntervalSec = next)
+                            }
+                        }
+                    },
+                    onStop = {
+                        isAutoScrolling = false
+                        isAutoScrollPaused = false
+                    },
+                )
+            }
+
             // Floating Popover Panel when a tool is launched from Top Bar or ⋯ Menu (e.g. when bottom tab bar is hidden)
             val popoverTab = activePopover
             if (popoverTab != null && hasReadableContent) {
@@ -2386,6 +2600,8 @@ fun ReaderScreen(
                                     isFixedLayout = state.isFixedLayout || state.book?.format == BookFormat.PDF || isComicBook,
                                     isComicBook = isComicBook,
                                     sampleText = state.samplePreviewText,
+                                    isAutoScrolling = isAutoScrolling,
+                                    onToggleAutoScroll = ::toggleAutoScroll,
                                     keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                                     onExtendKeepScreenOn = callbacks.onExtendKeepScreenOn,
                                     onSetKeepScreenOnMinutes = callbacks.onSetKeepScreenOnMinutes,
@@ -2692,6 +2908,7 @@ private fun QuietReaderTopOverlayBar(
     title: String,
     chrome: QuietChromeTokens,
     isBookmarked: Boolean,
+    isAutoScrolling: Boolean = false,
     isDarkPaper: Boolean,
     hasRemoteSource: Boolean,
     topControls: List<ReaderControlItem>,
@@ -3122,7 +3339,14 @@ private fun QuietReaderTopOverlayBar(
                     )
                     topControls.forEach { item ->
                         val tint =
-                            if (item == ReaderControlItem.BOOKMARK && isBookmarked) chrome.accent else chrome.ink
+                            if (
+                                (item == ReaderControlItem.BOOKMARK && isBookmarked) ||
+                                (item == ReaderControlItem.AUTO_SCROLL && isAutoScrolling)
+                            ) {
+                                chrome.accent
+                            } else {
+                                chrome.ink
+                            }
                         IconButton(onClick = { onTriggerTopControl(item) }) {
                             ReaderControlIcon(
                                 item = item,
@@ -3148,13 +3372,14 @@ private fun QuietReaderTopOverlayBar(
                         ) {
                             // Group 1: Reading tools (customizable overflow actions)
                             overflowControls.forEach { item ->
+                                val isControlActive = item == ReaderControlItem.AUTO_SCROLL && isAutoScrolling
                                 QuietPopupMenuItem(
                                     text = item.localizedLabel(),
                                     leadingIcon = {
                                         ReaderControlIcon(
                                             item = item,
                                             isBookmarked = isBookmarked,
-                                            tint = chrome.inkMuted,
+                                            tint = if (isControlActive) chrome.accent else chrome.inkMuted,
                                             iconSize = QUIET_POPUP_MENU_ICON_SIZE,
                                         )
                                     },
@@ -3360,6 +3585,8 @@ private fun QuietReaderBottomDrawer(
     showBottomTabBar: Boolean,
     bottomControls: List<ReaderControlItem>,
     isBookmarked: Boolean,
+    isAutoScrolling: Boolean = false,
+    onToggleAutoScroll: () -> Unit = {},
     onTriggerBottomControl: (ReaderControlItem) -> Unit,
     onDetentChange: (DrawerDetent) -> Unit,
     onSeekStart: () -> Unit = {},
@@ -3711,6 +3938,8 @@ private fun QuietReaderBottomDrawer(
                                         state.book?.format?.isComic == true,
                                 isComicBook = state.book?.format?.isComic == true,
                                 sampleText = state.samplePreviewText,
+                                isAutoScrolling = isAutoScrolling,
+                                onToggleAutoScroll = onToggleAutoScroll,
                                 keepScreenOnRemainingSeconds = state.keepScreenOnRemainingSeconds,
                                 onExtendKeepScreenOn = onExtendKeepScreenOn,
                                 onSetKeepScreenOnMinutes = onSetKeepScreenOnMinutes,
@@ -3787,6 +4016,7 @@ private fun QuietReaderBottomDrawer(
                                     ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
                                     ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
                                     ReaderControlItem.BOOKMARK -> isBookmarked
+                                    ReaderControlItem.AUTO_SCROLL -> isAutoScrolling
                                     else -> false
                                 }
                             DrawerTabButton(
@@ -5423,6 +5653,134 @@ private const val VOICE_HALF_HEIGHT_DP = 282
 private const val FULL_DRAWER_RATIO = 0.80f
 private const val POPOVER_MAX_HEIGHT_RATIO = 0.72f
 private const val DRAG_SNAP_THRESHOLD_DP = 36f
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReaderAutoScrollControlPill(
+    chrome: QuietChromeTokens,
+    isPaused: Boolean,
+    isContinuousMode: Boolean,
+    speedDpPerSec: Float,
+    pageIntervalSec: Float,
+    extraBottomPadding: Dp,
+    onTogglePause: () -> Unit,
+    onStepDown: () -> Unit,
+    onStepUp: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val canStepDown =
+        if (isContinuousMode) {
+            speedDpPerSec > ReaderSettings.MIN_AUTO_SCROLL_SPEED_DP_PER_SEC + 0.1f
+        } else {
+            pageIntervalSec > ReaderSettings.MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC + 0.1f
+        }
+    val canStepUp =
+        if (isContinuousMode) {
+            speedDpPerSec < ReaderSettings.MAX_AUTO_SCROLL_SPEED_DP_PER_SEC - 0.1f
+        } else {
+            pageIntervalSec < ReaderSettings.MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC - 0.1f
+        }
+    val valueText =
+        if (isContinuousMode) {
+            stringResource(UiR.string.reader_auto_scroll_speed_short, speedDpPerSec.roundToInt())
+        } else {
+            stringResource(UiR.string.reader_auto_scroll_interval_short, pageIntervalSec.roundToInt())
+        }
+    QuietGlassSurface(
+        chrome = chrome,
+        shape = CircleShape,
+        color = chrome.surface.copy(alpha = 0.96f),
+        contentColor = chrome.ink,
+        tonalElevation = 0.dp,
+        shadowElevation = 6.dp,
+        useThemeAppearance = true,
+        modifier =
+            Modifier
+                .imePadding()
+                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                .padding(bottom = 16.dp + extraBottomPadding),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onTogglePause),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPaused) Lucide.Play else Lucide.Pause,
+                    contentDescription =
+                        stringResource(
+                            if (isPaused) UiR.string.reader_auto_scroll_resume else UiR.string.reader_auto_scroll_pause,
+                        ),
+                    tint = if (isPaused) chrome.accent else chrome.ink,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = canStepDown, onClick = onStepDown),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.Minus,
+                    contentDescription = stringResource(UiR.string.reader_auto_scroll_slower),
+                    tint = if (canStepDown) chrome.ink else chrome.inkMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isPaused) chrome.inkMuted else chrome.ink,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = canStepUp, onClick = onStepUp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.Plus,
+                    contentDescription = stringResource(UiR.string.reader_auto_scroll_faster),
+                    tint = if (canStepUp) chrome.ink else chrome.inkMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onStop),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Lucide.X,
+                    contentDescription = stringResource(UiR.string.reader_auto_scroll_stop),
+                    tint = chrome.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+private const val AUTO_SCROLL_SPEED_STEP_DP = 5f
+private const val AUTO_SCROLL_INTERVAL_STEP_SEC = 1f
 private const val BOOKMARK_RIBBON_END_DP = 36f
 private const val EXTRA_DIM_OFF_TAIL_START = 0.86f
 private const val TTS_PLAYER_SURFACE_DIM_FACTOR = 0.65f

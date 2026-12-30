@@ -1503,4 +1503,20 @@
     <string name="cover_fit_cover">铺满</string>
     <string name="cover_fit_edge_fill">边缘填充</string>
     <string name="cover_fit_blur_fill">模糊填充</string>
+    <string name="reader_control_auto_scroll">自动滚动</string>
+    <string name="reader_auto_scroll_title">自动滚动</string>
+    <string name="reader_auto_scroll_start">开始</string>
+    <string name="reader_auto_scroll_stop">停止</string>
+    <string name="reader_auto_scroll_pause">暂停自动滚动</string>
+    <string name="reader_auto_scroll_resume">继续自动滚动</string>
+    <string name="reader_auto_scroll_slower">减速</string>
+    <string name="reader_auto_scroll_faster">加速</string>
+    <string name="reader_auto_scroll_speed">滚动速度</string>
+    <string name="reader_auto_scroll_speed_short">%1$d dp/秒</string>
+    <string name="reader_auto_scroll_page_interval">翻页间隔</string>
+    <string name="reader_auto_scroll_interval_short">%1$d秒</string>
+    <string name="reader_auto_scroll_pause_on_touch">触控暂停</string>
+    <string name="reader_auto_scroll_pause_on_touch_sub">手动滑动时自动暂停滚动</string>
+    <string name="reader_auto_scroll_keep_screen_on">保持屏幕常亮</string>
+    <string name="reader_auto_scroll_keep_screen_on_sub">自动滚动期间防止屏幕休眠</string>
 </resources>

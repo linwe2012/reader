@@ -1497,4 +1497,20 @@
     <string name="cover_fit_cover">全面表示</string>
     <string name="cover_fit_edge_fill">端色で埋める</string>
     <string name="cover_fit_blur_fill">ぼかし背景</string>
+    <string name="reader_control_auto_scroll">自動スクロール</string>
+    <string name="reader_auto_scroll_title">自動スクロール</string>
+    <string name="reader_auto_scroll_start">開始</string>
+    <string name="reader_auto_scroll_stop">停止</string>
+    <string name="reader_auto_scroll_pause">自動スクロールを一時停止</string>
+    <string name="reader_auto_scroll_resume">自動スクロールを再開</string>
+    <string name="reader_auto_scroll_slower">遅く</string>
+    <string name="reader_auto_scroll_faster">速く</string>
+    <string name="reader_auto_scroll_speed">スクロール速度</string>
+    <string name="reader_auto_scroll_speed_short">%1$d dp/秒</string>
+    <string name="reader_auto_scroll_page_interval">ページ送り間隔</string>
+    <string name="reader_auto_scroll_interval_short">%1$d秒</string>
+    <string name="reader_auto_scroll_pause_on_touch">タッチで一時停止</string>
+    <string name="reader_auto_scroll_pause_on_touch_sub">手動スクロール時に自動で一時停止</string>
+    <string name="reader_auto_scroll_keep_screen_on">画面をオンに保つ</string>
+    <string name="reader_auto_scroll_keep_screen_on_sub">自動スクロール中のスリープを防ぐ</string>
 </resources>

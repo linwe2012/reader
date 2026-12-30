@@ -1503,4 +1503,20 @@
     <string name="cover_fit_cover">Remplir</string>
     <string name="cover_fit_edge_fill">Bordure</string>
     <string name="cover_fit_blur_fill">Flou</string>
+    <string name="reader_control_auto_scroll">Défilement auto</string>
+    <string name="reader_auto_scroll_title">Défilement automatique</string>
+    <string name="reader_auto_scroll_start">Démarrer</string>
+    <string name="reader_auto_scroll_stop">Arrêter</string>
+    <string name="reader_auto_scroll_pause">Mettre en pause le défilement</string>
+    <string name="reader_auto_scroll_resume">Reprendre le défilement</string>
+    <string name="reader_auto_scroll_slower">Plus lent</string>
+    <string name="reader_auto_scroll_faster">Plus rapide</string>
+    <string name="reader_auto_scroll_speed">Vitesse de défilement</string>
+    <string name="reader_auto_scroll_speed_short">%1$d dp/s</string>
+    <string name="reader_auto_scroll_page_interval">Intervalle de page</string>
+    <string name="reader_auto_scroll_interval_short">%1$ds</string>
+    <string name="reader_auto_scroll_pause_on_touch">Pause au toucher</string>
+    <string name="reader_auto_scroll_pause_on_touch_sub">Mettre en pause lors d\'un défilement manuel</string>
+    <string name="reader_auto_scroll_keep_screen_on">Garder l\'écran allumé</string>
+    <string name="reader_auto_scroll_keep_screen_on_sub">Empêcher la mise en veille pendant le défilement</string>
 </resources>

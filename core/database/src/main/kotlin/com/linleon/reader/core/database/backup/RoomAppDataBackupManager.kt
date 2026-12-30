@@ -504,6 +504,10 @@ class RoomAppDataBackupManager(
             .put("openLastBookOnLaunch", s.openLastBookOnLaunch)
             .put("keepScreenOnWhileReading", s.keepScreenOnWhileReading)
             .put("keepScreenOnMinutes", s.sanitizedKeepScreenOnMinutes)
+            .put("autoScrollSpeedDpPerSec", s.sanitizedAutoScrollSpeedDpPerSec.toDouble())
+            .put("autoScrollPageIntervalSec", s.sanitizedAutoScrollPageIntervalSec.toDouble())
+            .put("autoScrollPauseOnTouch", s.autoScrollPauseOnTouch)
+            .put("autoScrollKeepScreenOn", s.autoScrollKeepScreenOn)
             .put("epubBackgroundPreloadEnabled", s.epubBackgroundPreloadEnabled)
             .put("epubLastPageSnapshotEnabled", s.epubLastPageSnapshotEnabled)
             .put("showLibraryBottomBar", s.showLibraryBottomBar)
@@ -771,6 +775,16 @@ class RoomAppDataBackupManager(
             openLastBookOnLaunch = o.optBoolean("openLastBookOnLaunch", base.openLastBookOnLaunch),
             keepScreenOnWhileReading = o.optBoolean("keepScreenOnWhileReading", base.keepScreenOnWhileReading),
             keepScreenOnMinutes = o.optInt("keepScreenOnMinutes", base.keepScreenOnMinutes).coerceAtLeast(0),
+            autoScrollSpeedDpPerSec =
+                o
+                    .optFloat("autoScrollSpeedDpPerSec", base.autoScrollSpeedDpPerSec)
+                    .coerceIn(ReaderSettings.MIN_AUTO_SCROLL_SPEED_DP_PER_SEC, ReaderSettings.MAX_AUTO_SCROLL_SPEED_DP_PER_SEC),
+            autoScrollPageIntervalSec =
+                o
+                    .optFloat("autoScrollPageIntervalSec", base.autoScrollPageIntervalSec)
+                    .coerceIn(ReaderSettings.MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC, ReaderSettings.MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC),
+            autoScrollPauseOnTouch = o.optBoolean("autoScrollPauseOnTouch", base.autoScrollPauseOnTouch),
+            autoScrollKeepScreenOn = o.optBoolean("autoScrollKeepScreenOn", base.autoScrollKeepScreenOn),
             epubBackgroundPreloadEnabled =
                 o.optBoolean("epubBackgroundPreloadEnabled", base.epubBackgroundPreloadEnabled),
             epubLastPageSnapshotEnabled =

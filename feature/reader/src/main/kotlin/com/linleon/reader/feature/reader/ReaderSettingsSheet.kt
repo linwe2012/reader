@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -101,8 +102,10 @@ import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
+import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietAlertDialog
@@ -155,6 +158,8 @@ fun ReaderStyleDrawerContent(
     chrome: QuietChromeTokens,
     isFixedLayout: Boolean,
     sampleText: String,
+    isAutoScrolling: Boolean = false,
+    onToggleAutoScroll: (() -> Unit)? = null,
     keepScreenOnRemainingSeconds: Int,
     onExtendKeepScreenOn: () -> Unit,
     onSetKeepScreenOnMinutes: (Int) -> Unit = {},
@@ -271,6 +276,8 @@ fun ReaderStyleDrawerContent(
                             settings = settings,
                             chrome = chrome,
                             isComicBook = isComicBook,
+                            isAutoScrolling = isAutoScrolling,
+                            onToggleAutoScroll = onToggleAutoScroll,
                             keepScreenOnRemainingSeconds = keepScreenOnRemainingSeconds,
                             onExtendKeepScreenOn = onExtendKeepScreenOn,
                             onSetKeepScreenOnMinutes = onSetKeepScreenOnMinutes,
@@ -1844,6 +1851,8 @@ private fun NavigationTabContent(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
     isComicBook: Boolean = false,
+    isAutoScrolling: Boolean = false,
+    onToggleAutoScroll: (() -> Unit)? = null,
     keepScreenOnRemainingSeconds: Int,
     onExtendKeepScreenOn: () -> Unit,
     onSetKeepScreenOnMinutes: (Int) -> Unit = {},
@@ -2119,6 +2128,14 @@ private fun NavigationTabContent(
         )
     }
 
+    AutoScrollControlCard(
+        settings = settings,
+        chrome = chrome,
+        isAutoScrolling = isAutoScrolling,
+        onToggleAutoScroll = onToggleAutoScroll,
+        onUpdateSettings = onUpdateSettings,
+    )
+
     KeepAwakeControlCard(
         settings = settings,
         chrome = chrome,
@@ -2127,6 +2144,135 @@ private fun NavigationTabContent(
         onCancelKeepScreenOn = onCancelKeepScreenOn,
         onUpdateSettings = onUpdateSettings,
     )
+}
+
+@Composable
+private fun AutoScrollControlCard(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    isAutoScrolling: Boolean,
+    onToggleAutoScroll: (() -> Unit)?,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+) {
+    var draftSpeed by remember(settings.autoScrollSpeedDpPerSec) {
+        mutableFloatStateOf(settings.sanitizedAutoScrollSpeedDpPerSec)
+    }
+    var draftInterval by remember(settings.autoScrollPageIntervalSec) {
+        mutableFloatStateOf(settings.sanitizedAutoScrollPageIntervalSec)
+    }
+
+    QuietGroupCard(chrome = chrome) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(UiR.string.reader_auto_scroll_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = chrome.ink,
+            )
+            if (onToggleAutoScroll != null) {
+                Surface(
+                    onClick = onToggleAutoScroll,
+                    shape = CircleShape,
+                    color = if (isAutoScrolling) chrome.accent else chrome.accent.copy(alpha = 0.14f),
+                    contentColor = if (isAutoScrolling) chrome.surface else chrome.accent,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isAutoScrolling) Lucide.Square else Lucide.Play,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text =
+                                stringResource(
+                                    if (isAutoScrolling) {
+                                        UiR.string.reader_auto_scroll_stop
+                                    } else {
+                                        UiR.string.reader_auto_scroll_start
+                                    },
+                                ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+        QuietHairlineDivider(chrome)
+        CompactStepperSliderRow(
+            label = stringResource(UiR.string.reader_auto_scroll_speed),
+            valueText = stringResource(UiR.string.reader_auto_scroll_speed_short, draftSpeed.roundToInt()),
+            value = draftSpeed,
+            valueRange =
+                ReaderSettings.MIN_AUTO_SCROLL_SPEED_DP_PER_SEC..ReaderSettings.MAX_AUTO_SCROLL_SPEED_DP_PER_SEC,
+            defaultValue = ReaderSettings.DEFAULT_AUTO_SCROLL_SPEED_DP_PER_SEC,
+            step = 5f,
+            onValueChange = { draftSpeed = it.roundToInt().toFloat() },
+            onValueChangeFinished = {
+                val committed = draftSpeed.roundToInt().toFloat()
+                onUpdateSettings { it.copy(autoScrollSpeedDpPerSec = committed) }
+            },
+            onStepCommit = { next ->
+                val committed = next.roundToInt().toFloat()
+                draftSpeed = committed
+                onUpdateSettings { it.copy(autoScrollSpeedDpPerSec = committed) }
+            },
+            chrome = chrome,
+            labelWidth = 92.dp,
+            valueWidth = 58.dp,
+        )
+        QuietHairlineDivider(chrome)
+        CompactStepperSliderRow(
+            label = stringResource(UiR.string.reader_auto_scroll_page_interval),
+            valueText = stringResource(UiR.string.reader_auto_scroll_interval_short, draftInterval.roundToInt()),
+            value = draftInterval,
+            valueRange =
+                ReaderSettings.MIN_AUTO_SCROLL_PAGE_INTERVAL_SEC..ReaderSettings.MAX_AUTO_SCROLL_PAGE_INTERVAL_SEC,
+            defaultValue = ReaderSettings.DEFAULT_AUTO_SCROLL_PAGE_INTERVAL_SEC,
+            step = 1f,
+            onValueChange = { draftInterval = it.roundToInt().toFloat() },
+            onValueChangeFinished = {
+                val committed = draftInterval.roundToInt().toFloat()
+                onUpdateSettings { it.copy(autoScrollPageIntervalSec = committed) }
+            },
+            onStepCommit = { next ->
+                val committed = next.roundToInt().toFloat()
+                draftInterval = committed
+                onUpdateSettings { it.copy(autoScrollPageIntervalSec = committed) }
+            },
+            chrome = chrome,
+            labelWidth = 92.dp,
+            valueWidth = 58.dp,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.reader_auto_scroll_pause_on_touch),
+            subtitle = stringResource(UiR.string.reader_auto_scroll_pause_on_touch_sub),
+            checked = settings.autoScrollPauseOnTouch,
+            onCheckedChange = { enabled ->
+                onUpdateSettings { it.copy(autoScrollPauseOnTouch = enabled) }
+            },
+            chrome = chrome,
+        )
+        QuietHairlineDivider(chrome)
+        QuietSwitchRow(
+            title = stringResource(UiR.string.reader_auto_scroll_keep_screen_on),
+            subtitle = stringResource(UiR.string.reader_auto_scroll_keep_screen_on_sub),
+            checked = settings.autoScrollKeepScreenOn,
+            onCheckedChange = { enabled ->
+                onUpdateSettings { it.copy(autoScrollKeepScreenOn = enabled) }
+            },
+            chrome = chrome,
+        )
+    }
 }
 
 @Composable

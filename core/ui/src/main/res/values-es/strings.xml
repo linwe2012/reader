@@ -1503,4 +1503,20 @@
     <string name="cover_fit_cover">Rellenar</string>
     <string name="cover_fit_edge_fill">Relleno de borde</string>
     <string name="cover_fit_blur_fill">Fondo difuminado</string>
+    <string name="reader_control_auto_scroll">Desplazamiento auto</string>
+    <string name="reader_auto_scroll_title">Desplazamiento automático</string>
+    <string name="reader_auto_scroll_start">Iniciar</string>
+    <string name="reader_auto_scroll_stop">Detener</string>
+    <string name="reader_auto_scroll_pause">Pausar desplazamiento automático</string>
+    <string name="reader_auto_scroll_resume">Reanudar desplazamiento automático</string>
+    <string name="reader_auto_scroll_slower">Más lento</string>
+    <string name="reader_auto_scroll_faster">Más rápido</string>
+    <string name="reader_auto_scroll_speed">Velocidad de desplazamiento</string>
+    <string name="reader_auto_scroll_speed_short">%1$d dp/s</string>
+    <string name="reader_auto_scroll_page_interval">Intervalo de página</string>
+    <string name="reader_auto_scroll_interval_short">%1$ds</string>
+    <string name="reader_auto_scroll_pause_on_touch">Pausar al tocar</string>
+    <string name="reader_auto_scroll_pause_on_touch_sub">Pausar automáticamente al desplazar manualmente</string>
+    <string name="reader_auto_scroll_keep_screen_on">Mantener pantalla encendida</string>
+    <string name="reader_auto_scroll_keep_screen_on_sub">Evitar que la pantalla se apague al desplazarse</string>
 </resources>
