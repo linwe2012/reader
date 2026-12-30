@@ -1199,7 +1199,7 @@ open class OfflineVoicePackManager(
                     when {
                         code == "af_maple" ->
                             VoiceSpec(
-                                label = "Kokoro · Maple (US Female)",
+                                label = "Kokoro · Maple (US Female)", // i18n-ignore
                                 locale = "en-US",
                                 gender = TtsVoiceGender.FEMALE,
                                 description = "Warm, expressive US English female narrator",
@@ -1207,7 +1207,7 @@ open class OfflineVoicePackManager(
                             )
                         code == "af_sol" ->
                             VoiceSpec(
-                                label = "Kokoro · Sol (US Female)",
+                                label = "Kokoro · Sol (US Female)", // i18n-ignore
                                 locale = "en-US",
                                 gender = TtsVoiceGender.FEMALE,
                                 description = "Bright, clear US English female voice",
@@ -1215,7 +1215,7 @@ open class OfflineVoicePackManager(
                             )
                         code == "bf_vale" ->
                             VoiceSpec(
-                                label = "Kokoro · Vale (UK Female)",
+                                label = "Kokoro · Vale (UK Female)", // i18n-ignore
                                 locale = "en-GB",
                                 gender = TtsVoiceGender.FEMALE,
                                 description = "Calm, refined British English female voice",
@@ -1231,7 +1231,7 @@ open class OfflineVoicePackManager(
                                     else -> "Crisp, clear Mandarin female voice" to setOf("crisp", "young")
                                 }
                             VoiceSpec(
-                                label = "Kokoro · Chinese Female ${code.removePrefix("zf_")} ($code)",
+                                label = "Kokoro · Chinese Female ${code.removePrefix("zf_")} ($code)", // i18n-ignore
                                 locale = "zh-CN",
                                 gender = TtsVoiceGender.FEMALE,
                                 description = styleDesc,
@@ -1248,7 +1248,7 @@ open class OfflineVoicePackManager(
                                     else -> "Calm, resonant Mandarin male voice" to setOf("deep", "elder")
                                 }
                             VoiceSpec(
-                                label = "Kokoro · Chinese Male ${code.removePrefix("zm_")} ($code)",
+                                label = "Kokoro · Chinese Male ${code.removePrefix("zm_")} ($code)", // i18n-ignore
                                 locale = "zh-CN",
                                 gender = TtsVoiceGender.MALE,
                                 description = styleDesc,
@@ -1257,7 +1257,7 @@ open class OfflineVoicePackManager(
                         }
                         else ->
                             VoiceSpec(
-                                label = "Kokoro · $code",
+                                label = "Kokoro · $code", // i18n-ignore
                                 locale = "zh-CN",
                                 gender = TtsVoiceGender.UNKNOWN,
                                 description = "Kokoro-82M neural voice",

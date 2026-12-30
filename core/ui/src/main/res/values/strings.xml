@@ -1524,4 +1524,11 @@
     <string name="reader_auto_scroll_keep_screen_on_sub">Prevent screen sleep while auto-scrolling</string>
     <string name="headings_current_title">Title</string>
     <string name="headings_replace_title">Replace title</string>
+    <string name="headings_mode_auto">Auto</string>
+    <string name="headings_mode_auto_sub">Uses AI pattern detection when available, otherwise heuristics</string>
+    <string name="headings_mode_auto_ai_active">Using AI-detected chapter pattern</string>
+    <string name="headings_mode_ai">AI</string>
+    <string name="headings_mode_ai_sub">Uses local AI to find chapter patterns</string>
+    <string name="reader_chapters_look_right">Does this look right?</string>
+    <string name="reader_chapters_fix_it">Fix it</string>
 </resources>

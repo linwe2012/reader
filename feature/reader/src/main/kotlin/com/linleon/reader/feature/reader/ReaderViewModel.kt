@@ -116,6 +116,7 @@ data class ReaderUiState(
     val showSettingsSheet: Boolean = false,
     val showHeadingRulesSheet: Boolean = false,
     val showNoChaptersPrompt: Boolean = false,
+    val showChaptersFixBanner: Boolean = false,
     val showCollectionsDialog: Boolean = false,
     val zoomedImageUrl: String? = null,
     val lookupText: String? = null,
@@ -132,6 +133,7 @@ data class ReaderUiState(
     val llmSuggestionResult: LlmSuggestionResult? = null,
     val aiAvailability: LocalAiAvailability? = null,
     val aiPatternStatus: String? = null,
+    val aiTitleSuggestion: String? = null,
     val searchQuery: String = "",
     val searchMatches: List<TextSearchMatch> = emptyList(),
     val isSearching: Boolean = false,
@@ -732,7 +734,7 @@ class ReaderViewModel(
             if (book.format == BookFormat.MARKDOWN) {
                 HeadingDetectionMode.OFF
             } else {
-                HeadingDetectionMode.HEURISTICS
+                HeadingDetectionMode.AUTO
             }
         pendingHeadingWrites[book.id]?.await()
         val persistedConfig = textStructureRepository?.getRuleConfig(book.id)
@@ -773,10 +775,14 @@ class ReaderViewModel(
                                 textWindow = window,
                                 headingRuleConfig = savedConfig,
                                 tocItems = tocItems,
-                                showNoChaptersPrompt = persistedConfig == null && tocItems.isEmpty(),
+                                showNoChaptersPrompt = false,
+                                showChaptersFixBanner = persistedConfig == null,
                                 currentLocator = locator,
                                 currentProgression = (if (corrected) locator?.progression else savedProgress?.progression) ?: 0.0,
                             )
+                        }
+                        if (persistedConfig == null && savedConfig.detectionMode == HeadingDetectionMode.AUTO) {
+                            launchAutoAiPatternExtraction(book, savedConfig)
                         }
                     }.onFailure { error ->
                         _uiState.update {
@@ -828,10 +834,14 @@ class ReaderViewModel(
                         textWindow = null,
                         headingRuleConfig = savedConfig,
                         tocItems = analyzed.tocItems,
-                        showNoChaptersPrompt = persistedConfig == null && analyzed.tocItems.isEmpty(),
+                        showNoChaptersPrompt = false,
+                        showChaptersFixBanner = persistedConfig == null && book.format == BookFormat.TXT,
                         currentLocator = locator,
                         currentProgression = (if (locator === restoredLocator) savedProgress?.progression else locator?.progression) ?: 0.0,
                     )
+                }
+                if (persistedConfig == null && savedConfig.detectionMode == HeadingDetectionMode.AUTO && book.format == BookFormat.TXT) {
+                    launchAutoAiPatternExtraction(book, savedConfig)
                 }
             }.onFailure { error ->
                 _uiState.update {
@@ -1414,6 +1424,7 @@ class ReaderViewModel(
                     tocItems = analyzed.tocItems,
                     showHeadingRulesSheet = false,
                     showNoChaptersPrompt = false,
+                    showChaptersFixBanner = false,
                     statusMessage = "Updated chapters (${analyzed.headings.size} found)",
                 )
             }
@@ -1452,7 +1463,9 @@ class ReaderViewModel(
     private suspend fun rebuildIndexedTxtHeadings(
         book: Book,
         config: HeadingRuleConfig,
-        prefixMessage: String,
+        prefixMessage: String?,
+        closeSheet: Boolean = true,
+        clearFixBanner: Boolean = true,
     ) {
         fun currentLine(): Int {
             val state = _uiState.value
@@ -1501,19 +1514,21 @@ class ReaderViewModel(
                 textWindow = newWindow,
                 analyzedTextBook = newWindow.analyzedBook,
                 tocItems = newSession.index.toTocItems(),
-                showHeadingRulesSheet = false,
+                showHeadingRulesSheet = if (closeSheet) false else it.showHeadingRulesSheet,
                 showNoChaptersPrompt = false,
-                statusMessage = "$prefixMessage (${newSession.index.headings.size} found)",
+                showChaptersFixBanner = if (clearFixBanner) false else it.showChaptersFixBanner,
+                statusMessage =
+                    if (prefixMessage != null) {
+                        "$prefixMessage (${newSession.index.headings.size} found)"
+                    } else {
+                        it.statusMessage
+                    },
             )
         }
     }
 
     fun applySuggestedTitle(suggestedTitle: String) {
         val book = _uiState.value.book ?: return
-        if (!book.titleOverride.isNullOrBlank()) {
-            _uiState.update { it.copy(statusMessage = "Manual title preserved") }
-            return
-        }
         viewModelScope.launch {
             bookRepository.updateMetadataOverride(
                 bookId = book.id,
@@ -1522,8 +1537,74 @@ class ReaderViewModel(
             _uiState.update {
                 it.copy(
                     book = book.copy(titleOverride = suggestedTitle),
+                    aiTitleSuggestion = null,
                     statusMessage = "Updated library title",
                 )
+            }
+        }
+    }
+
+    private fun launchAutoAiPatternExtraction(
+        book: Book,
+        baseConfig: HeadingRuleConfig,
+    ) {
+        val advisor = localLlmAdvisor ?: return
+        viewModelScope.launch {
+            val status = advisor.availability()
+            if (!status.isAvailable) return@launch
+            val sample = ensureIndexedSampleLoaded().take(baseConfig.aiSampleChars.coerceAtLeast(1_000))
+            if (sample.isBlank()) return@launch
+            val result = advisor.suggestPattern(book.effectiveTitle, sample)
+            val pattern = result.pattern?.trim().orEmpty()
+            if (!result.available || pattern.isBlank()) return@launch
+            if (_uiState.value.book?.id != book.id) return@launch
+            if (_uiState.value.headingRuleConfig != baseConfig) return@launch
+            val candidateConfig =
+                baseConfig.copy(
+                    detectionMode = HeadingDetectionMode.AUTO,
+                    detectChaptersEnabled = true,
+                    customRegex = pattern,
+                )
+            val preview =
+                withContext(Dispatchers.Default) {
+                    TextBookAnalyzer.preview(sample, book.format, book.title, candidateConfig)
+                }
+            if (!preview.isValid || preview.headings.isEmpty()) return@launch
+            if (activeTextSession != null) {
+                headingChangeMutex.withLock {
+                    if (_uiState.value.book?.id != book.id || _uiState.value.headingRuleConfig != baseConfig) {
+                        return@withLock
+                    }
+                    rebuildIndexedTxtHeadings(
+                        book = book,
+                        config = candidateConfig,
+                        prefixMessage = null,
+                        closeSheet = false,
+                        clearFixBanner = false,
+                    )
+                    _uiState.update { it.copy(aiPatternStatus = result.statusMessage) }
+                }
+            } else {
+                val raw = _uiState.value.rawText
+                if (raw.isBlank()) return@launch
+                val analyzed =
+                    withContext(Dispatchers.Default) {
+                        TextBookAnalyzer.analyze(
+                            rawText = raw,
+                            format = book.format,
+                            fallbackFileName = book.title,
+                            config = candidateConfig,
+                        )
+                    }
+                if (_uiState.value.book?.id != book.id) return@launch
+                _uiState.update {
+                    it.copy(
+                        headingRuleConfig = candidateConfig,
+                        analyzedTextBook = analyzed,
+                        tocItems = analyzed.tocItems,
+                        aiPatternStatus = result.statusMessage,
+                    )
+                }
             }
         }
     }
@@ -1968,9 +2049,16 @@ class ReaderViewModel(
         _uiState.update { it.copy(showHeadingRulesSheet = visible, showOverlay = if (visible) false else it.showOverlay) }
         if (visible) {
             viewModelScope.launch {
-                ensureIndexedSampleLoaded()
+                val sample = ensureIndexedSampleLoaded()
                 val status = localLlmAdvisor?.availability()
-                _uiState.update { it.copy(aiAvailability = status) }
+                _uiState.update { it.copy(aiAvailability = status, aiTitleSuggestion = null) }
+                val book = _uiState.value.book
+                if (status?.isAvailable == true && book != null) {
+                    val titleResult = localLlmAdvisor?.suggestBookTitle(book.effectiveTitle, sample)
+                    if (titleResult?.shouldChange == true && !titleResult.suggestedTitle.isNullOrBlank()) {
+                        _uiState.update { it.copy(aiTitleSuggestion = titleResult.suggestedTitle) }
+                    }
+                }
             }
         }
     }

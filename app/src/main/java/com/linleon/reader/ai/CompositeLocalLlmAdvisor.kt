@@ -21,6 +21,7 @@ import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiPatternResult
+import com.linleon.reader.model.LocalAiTitleResult
 import com.linleon.reader.model.LocalAiTranslationResult
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.ReaderSettingsRepository
@@ -57,6 +58,104 @@ class CompositeLocalLlmAdvisor(
             selectedModelId = settings.selectedLocalAiModelId,
         )
     }
+
+    override suspend fun suggestBookTitle(
+        currentTitle: String,
+        sampleText: String,
+    ): LocalAiTitleResult {
+        val trimmedCurrent = currentTitle.trim()
+        if (trimmedCurrent.isEmpty() && sampleText.isBlank()) {
+            return LocalAiTitleResult(available = false)
+        }
+        val settings = settingsRepository.settings.first()
+        val status = modelStore.availability(settings.localAiBackend, settings.selectedLocalAiModelId)
+        if (!status.isAvailable) {
+            return LocalAiTitleResult(available = false)
+        }
+        val prompt =
+            buildString {
+                append("Current title: ").append(trimmedCurrent).append("\n\n")
+                append("Opening text:\n")
+                append(sampleText.trim().take(MAX_TITLE_SAMPLE_CHARS))
+            }
+        val rawOutput =
+            when (status.activeBackend) {
+                LocalAiBackend.LITERT_LM -> {
+                    val modelFile =
+                        modelStore.getInstalledModelFile(settings.selectedLocalAiModelId)
+                            ?: return LocalAiTitleResult(available = false)
+                    runTitleSuggestionWithLiteRtLm(modelFile, prompt)
+                }
+                LocalAiBackend.AICORE -> runTitleSuggestionWithAiCore(prompt)
+                LocalAiBackend.AUTO, LocalAiBackend.OFF -> return LocalAiTitleResult(available = false)
+            } ?: return LocalAiTitleResult(available = true, shouldChange = false)
+
+        val cleaned =
+            stripReasoningBlocks(rawOutput)
+                .lineSequence()
+                .map { it.trim().trim('"', '\'', '“', '”', '《', '》', '『', '』', '`') }
+                .firstOrNull { it.isNotBlank() }
+                .orEmpty()
+                .take(MAX_SUGGESTED_TITLE_CHARS)
+        if (
+            cleaned.isBlank() ||
+            cleaned.equals("KEEP", ignoreCase = true) ||
+            cleaned.equals(trimmedCurrent, ignoreCase = true)
+        ) {
+            return LocalAiTitleResult(available = true, shouldChange = false)
+        }
+        return LocalAiTitleResult(
+            available = true,
+            shouldChange = true,
+            suggestedTitle = cleaned,
+            statusMessage = status.activeLabel,
+        )
+    }
+
+    private suspend fun runTitleSuggestionWithLiteRtLm(
+        modelFile: File,
+        prompt: String,
+    ): String? =
+        engineMutex.withLock {
+            withContext(inferenceDispatcher) {
+                try {
+                    val engine = getOrCreateEngineLocked(modelFile)
+                    val conversationConfig =
+                        ConversationConfig(
+                            systemInstruction = Contents.of(TITLE_SUGGESTION_SYSTEM_INSTRUCTION),
+                            samplerConfig =
+                                SamplerConfig(
+                                    topK = TRANSLATION_TOP_K,
+                                    topP = TRANSLATION_TOP_P,
+                                    temperature = DIALOGUE_TEMPERATURE,
+                                ),
+                        )
+                    engine.createConversation(conversationConfig).use { conversation ->
+                        conversation.sendMessage(prompt).toString()
+                    }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+
+    private suspend fun runTitleSuggestionWithAiCore(prompt: String): String? =
+        withContext(inferenceDispatcher) {
+            try {
+                val clazz = Class.forName("com.google.mlkit.genai.prompt.Generation")
+                val client = clazz.getMethod("getClient").invoke(null) ?: return@withContext null
+                val generate = client.javaClass.getMethod("generateContent", String::class.java)
+                val future = generate.invoke(client, "$TITLE_SUGGESTION_SYSTEM_INSTRUCTION\n\n$prompt")
+                val response = future?.javaClass?.getMethod("get")?.invoke(future)
+                extractAiCoreText(response)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (_: Throwable) {
+                null
+            }
+        }
 
     override suspend fun suggestPattern(
         fileName: String,
@@ -359,7 +458,8 @@ class CompositeLocalLlmAdvisor(
             val name = parts[0].trim('"', '\'', '“', '”', '「', '」')
             if (name.isBlank() || name.equals("name", ignoreCase = true)) continue
             val aliases =
-                parts.getOrNull(1)
+                parts
+                    .getOrNull(1)
                     .orEmpty()
                     .split(',', '、', ';')
                     .map { it.trim() }
@@ -388,7 +488,8 @@ class CompositeLocalLlmAdvisor(
                     else -> DialogueVoiceTimbre.NEUTRAL
                 }
             val pitchBias =
-                parts.getOrNull(5)
+                parts
+                    .getOrNull(5)
                     ?.toFloatOrNull()
                     ?.coerceIn(-0.15f, 0.15f)
                     ?: 0f
@@ -733,6 +834,13 @@ class CompositeLocalLlmAdvisor(
         private const val DIALOGUE_TEMPERATURE = 0.1
         private const val MAX_KNOWN_CAST_IN_PROMPT = 24
         private const val MAX_DIALOGUE_LINE_CHARS = 320
+        private const val MAX_TITLE_SAMPLE_CHARS = 1_800
+        private const val MAX_SUGGESTED_TITLE_CHARS = 120
+        private const val TITLE_SUGGESTION_SYSTEM_INSTRUCTION =
+            "You review a book's current title against its opening text. " +
+                "If the current title is already a clean, accurate book title, reply ONLY with KEEP. " +
+                "If the current title looks like a raw filename, contains site tags, author clutter, numbers, or is inaccurate, " +
+                "reply ONLY with the clean book title on a single line in the book's language and nothing else."
         private const val DIALOGUE_SYSTEM_INSTRUCTION =
             "You identify who speaks each quoted line in a novel from context. " +
                 "Infer speaker name, gender (M, F, or U), and tone (neutral, calm, excited, angry, whisper, sad). " +

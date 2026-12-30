@@ -255,7 +255,12 @@ class IndexedTextBookTest {
     fun indexCacheTracksDetectionModeWithUnchangedPresetAndPattern() {
         val file = tempFolder.newFile("modes.txt").apply { writeText("Chapter 1\nFirst passage\nMarker A\nSecond passage") }
         val cache = tempFolder.newFile("modes.idx")
-        val heuristics = HeadingRuleConfig(BookId("modes"), customRegex = "Marker [A-Z]")
+        val heuristics =
+            HeadingRuleConfig(
+                BookId("modes"),
+                detectionMode = HeadingDetectionMode.HEURISTICS,
+                customRegex = "Marker [A-Z]",
+            )
         val pattern = heuristics.copy(detectionMode = HeadingDetectionMode.AI_PATTERN, enableLocalLlmSuggestions = true)
         FileSeekableTextSource(file).use { source ->
             fun chapters(config: HeadingRuleConfig) =

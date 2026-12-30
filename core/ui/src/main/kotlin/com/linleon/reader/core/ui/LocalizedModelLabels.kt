@@ -145,7 +145,8 @@ fun HeadingPreset.localizedLabel(): String =
 @Composable
 fun HeadingDetectionMode.localizedLabel(): String =
     when (this) {
-        HeadingDetectionMode.AI_PATTERN -> stringResource(R.string.headings_mode_ai_pattern)
+        HeadingDetectionMode.AUTO -> stringResource(R.string.headings_mode_auto)
+        HeadingDetectionMode.AI_PATTERN -> stringResource(R.string.headings_mode_ai)
         HeadingDetectionMode.HEURISTICS -> stringResource(R.string.headings_mode_heuristics)
         HeadingDetectionMode.AI_FULL -> stringResource(R.string.headings_mode_ai_full)
         HeadingDetectionMode.OFF -> stringResource(R.string.headings_mode_off)
@@ -154,7 +155,8 @@ fun HeadingDetectionMode.localizedLabel(): String =
 @Composable
 fun HeadingDetectionMode.localizedSubtitle(): String =
     when (this) {
-        HeadingDetectionMode.AI_PATTERN -> stringResource(R.string.headings_mode_ai_pattern_sub)
+        HeadingDetectionMode.AUTO -> stringResource(R.string.headings_mode_auto_sub)
+        HeadingDetectionMode.AI_PATTERN -> stringResource(R.string.headings_mode_ai_sub)
         HeadingDetectionMode.HEURISTICS -> stringResource(R.string.headings_mode_heuristics_sub)
         HeadingDetectionMode.AI_FULL -> stringResource(R.string.headings_mode_ai_full_sub)
         HeadingDetectionMode.OFF -> stringResource(R.string.headings_mode_off_sub)

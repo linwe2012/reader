@@ -1524,4 +1524,11 @@
     <string name="reader_auto_scroll_keep_screen_on_sub">Evitar que la pantalla se apague al desplazarse</string>
     <string name="headings_current_title">Título</string>
     <string name="headings_replace_title">Reemplazar título</string>
+    <string name="headings_mode_auto">Auto</string>
+    <string name="headings_mode_auto_sub">Usa detección con IA si está disponible; si no, heurísticas</string>
+    <string name="headings_mode_auto_ai_active">Usando patrón de capítulos detectado por IA</string>
+    <string name="headings_mode_ai">IA</string>
+    <string name="headings_mode_ai_sub">Usa IA local para detectar patrones de capítulos</string>
+    <string name="reader_chapters_look_right">¿Se ve correcto?</string>
+    <string name="reader_chapters_fix_it">Corregir</string>
 </resources>

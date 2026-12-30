@@ -43,6 +43,7 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
+import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
@@ -73,6 +74,7 @@ fun HeadingRulesSheet(
     initialConfig: HeadingRuleConfig,
     hasManualTitleOverride: Boolean,
     currentTitle: String = fallbackFileName,
+    aiTitleSuggestion: String? = null,
     llmResult: LlmSuggestionResult?,
     onApplyConfig: (HeadingRuleConfig) -> Unit,
     onApplySuggestedTitle: (String) -> Unit,
@@ -149,6 +151,7 @@ fun HeadingRulesSheet(
                         draft = draft,
                         preview = preview,
                         currentTitle = currentTitle,
+                        aiTitleSuggestion = aiTitleSuggestion,
                         hasManualTitleOverride = hasManualTitleOverride,
                         llmResult = llmResult,
                         aiReady = aiReady,
@@ -242,6 +245,7 @@ private fun HeadingRulesControls(
     draft: HeadingRuleConfig,
     preview: HeadingPreviewResult,
     currentTitle: String,
+    aiTitleSuggestion: String?,
     hasManualTitleOverride: Boolean,
     llmResult: LlmSuggestionResult?,
     aiReady: Boolean,
@@ -281,22 +285,21 @@ private fun HeadingRulesControls(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val suggestedTitle = preview.suggestedTitle
-            if (!suggestedTitle.isNullOrBlank() && suggestedTitle != currentTitle) {
+            if (!aiTitleSuggestion.isNullOrBlank() && aiTitleSuggestion != currentTitle) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = suggestedTitle,
+                        text = aiTitleSuggestion,
                         style = MaterialTheme.typography.labelMedium,
                         color = mutedColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { onApplySuggestedTitle(suggestedTitle) }) {
+                    TextButton(onClick = { onApplySuggestedTitle(aiTitleSuggestion) }) {
                         Text(stringResource(UiR.string.headings_replace_title), color = accentColor)
                     }
                 }
@@ -304,72 +307,110 @@ private fun HeadingRulesControls(
         }
 
         HorizontalDivider(thickness = 1.dp, color = dividerColor)
-        Text(
-            text = stringResource(UiR.string.headings_detection_title),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = inkColor,
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (mode in HeadingDetectionMode.entries) {
-                val selected = draft.detectionMode == mode
-                val requiresAi = mode == HeadingDetectionMode.AI_PATTERN || mode == HeadingDetectionMode.AI_FULL
-                val shape = RoundedCornerShape(14.dp)
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(shape)
-                            .background(if (selected) cardColor else Color.Transparent)
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accentColor else borderColor.copy(alpha = 0.55f),
-                                shape = shape,
-                            ).clickable {
-                                val nextPreset =
-                                    when {
-                                        mode == HeadingDetectionMode.OFF -> HeadingPreset.OFF
-                                        mode == HeadingDetectionMode.HEURISTICS && draft.preset == HeadingPreset.OFF ->
-                                            HeadingPreset.AUTO
-                                        else -> draft.preset
-                                    }
-                                onDraftChange(
-                                    draft.copy(
-                                        detectionMode = mode,
-                                        detectChaptersEnabled = mode != HeadingDetectionMode.OFF,
-                                        enableLocalLlmSuggestions = requiresAi,
-                                        preset = nextPreset,
-                                    ),
-                                )
-                            }.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = mode.localizedLabel(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = inkColor,
+        val extractionEnabled = draft.detectChaptersEnabled && draft.detectionMode != HeadingDetectionMode.OFF
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(UiR.string.headings_detection_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = inkColor,
+            )
+            QuietSoftSwitch(
+                checked = extractionEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled) {
+                        val restoredMode =
+                            if (draft.detectionMode == HeadingDetectionMode.OFF) {
+                                HeadingDetectionMode.AUTO
+                            } else {
+                                draft.detectionMode
+                            }
+                        val nextPreset =
+                            if (draft.preset == HeadingPreset.OFF) HeadingPreset.AUTO else draft.preset
+                        onDraftChange(
+                            draft.copy(
+                                detectChaptersEnabled = true,
+                                detectionMode = restoredMode,
+                                preset = nextPreset,
+                            ),
                         )
-                        Text(
-                            text =
-                                if (requiresAi && !aiReady) {
-                                    stringResource(UiR.string.headings_no_ai_installed)
-                                } else {
-                                    mode.localizedSubtitle()
-                                },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = mutedColor,
+                    } else {
+                        onDraftChange(
+                            draft.copy(
+                                detectChaptersEnabled = false,
+                                detectionMode = HeadingDetectionMode.OFF,
+                                preset = HeadingPreset.OFF,
+                            ),
                         )
                     }
-                    if (requiresAi && aiReady) {
-                        Icon(
-                            Lucide.Sparkles,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(16.dp),
+                },
+                chrome = chrome,
+            )
+        }
+
+        if (extractionEnabled) {
+            val primaryModes =
+                remember {
+                    listOf(
+                        HeadingDetectionMode.AUTO,
+                        HeadingDetectionMode.HEURISTICS,
+                        HeadingDetectionMode.AI_PATTERN,
+                    )
+                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (mode in primaryModes) {
+                    val selected =
+                        draft.detectionMode == mode ||
+                            (mode == HeadingDetectionMode.AI_PATTERN && draft.detectionMode == HeadingDetectionMode.AI_FULL)
+                    val requiresAi = mode == HeadingDetectionMode.AI_PATTERN
+                    val shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .clip(shape)
+                                .background(if (selected) cardColor else Color.Transparent)
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) accentColor else borderColor.copy(alpha = 0.55f),
+                                    shape = shape,
+                                ).clickable {
+                                    val nextPreset =
+                                        if (draft.preset == HeadingPreset.OFF) HeadingPreset.AUTO else draft.preset
+                                    onDraftChange(
+                                        draft.copy(
+                                            detectionMode = mode,
+                                            detectChaptersEnabled = true,
+                                            enableLocalLlmSuggestions = requiresAi || mode == HeadingDetectionMode.AUTO,
+                                            preset = nextPreset,
+                                        ),
+                                    )
+                                }.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    ) {
+                        if (requiresAi && aiReady) {
+                            Icon(
+                                Lucide.Sparkles,
+                                contentDescription = null,
+                                tint = if (selected) accentColor else mutedColor,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                        Text(
+                            text = mode.localizedLabel(),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) inkColor else mutedColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -395,6 +436,38 @@ private fun HeadingRulesControls(
         }
 
         when (draft.detectionMode) {
+            HeadingDetectionMode.AUTO -> {
+                val inferredPreset = preview.inferredPreset
+                val summary =
+                    when {
+                        draft.customRegex.isNotBlank() ->
+                            aiPatternStatus ?: stringResource(UiR.string.headings_mode_auto_ai_active)
+                        aiReady ->
+                            stringResource(UiR.string.headings_mode_auto_sub)
+                        inferredPreset != null ->
+                            stringResource(UiR.string.headings_auto_inferred, inferredPreset.localizedLabel())
+                        else ->
+                            stringResource(UiR.string.headings_auto_none)
+                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (aiReady) {
+                        OutlinedButton(onClick = onRunAiPattern) {
+                            Text(stringResource(UiR.string.headings_find_pattern))
+                        }
+                    }
+                }
+            }
+
             HeadingDetectionMode.AI_PATTERN -> {
                 Text(
                     text = stringResource(UiR.string.headings_sample_size),

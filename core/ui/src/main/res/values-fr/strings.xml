@@ -1524,4 +1524,11 @@
     <string name="reader_auto_scroll_keep_screen_on_sub">Empêcher la mise en veille pendant le défilement</string>
     <string name="headings_current_title">Titre</string>
     <string name="headings_replace_title">Remplacer le titre</string>
+    <string name="headings_mode_auto">Auto</string>
+    <string name="headings_mode_auto_sub">Utilise l\'IA si disponible, sinon les heuristiques</string>
+    <string name="headings_mode_auto_ai_active">Motif de chapitres détecté par l\'IA actif</string>
+    <string name="headings_mode_ai">IA</string>
+    <string name="headings_mode_ai_sub">Utilise l\'IA locale pour détecter les chapitres</string>
+    <string name="reader_chapters_look_right">Cela semble-t-il correct ?</string>
+    <string name="reader_chapters_fix_it">Corriger</string>
 </resources>

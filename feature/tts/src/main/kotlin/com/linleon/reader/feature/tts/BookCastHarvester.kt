@@ -31,45 +31,196 @@ data class HarvestedBookCastEvidence(
  */
 object BookCastHarvester {
     private val cjkSpeechMarkerRegex =
-        Regex("([\\p{IsHan}]{2,3})(?:冷笑|微笑|轻声|低声|大声|沉声|笑着|怒|淡然|连忙|急忙|开口)?(?:说道|问道|笑道|喊道|回道|答道|叹道|喝道|叫道|道[：:])")
+        Regex(
+            "([\\p{IsHan}]{2,3})(?:冷笑|微笑|轻声|低声|大声|沉声|笑着|怒|淡然|连忙|急忙|开口)?" +
+                "(?:说道|问道|笑道|喊道|回道|答道|叹道|喝道|叫道|道[：:])",
+        )
     private val latinSpeechAfterQuoteRegex =
-        Regex("[\u201D\u00BB\"][,.!?]?\\s+(?:said|asked|replied|whispered|shouted|murmured|exclaimed|answered|dit|demanda|répondit|dijo|preguntó|respondió)\\s+([A-Z][a-z]{2,18}(?:\\s+[A-Z][a-z]{2,18})?)")
+        Regex(
+            "[\u201D\u00BB\"][,.!?]?\\s+" +
+                "(?:said|asked|replied|whispered|shouted|murmured|exclaimed|answered|" +
+                "dit|demanda|répondit|dijo|preguntó|respondió)\\s+" +
+                "([A-Z][a-z]{2,18}(?:\\s+[A-Z][a-z]{2,18})?)",
+        )
     private val latinSpeechBeforeQuoteRegex =
-        Regex("\\b([A-Z][a-z]{2,18}(?:\\s+[A-Z][a-z]{2,18})?)\\s+(?:said|asked|replied|whispered|shouted|murmured|exclaimed|answered|dit|demanda|répondit|dijo|preguntó|respondió)[,:]?\\s*[\u201C\u00AB\"]")
+        Regex(
+            "\\b([A-Z][a-z]{2,18}(?:\\s+[A-Z][a-z]{2,18})?)\\s+" +
+                "(?:said|asked|replied|whispered|shouted|murmured|exclaimed|answered|" +
+                "dit|demanda|répondit|dijo|preguntó|respondió)[,:]?\\s*[\u201C\u00AB\"]",
+        )
     private val jaSpeakerRegex =
-        Regex("([\\p{IsHan}\\p{IsKatakana}]{2,5})(?:さん|くん|ちゃん|様|殿)?(?:は|が)(?:[^「『。]{0,16})(?:と言った|と答えた|と尋ねた|と叫んだ|と呟いた|と笑った|「|『)")
+        Regex(
+            "([\\p{IsHan}\\p{IsKatakana}]{2,5})(?:さん|くん|ちゃん|様|殿)?(?:は|が)" +
+                "(?:[^「『。]{0,16})(?:と言った|と答えた|と尋ねた|と叫んだ|と呟いた|と笑った|「|『)",
+        )
 
     private val latinStopWords =
         setOf(
-            "the", "and", "but", "for", "that", "this", "with", "from", "they", "them", "their",
-            "she", "her", "his", "him", "you", "your", "when", "then", "there", "here", "what",
-            "where", "who", "why", "how", "one", "two", "chapter", "part", "book", "page",
-            "yes", "no", "well", "now", "just", "only", "still", "even", "after", "before",
-            "les", "des", "une", "mais", "dans", "pour", "avec", "los", "las", "una", "pero",
+            "the",
+            "and",
+            "but",
+            "for",
+            "that",
+            "this",
+            "with",
+            "from",
+            "they",
+            "them",
+            "their",
+            "she",
+            "her",
+            "his",
+            "him",
+            "you",
+            "your",
+            "when",
+            "then",
+            "there",
+            "here",
+            "what",
+            "where",
+            "who",
+            "why",
+            "how",
+            "one",
+            "two",
+            "chapter",
+            "part",
+            "book",
+            "page",
+            "yes",
+            "no",
+            "well",
+            "now",
+            "just",
+            "only",
+            "still",
+            "even",
+            "after",
+            "before",
+            "les",
+            "des",
+            "une",
+            "mais",
+            "dans",
+            "pour",
+            "avec",
+            "los",
+            "las",
+            "una",
+            "pero",
         )
     private val cjkStopWords =
         setOf(
-            "但是", "可是", "然而", "于是", "突然", "忽然", "不过", "只是", "因为", "所以",
-            "如果", "虽然", "已经", "还是", "没有", "不是", "什么", "怎么", "为什么", "大家",
-            "众人", "有人", "那人", "此人", "男子", "女子", "少年", "少女", "老人", "老者",
-            "自己", "他们", "她们", "我们", "你们", "这时", "此时", "片刻", "随后", "接着",
+            "但是",
+            "可是",
+            "然而",
+            "于是",
+            "突然",
+            "忽然",
+            "不过",
+            "只是",
+            "因为",
+            "所以",
+            "如果",
+            "虽然",
+            "已经",
+            "还是",
+            "没有",
+            "不是",
+            "什么",
+            "怎么",
+            "为什么",
+            "大家",
+            "众人",
+            "有人",
+            "那人",
+            "此人",
+            "男子",
+            "女子",
+            "少年",
+            "少女",
+            "老人",
+            "老者",
+            "自己",
+            "他们",
+            "她们",
+            "我们",
+            "你们",
+            "这时",
+            "此时",
+            "片刻",
+            "随后",
+            "接着",
         )
 
     private val descriptorCuesEn =
         listOf(
-            "voice", "tone", "whisper", "booming", "raspy", "soft", "deep", "gentle", "young",
-            "old", "elder", "boy", "girl", "man", "woman", "child", "years old", "hair", "eyes",
-            "he ", "she ", "his ", "her ",
+            "voice",
+            "tone",
+            "whisper",
+            "booming",
+            "raspy",
+            "soft",
+            "deep",
+            "gentle",
+            "young",
+            "old",
+            "elder",
+            "boy",
+            "girl",
+            "man",
+            "woman",
+            "child",
+            "years old",
+            "hair",
+            "eyes",
+            "he ",
+            "she ",
+            "his ",
+            "her ",
         )
     private val descriptorCuesZh =
         listOf(
-            "声音", "嗓音", "低沉", "清脆", "沙哑", "温柔", "稚嫩", "苍老", "少年", "少女",
-            "老者", "老人", "中年", "孩童", "姑娘", "青年", "男子", "女子", "岁", "他", "她",
+            "声音",
+            "嗓音",
+            "低沉",
+            "清脆",
+            "沙哑",
+            "温柔",
+            "稚嫩",
+            "苍老",
+            "少年",
+            "少女",
+            "老者",
+            "老人",
+            "中年",
+            "孩童",
+            "姑娘",
+            "青年",
+            "男子",
+            "女子",
+            "岁",
+            "他",
+            "她",
         )
     private val descriptorCuesJa =
         listOf(
-            "声", "少年", "少女", "老人", "青年", "子供", "男", "女", "歳", "彼", "彼女",
-            "優しい", "低い", "高い", "若い",
+            "声",
+            "少年",
+            "少女",
+            "老人",
+            "青年",
+            "子供",
+            "男",
+            "女",
+            "歳",
+            "彼",
+            "彼女",
+            "優しい",
+            "低い",
+            "高い",
+            "若い",
         )
 
     /** Detects coarse primary language tag (`zh`, `ja`, `ko`, `en`) from a sample of sentences. */

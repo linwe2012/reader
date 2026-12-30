@@ -475,9 +475,12 @@ object TextBookIndexer {
         }
 
         val isAutoPreset =
-            config.detectionMode == HeadingDetectionMode.HEURISTICS &&
-                config.detectChaptersEnabled &&
-                config.preset == HeadingPreset.AUTO
+            config.detectChaptersEnabled &&
+                config.preset == HeadingPreset.AUTO &&
+                (
+                    config.detectionMode == HeadingDetectionMode.HEURISTICS ||
+                        (config.detectionMode == HeadingDetectionMode.AUTO && config.customRegex.isBlank())
+                )
         var activeCharset = detected.charset
         val bomOffset = detected.bomOffset
 

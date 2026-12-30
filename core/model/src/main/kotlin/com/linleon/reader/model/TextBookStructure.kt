@@ -29,8 +29,9 @@ enum class HeadingDetectionMode(
     val label: String,
     val subtitle: String,
 ) {
-    AI_PATTERN("Find patterns with AI", "Reads a sample and suggests a chapter pattern"),
+    AUTO("Auto", "Uses AI pattern detection when available, otherwise heuristics"),
     HEURISTICS("Heuristics", "Built-in presets or your own custom regex"),
+    AI_PATTERN("AI", "Uses local AI to find chapter patterns or scan headings"),
     AI_FULL("Full AI analysis", "Scans the book in chunks to find chapter titles"),
     OFF("Off", "Do not detect chapter headings automatically"),
 }
@@ -233,7 +234,7 @@ data class HeadingRuleConfig(
     val rejectedLlmHeadingLines: Set<Int> = emptySet(),
     val previousConfigJson: String? = null,
     val updatedAtEpochMs: Long = 0L,
-    val detectionMode: HeadingDetectionMode = HeadingDetectionMode.HEURISTICS,
+    val detectionMode: HeadingDetectionMode = HeadingDetectionMode.AUTO,
     val aiSampleChars: Int = LocalAiCatalog.DEFAULT_AI_SAMPLE_CHARS,
 )
 
@@ -381,6 +382,14 @@ data class LlmSuggestionResult(
     val statusMessage: String = "",
 )
 
+/** Result of asking local AI whether a book's current title should be cleaned up. */
+data class LocalAiTitleResult(
+    val available: Boolean,
+    val shouldChange: Boolean = false,
+    val suggestedTitle: String? = null,
+    val statusMessage: String = "",
+)
+
 interface LocalLlmAdvisor {
     suspend fun availability(): LocalAiAvailability =
         LocalAiAvailability(
@@ -389,6 +398,11 @@ interface LocalLlmAdvisor {
             activeLabel = "No local AI model",
             detail = "Install a LiteRT-LM model or use a device with system AI.",
         )
+
+    suspend fun suggestBookTitle(
+        currentTitle: String,
+        sampleText: String,
+    ): LocalAiTitleResult = LocalAiTitleResult(available = false)
 
     suspend fun suggestPattern(
         fileName: String,
@@ -534,13 +548,19 @@ object TextBookAnalyzer {
             (
                 config.detectionMode == HeadingDetectionMode.HEURISTICS &&
                     (config.preset == HeadingPreset.OFF || config.preset == HeadingPreset.AUTO)
+            ) ||
+            (
+                config.detectionMode == HeadingDetectionMode.AUTO &&
+                    config.customRegex.isBlank() &&
+                    (config.preset == HeadingPreset.OFF || config.preset == HeadingPreset.AUTO)
             )
         ) {
             return Result.success(null)
         }
         val rawPattern =
             when {
-                config.detectionMode == HeadingDetectionMode.AI_PATTERN && config.customRegex.isNotBlank() ->
+                (config.detectionMode == HeadingDetectionMode.AI_PATTERN || config.detectionMode == HeadingDetectionMode.AUTO) &&
+                    config.customRegex.isNotBlank() ->
                     config.customRegex.trim()
                 config.detectionMode == HeadingDetectionMode.AI_FULL ->
                     ""
@@ -558,7 +578,13 @@ object TextBookAnalyzer {
         }
         return try {
             val options =
-                if (config.preset == HeadingPreset.ENGLISH_CHAPTER && config.detectionMode == HeadingDetectionMode.HEURISTICS) {
+                if (
+                    config.preset == HeadingPreset.ENGLISH_CHAPTER &&
+                    (
+                        config.detectionMode == HeadingDetectionMode.HEURISTICS ||
+                            (config.detectionMode == HeadingDetectionMode.AUTO && config.customRegex.isBlank())
+                    )
+                ) {
                     setOf(RegexOption.IGNORE_CASE)
                 } else {
                     emptySet()
@@ -578,9 +604,12 @@ object TextBookAnalyzer {
     ): HeadingPreviewResult {
         val lines = normalizeLines(rawText)
         val isAutoPreset =
-            config.detectionMode == HeadingDetectionMode.HEURISTICS &&
-                config.detectChaptersEnabled &&
-                config.preset == HeadingPreset.AUTO
+            config.detectChaptersEnabled &&
+                config.preset == HeadingPreset.AUTO &&
+                (
+                    config.detectionMode == HeadingDetectionMode.HEURISTICS ||
+                        (config.detectionMode == HeadingDetectionMode.AUTO && config.customRegex.isBlank())
+                )
         val inferred = if (isAutoPreset) inferBestPreset(lines, format) else null
         val effectiveConfig = if (isAutoPreset) config.copy(preset = inferred ?: HeadingPreset.OFF) else config
         val patternResult = compilePattern(effectiveConfig)
@@ -612,9 +641,12 @@ object TextBookAnalyzer {
     ): AnalyzedTextBook {
         val lines = normalizeLines(rawText)
         val isAutoPreset =
-            config.detectionMode == HeadingDetectionMode.HEURISTICS &&
-                config.detectChaptersEnabled &&
-                config.preset == HeadingPreset.AUTO
+            config.detectChaptersEnabled &&
+                config.preset == HeadingPreset.AUTO &&
+                (
+                    config.detectionMode == HeadingDetectionMode.HEURISTICS ||
+                        (config.detectionMode == HeadingDetectionMode.AUTO && config.customRegex.isBlank())
+                )
         val effectiveConfig =
             if (isAutoPreset) {
                 config.copy(preset = inferBestPreset(lines, format) ?: HeadingPreset.OFF)

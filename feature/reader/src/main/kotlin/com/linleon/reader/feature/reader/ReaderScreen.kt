@@ -2564,6 +2564,7 @@ fun ReaderScreen(
                                     chrome = chrome,
                                     onSelectToc = ::selectTocItem,
                                     canDetectChapters = isPlainTextBook,
+                                    showFixChaptersBanner = state.showChaptersFixBanner,
                                     onDetectChapters = {
                                         activePopover = null
                                         drawerDetent = DrawerDetent.COLLAPSED
@@ -2695,6 +2696,7 @@ fun ReaderScreen(
                     format = book.format,
                     fallbackFileName = book.title,
                     currentTitle = book.effectiveTitle,
+                    aiTitleSuggestion = state.aiTitleSuggestion,
                     initialConfig = headingRuleConfig,
                     hasManualTitleOverride = !book.titleOverride.isNullOrBlank(),
                     llmResult = state.llmSuggestionResult,
@@ -3855,6 +3857,7 @@ private fun QuietReaderBottomDrawer(
                                         chrome = chrome,
                                         onSelectToc = onSelectToc,
                                         canDetectChapters = canDetectChapters,
+                                        showFixChaptersBanner = state.showChaptersFixBanner,
                                         onDetectChapters = onDetectChapters,
                                         onSelectBookmark = onSelectBookmark,
                                         onEditBookmark = onEditBookmark,
@@ -4258,6 +4261,7 @@ private fun QuietChaptersDrawerPanel(
     chrome: QuietChromeTokens,
     onSelectToc: (TocItem) -> Unit,
     canDetectChapters: Boolean = false,
+    showFixChaptersBanner: Boolean = false,
     onDetectChapters: () -> Unit = {},
     onSelectBookmark: (Bookmark) -> Unit,
     onEditBookmark: (Bookmark) -> Unit = {},
@@ -4402,21 +4406,49 @@ private fun QuietChaptersDrawerPanel(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        state = chaptersListState,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        itemsIndexed(
-                            items = displayedChapters,
-                            key = { _, (originalIndex, item) -> "$originalIndex:${item.href}" },
-                        ) { index, (originalIndex, item) ->
-                            ChapterListRow(
-                                item = item,
-                                isCurrent = originalIndex == activeChapterIndex,
-                                showDivider = index < displayedChapters.lastIndex,
-                                chrome = chrome,
-                                onClick = { onSelectToc(item) },
-                            )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (canDetectChapters && showFixChaptersBanner) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(chrome.ink.copy(alpha = 0.06f))
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.reader_chapters_look_right),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = chrome.inkMuted,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onDetectChapters) {
+                                    Text(
+                                        text = stringResource(UiR.string.reader_chapters_fix_it),
+                                        color = chrome.accent,
+                                    )
+                                }
+                            }
+                        }
+                        LazyColumn(
+                            state = chaptersListState,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        ) {
+                            itemsIndexed(
+                                items = displayedChapters,
+                                key = { _, (originalIndex, item) -> "$originalIndex:${item.href}" },
+                            ) { index, (originalIndex, item) ->
+                                ChapterListRow(
+                                    item = item,
+                                    isCurrent = originalIndex == activeChapterIndex,
+                                    showDivider = index < displayedChapters.lastIndex,
+                                    chrome = chrome,
+                                    onClick = { onSelectToc(item) },
+                                )
+                            }
                         }
                     }
                 }

@@ -1518,4 +1518,11 @@
     <string name="reader_auto_scroll_keep_screen_on_sub">自動スクロール中のスリープを防ぐ</string>
     <string name="headings_current_title">タイトル</string>
     <string name="headings_replace_title">タイトルを置換</string>
+    <string name="headings_mode_auto">自動</string>
+    <string name="headings_mode_auto_sub">利用可能な場合は AI で検出し、未導入時はヒューリスティックを使用</string>
+    <string name="headings_mode_auto_ai_active">AI が検出した章パターンを使用中</string>
+    <string name="headings_mode_ai">AI</string>
+    <string name="headings_mode_ai_sub">ローカル AI で章パターンを検出</string>
+    <string name="reader_chapters_look_right">目次は正しく表示されていますか？</string>
+    <string name="reader_chapters_fix_it">修正する</string>
 </resources>
