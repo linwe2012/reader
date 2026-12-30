@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -63,6 +62,7 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -937,7 +937,7 @@ private fun AllFilesPermissionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
@@ -981,7 +981,7 @@ private fun ExclusionsEditorDialog(
     var pathInput by remember { mutableStateOf("") }
     var patternInput by remember { mutableStateOf("") }
 
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(UiR.string.scan_exclusions)) },
         text = {
@@ -1070,7 +1070,7 @@ private fun TxtDiscoveryDialog(
         mutableStateOf((minBytes / BYTES_PER_KB).takeIf { it > 0L }?.toString().orEmpty())
     }
 
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(UiR.string.scan_txt_discovery)) },
         text = {
@@ -1114,7 +1114,7 @@ private fun FormatsDialog(
     onDismiss: () -> Unit,
 ) {
     var draft by remember(selected) { mutableStateOf(selected) }
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(UiR.string.label_formats)) },
         text = {

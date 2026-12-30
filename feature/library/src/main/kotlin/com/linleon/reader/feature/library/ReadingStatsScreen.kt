@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +53,7 @@ import com.composables.icons.lucide.Flame
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Lucide
 import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.ReaderBackButton
@@ -720,7 +720,7 @@ fun ReadingStatsScreen(
     }
 
     if (showInfoDialog) {
-        AlertDialog(
+        QuietAlertDialog(
             onDismissRequest = { showInfoDialog = false },
             title = {
                 Text(

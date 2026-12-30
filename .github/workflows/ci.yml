@@ -28,5 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork }}
+      - name: Check semantic material schema
+        run: ./scripts/check-material-schema.sh
       - name: Verify code, tests, and debug build
         run: ./scripts/verify-gradle-cache.sh

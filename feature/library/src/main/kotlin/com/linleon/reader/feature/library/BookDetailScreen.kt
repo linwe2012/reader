@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -93,6 +92,7 @@ import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.BookFormatBadge
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSwitchRow
@@ -675,9 +675,9 @@ fun BookDetailScreen(
                 }
             }
             if (showDeleteFromDiskConfirm) {
-                AlertDialog(
+                QuietAlertDialog(
                     onDismissRequest = { showDeleteFromDiskConfirm = false },
-                    containerColor = chrome.surface,
+                    chrome = chrome,
                     title = {
                         Text(
                             stringResource(UiR.string.library_delete_from_disk_confirm_title),
@@ -1129,9 +1129,9 @@ fun BookDetailScreen(
     }
 
     if (showCreateCollectionDialog) {
-        AlertDialog(
+        QuietAlertDialog(
             onDismissRequest = { showCreateCollectionDialog = false },
-            containerColor = chrome.surface,
+            chrome = chrome,
             title = { Text(stringResource(UiR.string.new_collection), color = chrome.ink) },
             text = {
                 QuietTextInput(
@@ -1165,9 +1165,9 @@ fun BookDetailScreen(
     }
 
     if (showRemoveConfirm) {
-        AlertDialog(
+        QuietAlertDialog(
             onDismissRequest = { showRemoveConfirm = false },
-            containerColor = chrome.surface,
+            chrome = chrome,
             title = { Text(stringResource(UiR.string.library_remove_confirm_title), color = chrome.ink) },
             text = {
                 Text(

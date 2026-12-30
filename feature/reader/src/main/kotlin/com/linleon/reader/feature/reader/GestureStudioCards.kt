@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,8 +37,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Ban
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Bookmark
@@ -64,8 +61,12 @@ import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.ZoomIn
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
+import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietThinSlider
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -327,100 +328,90 @@ internal fun GesturePickerDialog(
     val current = currentReaderAction(target, config)
     val currentLabel = current.localizedLabel()
 
-    Dialog(
+    QuietModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
+        shape = RoundedCornerShape(20.dp),
     ) {
-        Surface(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 24.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = chrome.surface,
-            contentColor = chrome.ink,
-            border = BorderStroke(1.dp, chrome.borderSubtle),
-            tonalElevation = 0.dp,
-            shadowElevation = 16.dp,
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 14.dp, top = 16.dp, bottom = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        val chrome = chrome.adaptedForQuietGlass()
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 14.dp, top = 16.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = chrome.ink,
+                            text = stringResource(UiR.string.gesture_picker_current),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                        Text(
+                            text = currentLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.accent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = stringResource(UiR.string.gesture_picker_current),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.inkMuted,
-                            )
-                            Text(
-                                text = currentLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = chrome.accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
-
-                    OffHeaderPill(
-                        label = ReaderAction.NONE.localizedLabel(),
-                        selected = current == ReaderAction.NONE,
-                        chrome = chrome,
-                        onClick = { onSelectAction(ReaderAction.NONE) },
-                    )
                 }
 
-                QuietHairlineDivider(chrome)
+                OffHeaderPill(
+                    label = ReaderAction.NONE.localizedLabel(),
+                    selected = current == ReaderAction.NONE,
+                    chrome = chrome,
+                    onClick = { onSelectAction(ReaderAction.NONE) },
+                )
+            }
 
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 520.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    for (category in ReaderActionCategory.entries) {
-                        if (category == ReaderActionCategory.NONE) continue
-                        val items =
-                            ReaderAction.entries.filter {
-                                it.category == category && it != ReaderAction.TOGGLE_FOCUS_MODE
-                            }
-                        if (items.isEmpty()) continue
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = category.localizedLabel(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                            PickerTileGrid(
-                                items = items,
-                                chrome = chrome,
-                                isSelected = { it == current },
-                                labelOf = { it.localizedLabel() },
-                                iconOf = { it.pickerIcon() },
-                                onSelect = onSelectAction,
-                            )
+            QuietHairlineDivider(chrome)
+
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                for (category in ReaderActionCategory.entries) {
+                    if (category == ReaderActionCategory.NONE) continue
+                    val items =
+                        ReaderAction.entries.filter {
+                            it.category == category && it != ReaderAction.TOGGLE_FOCUS_MODE
                         }
+                    if (items.isEmpty()) continue
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = category.localizedLabel(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.inkMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        PickerTileGrid(
+                            items = items,
+                            chrome = chrome,
+                            isSelected = { it == current },
+                            labelOf = { it.localizedLabel() },
+                            iconOf = { it.pickerIcon() },
+                            onSelect = onSelectAction,
+                        )
                     }
                 }
             }
@@ -621,12 +612,10 @@ private fun <T> GestureDropdownRow(
                     tint = chrome.inkMuted,
                 )
             }
-            DropdownMenu(
+            QuietPopupMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                shape = RoundedCornerShape(14.dp),
-                containerColor = chrome.surface,
-                border = BorderStroke(1.dp, chrome.borderSubtle),
+                chrome = chrome,
             ) {
                 for (option in options) {
                     val isSelected = option == selected

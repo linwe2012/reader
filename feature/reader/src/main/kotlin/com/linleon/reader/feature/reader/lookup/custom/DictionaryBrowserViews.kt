@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,7 +19,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,13 +34,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryHit
@@ -446,146 +445,141 @@ internal fun DictionaryEntryDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    Dialog(
+    QuietModalDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        chrome = chrome,
+        role = QuietMaterialRole.LARGE_PANEL,
+        shape = RoundedCornerShape(20.dp),
+        maxHeight = 600.dp,
     ) {
-        Surface(
-            modifier =
-                Modifier
-                    .fillMaxWidth(0.92f)
-                    .heightIn(max = 600.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = chrome.surface,
+        val chrome = chrome.adaptedForQuietGlass()
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (selected) {
-                    is DictionarySelectedEntry.CustomMatch -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text =
-                                    selected.match.pack.name
-                                        .resolve(languageTag),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chrome.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    Lucide.X,
-                                    contentDescription = stringResource(UiR.string.action_cancel),
-                                    tint = chrome.inkMuted,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                        Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                            DictionaryEntryCard(
-                                match = selected.match,
-                                languageTag = languageTag,
-                                autoPlay = true,
+            when (selected) {
+                is DictionarySelectedEntry.CustomMatch -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text =
+                                selected.match.pack.name
+                                    .resolve(languageTag),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Lucide.X,
+                                contentDescription = stringResource(UiR.string.action_cancel),
+                                tint = chrome.inkMuted,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
-                    is DictionarySelectedEntry.ExternalPreview -> {
-                        var hits by remember(selected) { mutableStateOf<List<ExternalDictionaryHit>?>(null) }
-                        LaunchedEffect(selected) {
-                            hits =
-                                ExternalDictionaryStore.lookupInDictionary(
-                                    context = context,
-                                    dictionaryId = selected.preview.dictionaryId,
-                                    headword = selected.preview.headword,
-                                )
+                    Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        DictionaryEntryCard(
+                            match = selected.match,
+                            languageTag = languageTag,
+                            autoPlay = true,
+                        )
+                    }
+                }
+                is DictionarySelectedEntry.ExternalPreview -> {
+                    var hits by remember(selected) { mutableStateOf<List<ExternalDictionaryHit>?>(null) }
+                    LaunchedEffect(selected) {
+                        hits =
+                            ExternalDictionaryStore.lookupInDictionary(
+                                context = context,
+                                dictionaryId = selected.preview.dictionaryId,
+                                headword = selected.preview.headword,
+                            )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = selected.preview.headword,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.ink,
+                            )
+                            Text(
+                                text = selected.preview.dictionaryTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.inkMuted,
+                            )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = selected.preview.headword,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = chrome.ink,
-                                )
-                                Text(
-                                    text = selected.preview.dictionaryTitle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.inkMuted,
-                                )
-                            }
-                            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    Lucide.X,
-                                    contentDescription = stringResource(UiR.string.action_cancel),
-                                    tint = chrome.inkMuted,
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Lucide.X,
+                                contentDescription = stringResource(UiR.string.action_cancel),
+                                tint = chrome.inkMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    QuietHairlineDivider(chrome)
+                    val loadedHits = hits
+                    when {
+                        loadedHits == null -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = chrome.accent,
                                 )
-                            }
-                        }
-                        QuietHairlineDivider(chrome)
-                        val loadedHits = hits
-                        when {
-                            loadedHits == null -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = chrome.accent,
-                                    )
-                                    Text(
-                                        text = stringResource(UiR.string.dict_entry_loading),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = chrome.inkMuted,
-                                    )
-                                }
-                            }
-                            loadedHits.isEmpty() -> {
                                 Text(
-                                    text = stringResource(UiR.string.dict_entry_not_found),
+                                    text = stringResource(UiR.string.dict_entry_loading),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = chrome.inkMuted,
-                                    modifier = Modifier.padding(vertical = 12.dp),
                                 )
                             }
-                            else -> {
-                                Column(
-                                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    loadedHits.forEachIndexed { index, hit ->
-                                        if (index > 0) QuietHairlineDivider(chrome)
-                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            if (hit.reading.isNotBlank() || hit.partOfSpeech.isNotBlank()) {
-                                                Text(
-                                                    text =
-                                                        listOf(hit.reading, hit.partOfSpeech)
-                                                            .filter { it.isNotBlank() }
-                                                            .joinToString(" · "),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = chrome.accent,
-                                                )
-                                            }
+                        }
+                        loadedHits.isEmpty() -> {
+                            Text(
+                                text = stringResource(UiR.string.dict_entry_not_found),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
+                        }
+                        else -> {
+                            Column(
+                                modifier = Modifier.verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                loadedHits.forEachIndexed { index, hit ->
+                                    if (index > 0) QuietHairlineDivider(chrome)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (hit.reading.isNotBlank() || hit.partOfSpeech.isNotBlank()) {
                                             Text(
-                                                text = hit.definitionText,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = chrome.ink,
+                                                text =
+                                                    listOf(hit.reading, hit.partOfSpeech)
+                                                        .filter { it.isNotBlank() }
+                                                        .joinToString(" · "),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = chrome.accent,
                                             )
                                         }
+                                        Text(
+                                            text = hit.definitionText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = chrome.ink,
+                                        )
                                     }
                                 }
                             }

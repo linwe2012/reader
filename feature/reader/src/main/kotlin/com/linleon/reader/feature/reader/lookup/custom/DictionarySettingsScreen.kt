@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -61,6 +60,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -746,9 +746,9 @@ fun DictionarySettingsScreen(
                 is PendingDictionaryDelete.ExternalDict ->
                     stringResource(UiR.string.dict_remove_external_body, displayTitle)
             }
-        AlertDialog(
+        QuietAlertDialog(
             onDismissRequest = { pendingDelete = null },
-            containerColor = chrome.surface,
+            chrome = chrome,
             title = { Text(stringResource(UiR.string.dict_remove_title), color = chrome.ink) },
             text = { Text(text = bodyText, color = chrome.inkMuted) },
             confirmButton = {

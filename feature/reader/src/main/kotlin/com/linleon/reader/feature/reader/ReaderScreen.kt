@@ -76,7 +76,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -183,6 +182,7 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
@@ -195,8 +195,8 @@ import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.components.quietPressHighlight
+import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
@@ -2176,17 +2176,10 @@ fun ReaderScreen(
             }
 
             if (state.showNoChaptersPrompt && isPlainTextBook && !state.isLoading && !state.showHeadingRulesSheet) {
-                val glassEnabled = LocalQuietGlassEnabled.current
-                AlertDialog(
+                QuietAlertDialog(
                     onDismissRequest = callbacks.onDismissNoChaptersPrompt,
-                    containerColor =
-                        quietGlassContainerColor(
-                            baseColor = chrome.surface,
-                            isDark = chrome.isDark,
-                            enabled = glassEnabled,
-                        ),
+                    chrome = chrome,
                     title = {
-                        ApplyGlassWindowBlur(enabled = glassEnabled)
                         Text(
                             text = stringResource(UiR.string.reader_no_chapters_prompt_title),
                             color = chrome.ink,
@@ -4179,18 +4172,11 @@ private fun QuickCollectionsDialog(
     onSave: (Set<String>) -> Unit,
 ) {
     var selected by remember(currentIds) { mutableStateOf(currentIds) }
-    val glassEnabled = LocalQuietGlassEnabled.current
-    val isDark = LocalReaderIsDark.current
-    AlertDialog(
+    val dialogChrome = rememberMaterialQuietChrome()
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor =
-            quietGlassContainerColor(
-                baseColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                isDark = isDark,
-                enabled = glassEnabled,
-            ),
+        chrome = dialogChrome,
         title = {
-            ApplyGlassWindowBlur(enabled = glassEnabled)
             Text(stringResource(UiR.string.reader_assign_collections))
         },
         text = {
@@ -4234,6 +4220,7 @@ private fun ZoomableImageDialog(
     val glassEnabled = LocalQuietGlassEnabled.current
     val useLiquidGlass = LocalQuietGlassLiquid.current
     val lensBackdrop = rememberQuietGlassLensBackdrop()
+    // material-schema-ignore: fullscreen-lightbox
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

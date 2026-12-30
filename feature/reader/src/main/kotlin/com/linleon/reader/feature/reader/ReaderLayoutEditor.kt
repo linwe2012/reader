@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,13 +59,11 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
-import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
-import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSwitchRow
-import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import kotlin.math.roundToInt
@@ -682,12 +679,10 @@ private fun ControlQuickMoveDialog(
             ReaderControlPlacement.MENU -> resolveMenuOnlyControls(settings, isTextBook).map { it.id }
         }
     val idx = zoneIds.indexOf(item.id)
-    val glassEnabled = LocalQuietGlassEnabled.current
-    AlertDialog(
+    QuietAlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = quietGlassContainerColor(chrome.surface, isDark = chrome.isDark, enabled = glassEnabled),
+        chrome = chrome,
         title = {
-            ApplyGlassWindowBlur(enabled = glassEnabled)
             Text(item.localizedLabel(), color = chrome.ink)
         },
         text = {
