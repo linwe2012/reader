@@ -377,27 +377,32 @@ fun SmartFitImage(
             val useBlurBackdrop =
                 fitMode == BookCoverFitMode.BLUR_FILL ||
                     (fitMode == BookCoverFitMode.AUTO && blurFallbackOnBusyEdges && !edgeAnalysis.hasAnyUniformFill)
+            val fillColor = edgeAnalysis.fillColor
+            val topColor = edgeAnalysis.topColor
+            val bottomColor = edgeAnalysis.bottomColor
+            val leftColor = edgeAnalysis.leftColor
+            val rightColor = edgeAnalysis.rightColor
             val backgroundModifier =
                 when {
                     (fitMode == BookCoverFitMode.AUTO || fitMode == BookCoverFitMode.EDGE_FILL) &&
                         edgeAnalysis.uniformAllEdges &&
-                        edgeAnalysis.fillColor != null -> {
-                        Modifier.background(edgeAnalysis.fillColor)
+                        fillColor != null -> {
+                        Modifier.background(fillColor)
                     }
                     (fitMode == BookCoverFitMode.AUTO || fitMode == BookCoverFitMode.EDGE_FILL) &&
                         edgeAnalysis.uniformVerticalEdges &&
-                        edgeAnalysis.topColor != null &&
-                        edgeAnalysis.bottomColor != null -> {
+                        topColor != null &&
+                        bottomColor != null -> {
                         Modifier.background(
-                            Brush.verticalGradient(listOf(edgeAnalysis.topColor, edgeAnalysis.bottomColor)),
+                            Brush.verticalGradient(listOf(topColor, bottomColor)),
                         )
                     }
                     (fitMode == BookCoverFitMode.AUTO || fitMode == BookCoverFitMode.EDGE_FILL) &&
                         edgeAnalysis.uniformHorizontalEdges &&
-                        edgeAnalysis.leftColor != null &&
-                        edgeAnalysis.rightColor != null -> {
+                        leftColor != null &&
+                        rightColor != null -> {
                         Modifier.background(
-                            Brush.horizontalGradient(listOf(edgeAnalysis.leftColor, edgeAnalysis.rightColor)),
+                            Brush.horizontalGradient(listOf(leftColor, rightColor)),
                         )
                     }
                     else -> Modifier.background(fallbackBackgroundColor)

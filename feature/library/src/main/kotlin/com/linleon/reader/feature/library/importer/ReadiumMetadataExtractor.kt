@@ -408,14 +408,16 @@ class ReadiumMetadataExtractor(
         val edgeAnalysis =
             try {
                 check(scaled.compress(format, quality, encoded))
-                com.linleon.reader.core.ui.components.analyzeAndroidBitmapEdges(scaled)
+                com.linleon.reader.core.ui.components
+                    .analyzeAndroidBitmapEdges(scaled)
             } finally {
                 if (scaled !== bitmap) {
                     scaled.recycle()
                 }
             }
         val savedPath = publishCoverBytes(coversDir, bookId, encoded.toByteArray(), extension)
-        com.linleon.reader.core.ui.components.ImageEdgeAnalysisCache.put(savedPath, edgeAnalysis)
+        com.linleon.reader.core.ui.components.ImageEdgeAnalysisCache
+            .put(savedPath, edgeAnalysis)
         return savedPath
     }
 
