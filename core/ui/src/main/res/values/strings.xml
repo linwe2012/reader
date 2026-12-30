@@ -667,6 +667,8 @@
     <string name="annotation_bookmark">Bookmark</string>
     <string name="annotation_highlight">Highlight</string>
     <string name="annotation_underline">Underline</string>
+    <string name="annotation_remove_highlight">Unhighlight</string>
+    <string name="annotation_remove_underline">Remove underline</string>
     <string name="annotation_define">Define</string>
     <string name="annotation_selection">Selection</string>
     <string name="annotation_drag_hint">Drag handles or pick a sentence</string>
@@ -1423,6 +1425,7 @@
     <string name="glass_studio_tab_large_area">Large area</string>
     <string name="glass_studio_tab_popups">Modals</string>
     <string name="glass_studio_tint_strength">Tint strength</string>
+    <string name="glass_studio_adaptive_nav_hint">Adaptive nav bar color enabled (tint ≤ 25%)</string>
     <string name="glass_studio_preview_light">Light</string>
     <string name="glass_studio_preview_dark">Dark</string>
     <string name="glass_studio_preview_popup_title">Convert to UTF-8?</string>

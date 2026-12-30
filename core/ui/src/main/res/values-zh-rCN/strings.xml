@@ -657,6 +657,8 @@
     <string name="annotation_bookmark">书签</string>
     <string name="annotation_highlight">高亮</string>
     <string name="annotation_underline">下划线</string>
+    <string name="annotation_remove_highlight">取消高亮</string>
+    <string name="annotation_remove_underline">取消下划线</string>
     <string name="annotation_define">词典</string>
     <string name="annotation_selection">选中文本</string>
     <string name="annotation_drag_hint">拖动选区手柄或点选句子</string>
@@ -1423,6 +1425,7 @@
     <string name="glass_studio_tab_large_area">大面积面板</string>
     <string name="glass_studio_tab_popups">模态窗口</string>
     <string name="glass_studio_tint_strength">着色强度</string>
+    <string name="glass_studio_adaptive_nav_hint">已启用导航栏自适应配色（着色强度 ≤ 25%）</string>
     <string name="glass_studio_preview_light">浅色</string>
     <string name="glass_studio_preview_dark">深色</string>
     <string name="glass_studio_preview_popup_title">转换为 UTF-8？</string>

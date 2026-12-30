@@ -614,6 +614,7 @@ fun TextBookReaderView(
     onExitFocusMode: () -> Unit = {},
     bookmarkRibbonActive: Boolean = false,
     annotations: List<TextInlineAnnotation> = emptyList(),
+    dismissSelection: Boolean = false,
     onVisibleLineRangeChanged: ((Int, Int) -> Unit)? = null,
     onVisibleTextPageRangeChanged: ((TextPageRange?) -> Unit)? = null,
     onAddAnnotation: ((AnnotationKind, Int, String) -> Unit)? = null,
@@ -730,6 +731,7 @@ fun TextBookReaderView(
     LaunchedEffect(settings.readingMode) {
         if (settings.readingMode != ReadingMode.PAGINATED_HORIZONTAL) latestOnTextPageRange?.invoke(null)
     }
+    val latestAnnotations by rememberUpdatedState(annotations)
     val latestOnAddAnnotation by rememberUpdatedState(onAddAnnotation)
     val latestOnOpenNote by rememberUpdatedState(onOpenNoteForSelection)
     val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
@@ -1756,6 +1758,19 @@ fun TextBookReaderView(
                                             borderColor = toolbarChrome.border,
                                             accentColor = toolbarChrome.accent,
                                             enabled = !focusModeEnabled,
+                                            dismissSelection = dismissSelection,
+                                            isSelectionHighlighted = { selected ->
+                                                val line = resolveLineForSelection(selected, page.blocks)
+                                                hasMatchingAnnotation(selected, line, latestAnnotations) {
+                                                    it == AnnotationKind.HIGHLIGHT || it == AnnotationKind.HIGHLIGHT_UNDERLINE
+                                                }
+                                            },
+                                            isSelectionUnderlined = { selected ->
+                                                val line = resolveLineForSelection(selected, page.blocks)
+                                                hasMatchingAnnotation(selected, line, latestAnnotations) {
+                                                    it == AnnotationKind.UNDERLINE || it == AnnotationKind.HIGHLIGHT_UNDERLINE
+                                                }
+                                            },
                                             onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
                                             onDefine = { selected -> latestOnSelectionLookup(selected) },
                                             onHighlight = { selected ->
@@ -2321,6 +2336,23 @@ fun TextBookReaderView(
                             borderColor = toolbarChrome.border,
                             accentColor = toolbarChrome.accent,
                             enabled = !focusModeEnabled,
+                            dismissSelection = dismissSelection,
+                            isSelectionHighlighted = { selected ->
+                                val visibleBlocks =
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index - start) }
+                                val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
+                                hasMatchingAnnotation(selected, line, latestAnnotations) {
+                                    it == AnnotationKind.HIGHLIGHT || it == AnnotationKind.HIGHLIGHT_UNDERLINE
+                                }
+                            },
+                            isSelectionUnderlined = { selected ->
+                                val visibleBlocks =
+                                    listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index - start) }
+                                val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
+                                hasMatchingAnnotation(selected, line, latestAnnotations) {
+                                    it == AnnotationKind.UNDERLINE || it == AnnotationKind.HIGHLIGHT_UNDERLINE
+                                }
+                            },
                             onToolbarVisibleChanged = { visible -> isSelectionToolbarVisible = visible },
                             onDefine = { selected -> latestOnSelectionLookup(selected) },
                             onHighlight = { selected ->
@@ -4186,6 +4218,22 @@ private fun resolveLineForSelection(
         }
     }
     return candidates.firstOrNull()?.lineIndex ?: 0
+}
+
+private fun hasMatchingAnnotation(
+    selectedText: String,
+    lineIndex: Int,
+    annotations: List<TextInlineAnnotation>,
+    predicate: (AnnotationKind) -> Boolean,
+): Boolean {
+    val needle = selectedText.trim()
+    if (needle.isEmpty()) return false
+    return annotations.any { ann ->
+        if (!predicate(ann.kind)) return@any false
+        if (kotlin.math.abs(ann.lineIndex - lineIndex) > 2) return@any false
+        val annText = ann.text.trim()
+        annText.isNotEmpty() && (annText == needle || annText.contains(needle) || needle.contains(annText))
+    }
 }
 
 @Composable

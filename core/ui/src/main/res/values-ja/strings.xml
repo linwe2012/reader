@@ -651,6 +651,8 @@
     <string name="annotation_bookmark">ブックマーク</string>
     <string name="annotation_highlight">ハイライト</string>
     <string name="annotation_underline">下線</string>
+    <string name="annotation_remove_highlight">ハイライト解除</string>
+    <string name="annotation_remove_underline">下線解除</string>
     <string name="annotation_define">辞書</string>
     <string name="annotation_selection">選択範囲</string>
     <string name="annotation_drag_hint">ハンドルをドラッグするか文を選択</string>
@@ -1417,6 +1419,7 @@
     <string name="glass_studio_tab_large_area">大面積パネル</string>
     <string name="glass_studio_tab_popups">モーダル</string>
     <string name="glass_studio_tint_strength">ティント強度</string>
+    <string name="glass_studio_adaptive_nav_hint">ナビバーの自動適応カラーが有効です（ティント ≤ 25%）</string>
     <string name="glass_studio_preview_light">ライト</string>
     <string name="glass_studio_preview_dark">ダーク</string>
     <string name="glass_studio_preview_popup_title">UTF-8 に変換しますか？</string>

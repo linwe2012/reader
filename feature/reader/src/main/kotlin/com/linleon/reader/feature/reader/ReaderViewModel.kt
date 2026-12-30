@@ -2185,6 +2185,33 @@ class ReaderViewModel(
                 totalProgression = progression,
                 highlightText = clean,
             )
+        if (noteText.isBlank() && (kind == AnnotationKind.HIGHLIGHT || kind == AnnotationKind.UNDERLINE)) {
+            persistBookmarkChange {
+                val saved = bookmarkRepository.observeBookmarks(bookId).first()
+                val existing = findMatchingTextAnnotation(saved, lineIndex, clean)
+                if (existing != null) {
+                    applyAnnotationToggle(existing, kind)
+                    return@persistBookmarkChange
+                }
+                val bookmark =
+                    Bookmark(
+                        id = UUID.randomUUID().toString(),
+                        bookId = bookId,
+                        locatorJson = locator.toJson(),
+                        chapterTitle =
+                            BookmarkAnnotationCodec.encodeChapterTitle(
+                                kind = kind,
+                                chapterTitle = chapterTitle.ifBlank { "Line ${lineIndex + 1}" },
+                                noteText = noteText,
+                            ),
+                        excerpt = clean,
+                        progression = progression,
+                        createdAtEpochMs = System.currentTimeMillis(),
+                    )
+                bookmarkRepository.addBookmark(bookmark)
+            }
+            return
+        }
         val bookmark =
             Bookmark(
                 id = UUID.randomUUID().toString(),
@@ -2224,6 +2251,33 @@ class ReaderViewModel(
         val progression =
             (locator.totalProgression ?: locator.progression ?: _uiState.value.currentProgression)
                 .coerceIn(0.0, 1.0)
+        if (noteText.isBlank() && (kind == AnnotationKind.HIGHLIGHT || kind == AnnotationKind.UNDERLINE)) {
+            persistBookmarkChange {
+                val saved = bookmarkRepository.observeBookmarks(bookId).first()
+                val existing = findMatchingReadiumAnnotation(saved, locator.href, clean)
+                if (existing != null) {
+                    applyAnnotationToggle(existing, kind)
+                    return@persistBookmarkChange
+                }
+                val bookmark =
+                    Bookmark(
+                        id = UUID.randomUUID().toString(),
+                        bookId = bookId,
+                        locatorJson = rawLocatorJson,
+                        chapterTitle =
+                            BookmarkAnnotationCodec.encodeChapterTitle(
+                                kind = kind,
+                                chapterTitle = chapterTitle,
+                                noteText = noteText,
+                            ),
+                        excerpt = clean,
+                        progression = progression,
+                        createdAtEpochMs = System.currentTimeMillis(),
+                    )
+                bookmarkRepository.addBookmark(bookmark)
+            }
+            return
+        }
         val bookmark =
             Bookmark(
                 id = UUID.randomUUID().toString(),
@@ -2240,6 +2294,75 @@ class ReaderViewModel(
                 createdAtEpochMs = System.currentTimeMillis(),
             )
         persistBookmarkChange { bookmarkRepository.addBookmark(bookmark) }
+    }
+
+    private fun findMatchingTextAnnotation(
+        bookmarks: List<Bookmark>,
+        lineIndex: Int,
+        selectedText: String,
+    ): Bookmark? {
+        val needle = selectedText.trim()
+        return bookmarks.firstOrNull { bm ->
+            val kind = BookmarkAnnotationCodec.kindOf(bm)
+            if (kind == AnnotationKind.BOOKMARK) return@firstOrNull false
+            val loc = LocatorCodec.decode(bm.locatorJson)
+            val bmLine = loc?.href?.removePrefix(LINE_HREF_PREFIX)?.toIntOrNull()
+            if (bmLine != null && kotlin.math.abs(bmLine - lineIndex) > 2) return@firstOrNull false
+            val bmText = bm.excerpt.trim()
+            bmText.isNotEmpty() && (bmText == needle || bmText.contains(needle) || needle.contains(bmText))
+        }
+    }
+
+    private fun findMatchingReadiumAnnotation(
+        bookmarks: List<Bookmark>,
+        href: String,
+        selectedText: String,
+    ): Bookmark? {
+        val needle = selectedText.trim()
+        return bookmarks.firstOrNull { bm ->
+            val kind = BookmarkAnnotationCodec.kindOf(bm)
+            if (kind == AnnotationKind.BOOKMARK) return@firstOrNull false
+            val loc = LocatorCodec.decode(bm.locatorJson)
+            if (loc != null && href.isNotBlank() && loc.href.isNotBlank() && loc.href != href) {
+                return@firstOrNull false
+            }
+            val bmText = bm.excerpt.trim()
+            bmText.isNotEmpty() && (bmText == needle || bmText.contains(needle) || needle.contains(bmText))
+        }
+    }
+
+    private suspend fun applyAnnotationToggle(
+        existing: Bookmark,
+        toggledKind: AnnotationKind,
+    ) {
+        val currentKind = BookmarkAnnotationCodec.kindOf(existing)
+        val hasHighlight = currentKind.isHighlighted
+        val hasUnderline = currentKind.isUnderlined
+        val nextHighlight = if (toggledKind == AnnotationKind.HIGHLIGHT) !hasHighlight else hasHighlight
+        val nextUnderline = if (toggledKind == AnnotationKind.UNDERLINE) !hasUnderline else hasUnderline
+        val existingNote = BookmarkAnnotationCodec.noteOf(existing)
+        val nextKind =
+            when {
+                nextHighlight && nextUnderline -> AnnotationKind.HIGHLIGHT_UNDERLINE
+                nextHighlight -> AnnotationKind.HIGHLIGHT
+                nextUnderline -> AnnotationKind.UNDERLINE
+                existingNote.isNotBlank() -> AnnotationKind.NOTE
+                else -> null
+            }
+        if (nextKind == null) {
+            bookmarkRepository.deleteBookmark(existing.id)
+        } else {
+            val updated =
+                existing.copy(
+                    chapterTitle =
+                        BookmarkAnnotationCodec.encodeChapterTitle(
+                            kind = nextKind,
+                            chapterTitle = BookmarkAnnotationCodec.displayChapter(existing),
+                            noteText = existingNote,
+                        ),
+                )
+            bookmarkRepository.addBookmark(updated)
+        }
     }
 
     fun updateAnnotation(

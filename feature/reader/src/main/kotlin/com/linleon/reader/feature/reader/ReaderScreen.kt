@@ -1484,6 +1484,13 @@ fun ReaderScreen(
                                             !state.focusModeEnabled &&
                                             (state.isCurrentPositionBookmarked || state.ghostUnbookmarked != null),
                                     annotations = inlineAnnotations,
+                                    dismissSelection =
+                                        (effectiveShowHud && drawerDetent != DrawerDetent.COLLAPSED) ||
+                                            activePopover != null ||
+                                            isModalSheetOrDialogOpen ||
+                                            searchExpanded ||
+                                            extraDimExpanded ||
+                                            floatingLightExpanded,
                                     onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
                                     onVisibleTextPageRangeChanged = callbacks.onVisibleTextPageRangeChanged,
                                     onAddAnnotation = { kind, line, text ->

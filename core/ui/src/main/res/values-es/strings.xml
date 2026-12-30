@@ -657,6 +657,8 @@
     <string name="annotation_bookmark">Marcador</string>
     <string name="annotation_highlight">Resaltar</string>
     <string name="annotation_underline">Subrayar</string>
+    <string name="annotation_remove_highlight">Quitar resaltado</string>
+    <string name="annotation_remove_underline">Quitar subrayado</string>
     <string name="annotation_define">Definir</string>
     <string name="annotation_selection">Selección</string>
     <string name="annotation_drag_hint">Arrastra los tiradores o elige una frase</string>
@@ -1423,6 +1425,7 @@
     <string name="glass_studio_tab_large_area">Área grande</string>
     <string name="glass_studio_tab_popups">Modales</string>
     <string name="glass_studio_tint_strength">Intensidad de tinte</string>
+    <string name="glass_studio_adaptive_nav_hint">Color adaptativo de la barra de navegación activado (tinte ≤ 25 %)</string>
     <string name="glass_studio_preview_light">Claro</string>
     <string name="glass_studio_preview_dark">Oscuro</string>
     <string name="glass_studio_preview_popup_title">¿Convertir a UTF-8?</string>

@@ -32,6 +32,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,6 +118,9 @@ internal fun ReaderSelectionHost(
     onHighlight: (String) -> Unit,
     onUnderline: (String) -> Unit,
     onNote: (String) -> Unit = {},
+    dismissSelection: Boolean = false,
+    isSelectionHighlighted: (String) -> Boolean = { false },
+    isSelectionUnderlined: (String) -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
     if (!enabled) {
@@ -134,6 +138,8 @@ internal fun ReaderSelectionHost(
     val latestOnHighlight by rememberUpdatedState(onHighlight)
     val latestOnUnderline by rememberUpdatedState(onUnderline)
     val latestOnNote by rememberUpdatedState(onNote)
+    val latestIsSelectionHighlighted by rememberUpdatedState(isSelectionHighlighted)
+    val latestIsSelectionUnderlined by rememberUpdatedState(isSelectionUnderlined)
     val captureHolder = remember { CaptureCallbackHolder() }
     val selectionState = remember { SelectionState() }
     val scope = rememberCoroutineScope()
@@ -141,6 +147,14 @@ internal fun ReaderSelectionHost(
     var activeMenu by remember { mutableStateOf<ActiveSelectionMenu?>(null) }
     val latestHasActiveMenu by rememberUpdatedState(activeMenu != null)
     val liveSelectedText = formatSelectedTexts(selectionState.selectedTexts)
+
+    LaunchedEffect(dismissSelection) {
+        if (dismissSelection) {
+            selectionState.clear()
+            activeMenu?.session?.close()
+            activeMenu = null
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose { captureHolder.clear() }
@@ -414,6 +428,10 @@ internal fun ReaderSelectionHost(
                     menu.session.close()
                 }
 
+                val alreadyHighlighted =
+                    resolvedSelectedText.isNotEmpty() && latestIsSelectionHighlighted(resolvedSelectedText)
+                val alreadyUnderlined =
+                    resolvedSelectedText.isNotEmpty() && latestIsSelectionUnderlined(resolvedSelectedText)
                 val pillShape = RoundedCornerShape(999.dp)
                 val toolbarContent: @Composable () -> Unit = {
                     Row(
@@ -435,16 +453,30 @@ internal fun ReaderSelectionHost(
                         )
                         SelectionActionPill(
                             icon = Lucide.Highlighter,
-                            label = stringResource(UiR.string.annotation_highlight),
-                            tint = inkColor,
+                            label =
+                                stringResource(
+                                    if (alreadyHighlighted) {
+                                        UiR.string.annotation_remove_highlight
+                                    } else {
+                                        UiR.string.annotation_highlight
+                                    },
+                                ),
+                            tint = if (alreadyHighlighted) accentColor else inkColor,
                             isDark = isDark,
                             isLiquid = isLiquid,
                             onClick = { captureAndRun(latestOnHighlight) },
                         )
                         SelectionActionPill(
                             icon = Lucide.Underline,
-                            label = stringResource(UiR.string.annotation_underline),
-                            tint = inkColor,
+                            label =
+                                stringResource(
+                                    if (alreadyUnderlined) {
+                                        UiR.string.annotation_remove_underline
+                                    } else {
+                                        UiR.string.annotation_underline
+                                    },
+                                ),
+                            tint = if (alreadyUnderlined) accentColor else inkColor,
                             isDark = isDark,
                             isLiquid = isLiquid,
                             onClick = { captureAndRun(latestOnUnderline) },
