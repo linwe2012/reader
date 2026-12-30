@@ -207,6 +207,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -2305,12 +2306,14 @@ private const val COVER_CACHE_MIN_KB = 48 * 1024
 private const val COVER_CACHE_MAX_KB = 128 * 1024
 private const val COVER_PREFETCH_AHEAD = 36
 private const val COVER_PREFETCH_BEHIND = 8
-private const val COVER_PREFETCH_INITIAL = 48
-private const val COVER_DECODE_CONCURRENCY = 4
+private const val COVER_PREFETCH_INITIAL = 16
+private const val COVER_DECODE_CONCURRENCY = 8
+private const val COVER_PREFETCH_CONCURRENCY = 4
+private const val COVER_PREWARM_MAX_COUNT = 16
 private const val COVER_WARMUP_MAX_COUNT = 500
 private const val COVER_WARMUP_FILL_FRACTION = 0.85f
 private const val COVER_WARMUP_CONCURRENCY = 2
-private const val COVER_WARMUP_DELAY_MS = 150L
+private const val COVER_WARMUP_DELAY_MS = 450L
 
 internal fun computeCoverCacheBudgetKb(maxHeapBytes: Long): Int {
     val heapKb = (maxHeapBytes / 1024L).coerceAtLeast(0L)
@@ -2383,6 +2386,7 @@ internal fun computeCoverPrefetchIndices(
 private object CoverBitmapCache {
     private val cacheBudgetKb = computeCoverCacheBudgetKb(Runtime.getRuntime().maxMemory())
     private val decodeSemaphore = Semaphore(COVER_DECODE_CONCURRENCY)
+    private val prefetchSemaphore = Semaphore(COVER_PREFETCH_CONCURRENCY)
 
     private val cache =
         object : android.util.LruCache<String, ImageBitmap>(cacheBudgetKb) {
@@ -2432,15 +2436,28 @@ private object CoverBitmapCache {
     suspend fun getOrDecode(
         path: String,
         maxDimPx: Int,
+        isPrefetch: Boolean = false,
     ): ImageBitmap? {
         get(path, maxDimPx)?.let { return it }
-        return decodeSemaphore.withPermit {
+        val sem = if (isPrefetch) prefetchSemaphore else decodeSemaphore
+        return sem.withPermit {
             get(path, maxDimPx)?.let { return@withPermit it }
             val decoded =
                 withContext(Dispatchers.IO) {
+                    CoverThumbnailDiskCache.read(path, maxDimPx, maxDimPx)?.let { (bmp, edge) ->
+                        if (edge != null) {
+                            ImageEdgeAnalysisCache.put(path, edge)
+                        } else {
+                            ImageEdgeAnalysisCache.precompute(path, bmp)
+                        }
+                        return@withContext bmp
+                    }
                     runCatching { decodeSampled(path, maxDimPx) }
                         .getOrNull()
-                        ?.also { ImageEdgeAnalysisCache.precompute(path, it) }
+                        ?.also { bmp ->
+                            val edge = ImageEdgeAnalysisCache.precompute(path, bmp)
+                            CoverThumbnailDiskCache.write(path, maxDimPx, maxDimPx, bmp, edge)
+                        }
                 }
             if (decoded != null) {
                 put(path, maxDimPx, decoded)
@@ -2453,17 +2470,30 @@ private object CoverBitmapCache {
         path: String,
         targetWidthPx: Int,
         targetHeightPx: Int,
+        isPrefetch: Boolean = false,
     ): ImageBitmap? {
         val snapW = snapCoverTargetPx(targetWidthPx)
         val snapH = snapCoverTargetPx(targetHeightPx)
         getForTarget(path, snapW, snapH)?.let { return it }
-        return decodeSemaphore.withPermit {
+        val sem = if (isPrefetch) prefetchSemaphore else decodeSemaphore
+        return sem.withPermit {
             getForTarget(path, snapW, snapH)?.let { return@withPermit it }
             val decoded =
                 withContext(Dispatchers.IO) {
+                    CoverThumbnailDiskCache.read(path, snapW, snapH)?.let { (bmp, edge) ->
+                        if (edge != null) {
+                            ImageEdgeAnalysisCache.put(path, edge)
+                        } else {
+                            ImageEdgeAnalysisCache.precompute(path, bmp)
+                        }
+                        return@withContext bmp
+                    }
                     runCatching { decodeSampledForTarget(path, snapW, snapH) }
                         .getOrNull()
-                        ?.also { ImageEdgeAnalysisCache.precompute(path, it) }
+                        ?.also { bmp ->
+                            val edge = ImageEdgeAnalysisCache.precompute(path, bmp)
+                            CoverThumbnailDiskCache.write(path, snapW, snapH, bmp, edge)
+                        }
                 }
             if (decoded != null) {
                 putForTarget(path, snapW, snapH, decoded)
@@ -2539,9 +2569,68 @@ private object CoverBitmapCache {
     }
 }
 
+/** Initializes the persistent disk cache for pre-sized Library cover thumbnails. */
+fun initLibraryCoverDiskCache(cacheDir: File) {
+    CoverThumbnailDiskCache.init(cacheDir)
+}
+
+/**
+ * Pre-decodes the first screenful of Library covers into memory during cold start so visible
+ * tiles hit RAM on frame 1 instead of popping in one by one after the grid mounts.
+ */
+suspend fun prewarmLibraryCovers(
+    books: List<Book>,
+    settings: ReaderSettings,
+    displayWidthPx: Int,
+    displayDensity: Float,
+    maxCount: Int = COVER_PREWARM_MAX_COUNT,
+): Int {
+    if (books.isEmpty() || displayWidthPx <= 0 || displayDensity <= 0f) return 0
+    val visuals = resolveLibraryCardVisuals(settings, isList = false)
+    val fixedCols = settings.sanitizedLibraryGridColumns
+    val compactGrid = fixedCols >= 3
+    val outerPadPx = (16f * displayDensity).roundToInt()
+    val availPx = (displayWidthPx - outerPadPx * 2).coerceAtLeast(1)
+    val gapPx = ((if (compactGrid) 8f else 12f) * displayDensity).roundToInt()
+    val minColPx = (148f * displayDensity).roundToInt()
+    val colCount = if (fixedCols > 0) fixedCols else maxOf(1, (availPx + gapPx) / (minColPx + gapPx))
+    val innerPadDp =
+        when {
+            visuals.frameless -> 0f
+            compactGrid -> 6f
+            else -> 8f
+        }
+    val innerPadPx = (innerPadDp * displayDensity).roundToInt()
+    val targetW = (((availPx - gapPx * (colCount - 1)) / colCount) - innerPadPx * 2).coerceAtLeast(1)
+    val targetH = (targetW / visuals.coverAspectRatio).roundToInt().coerceAtLeast(1)
+    val paths =
+        books
+            .asSequence()
+            .mapNotNull { it.effectiveCoverPath }
+            .distinct()
+            .take(maxCount)
+            .toList()
+    if (paths.isEmpty()) return 0
+    val nextIndex = AtomicInteger(0)
+    val workerCount = minOf(COVER_DECODE_CONCURRENCY, paths.size)
+    coroutineScope {
+        repeat(workerCount) {
+            launch(Dispatchers.IO) {
+                while (true) {
+                    val idx = nextIndex.getAndIncrement()
+                    if (idx >= paths.size) break
+                    CoverBitmapCache.getOrDecodeForTarget(paths[idx], targetW, targetH, isPrefetch = false)
+                }
+            }
+        }
+    }
+    return paths.size
+}
+
 /** Clears decoded cover thumbnails, generated cover bitmaps, and PBR cover caches (memory + disk). */
 fun clearLibraryCoverCaches(context: Context) {
     CoverBitmapCache.clear()
+    CoverThumbnailDiskCache.clear(context)
     GeneratedCoverCache.clearAll(context)
 }
 
@@ -2607,7 +2696,7 @@ private fun PrefetchLibraryCovers(
                     }
                 if (missingPaths.isEmpty()) return@collectLatest
                 val nextIndex = AtomicInteger(0)
-                val workerCount = minOf(COVER_DECODE_CONCURRENCY, missingPaths.size)
+                val workerCount = minOf(COVER_PREFETCH_CONCURRENCY, missingPaths.size)
                 coroutineScope {
                     repeat(workerCount) {
                         launch(Dispatchers.IO) {
@@ -2615,9 +2704,14 @@ private fun PrefetchLibraryCovers(
                                 val idx = nextIndex.getAndIncrement()
                                 if (idx >= missingPaths.size) break
                                 if (useExactTarget) {
-                                    CoverBitmapCache.getOrDecodeForTarget(missingPaths[idx], snapW, snapH)
+                                    CoverBitmapCache.getOrDecodeForTarget(
+                                        missingPaths[idx],
+                                        snapW,
+                                        snapH,
+                                        isPrefetch = true,
+                                    )
                                 } else {
-                                    CoverBitmapCache.getOrDecode(missingPaths[idx], maxDimPx)
+                                    CoverBitmapCache.getOrDecode(missingPaths[idx], maxDimPx, isPrefetch = true)
                                 }
                             }
                         }
@@ -2647,10 +2741,10 @@ private fun PrefetchLibraryCovers(
                         val path = warmupPaths[idx]
                         if (useExactTarget) {
                             if (CoverBitmapCache.getForTarget(path, snapW, snapH) == null) {
-                                CoverBitmapCache.getOrDecodeForTarget(path, snapW, snapH)
+                                CoverBitmapCache.getOrDecodeForTarget(path, snapW, snapH, isPrefetch = true)
                             }
                         } else if (CoverBitmapCache.get(path, maxDimPx) == null) {
-                            CoverBitmapCache.getOrDecode(path, maxDimPx)
+                            CoverBitmapCache.getOrDecode(path, maxDimPx, isPrefetch = true)
                         }
                     }
                 }

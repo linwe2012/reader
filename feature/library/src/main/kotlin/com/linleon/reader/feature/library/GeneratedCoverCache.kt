@@ -73,6 +73,7 @@ internal object GeneratedCoverCache {
     private const val PNG_QUALITY = 100
     private const val BYTES_PER_ARGB_PIXEL = 4
     private const val HASH_HEX_PREFIX_LEN = 32
+    private const val LRU_TOUCH_INTERVAL_MS = 3_600_000L
 
     private val memoryCache =
         object : LruCache<String, ImageBitmap>(MAX_MEMORY_BYTES) {
@@ -181,13 +182,13 @@ internal object GeneratedCoverCache {
     ): ImageBitmap? {
         val file = cacheFile(context, key)
         if (!file.exists()) return null
-        val decoded =
-            synchronized(diskLock) {
-                if (!file.exists()) return null
-                runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.also {
-                    file.setLastModified(System.currentTimeMillis())
-                }
-            } ?: return null
+        // Reads are lock-free because writes use atomic temp-file rename; this lets all
+        // visible covers decode in parallel instead of serializing behind diskLock.
+        val decoded = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
+        val now = System.currentTimeMillis()
+        if (now - file.lastModified() > LRU_TOUCH_INTERVAL_MS) {
+            runCatching { file.setLastModified(now) }
+        }
         val image = decoded.asImageBitmap()
         memoryCache.put(key, image)
         return image
@@ -242,21 +243,23 @@ internal object GeneratedCoverCache {
         val pFile = File(dir, "${key}_preview.png")
         if (listOf(aFile, nFile, oFile, pFile).any { !it.exists() }) return null
         val loaded =
-            synchronized(diskLock) {
-                runCatching {
-                    val albedo = BitmapFactory.decodeFile(aFile.absolutePath) ?: return@runCatching null
-                    val rawOpts = BitmapFactory.Options().apply { inPremultiplied = false }
-                    val normal = BitmapFactory.decodeFile(nFile.absolutePath, rawOpts) ?: return@runCatching null
-                    val orm = BitmapFactory.decodeFile(oFile.absolutePath) ?: return@runCatching null
-                    val preview = BitmapFactory.decodeFile(pFile.absolutePath) ?: return@runCatching null
-                    val now = System.currentTimeMillis()
-                    aFile.setLastModified(now)
-                    nFile.setLastModified(now)
-                    oFile.setLastModified(now)
-                    pFile.setLastModified(now)
-                    CachedPbrBundle(albedo, normal, orm, preview)
-                }.getOrNull()
-            } ?: return null
+            runCatching {
+                val albedo = BitmapFactory.decodeFile(aFile.absolutePath) ?: return@runCatching null
+                val rawOpts = BitmapFactory.Options().apply { inPremultiplied = false }
+                val normal = BitmapFactory.decodeFile(nFile.absolutePath, rawOpts) ?: return@runCatching null
+                val orm = BitmapFactory.decodeFile(oFile.absolutePath) ?: return@runCatching null
+                val preview = BitmapFactory.decodeFile(pFile.absolutePath) ?: return@runCatching null
+                val now = System.currentTimeMillis()
+                if (now - aFile.lastModified() > LRU_TOUCH_INTERVAL_MS) {
+                    runCatching {
+                        aFile.setLastModified(now)
+                        nFile.setLastModified(now)
+                        oFile.setLastModified(now)
+                        pFile.setLastModified(now)
+                    }
+                }
+                CachedPbrBundle(albedo, normal, orm, preview)
+            }.getOrNull() ?: return null
         pbrMemoryCache.put(key, loaded)
         memoryCache.put(key, loaded.previewImage)
         return loaded

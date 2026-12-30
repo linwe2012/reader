@@ -126,7 +126,9 @@ import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.StorageCacheSettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
+import com.linleon.reader.feature.library.initLibraryCoverDiskCache
 import com.linleon.reader.feature.library.prewarmAppIconVariant
+import com.linleon.reader.feature.library.prewarmLibraryCovers
 import com.linleon.reader.feature.library.prewarmPbrCover
 import com.linleon.reader.feature.library.prewarmPbrCoverShader
 import com.linleon.reader.feature.reader.ColdLaunchPerf
@@ -315,6 +317,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         ColdLaunchPerf.markLaunchStart()
         initTextureDiskCache(File(cacheDir, "texture_cache_v1"))
+        initLibraryCoverDiskCache(File(cacheDir, "cover_thumbnails_v1"))
         // Kick off cold-launch settings, last-book lookup, and snapshot prewarm immediately on IO
         // in parallel with Compose's initial tree setup instead of waiting for first-frame LaunchedEffect.
         val coldLaunchPrefetch =
@@ -356,6 +359,21 @@ class MainActivity : AppCompatActivity() {
                         )
                     val prewarmed = pageSnapshotCache.load(lastBook.id.value, sig)
                     ColdLaunchPerf.mark("prewarm_snapshot", "hit=${prewarmed != null}")
+                } else if (!(initialSettings.openLastBookOnLaunch && lastBook != null)) {
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val topBooks =
+                            runCatching {
+                                bookRepository.observeBooks().first()
+                            }.getOrDefault(emptyList())
+                        val warmed =
+                            prewarmLibraryCovers(
+                                books = topBooks,
+                                settings = initialSettings,
+                                displayWidthPx = resources.displayMetrics.widthPixels,
+                                displayDensity = resources.displayMetrics.density,
+                            )
+                        ColdLaunchPerf.mark("prewarm_covers", "count=$warmed")
+                    }
                 }
                 initialSettings to lastBook
             }
