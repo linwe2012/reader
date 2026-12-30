@@ -53,6 +53,7 @@ import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalSheet
 import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
@@ -178,6 +179,7 @@ internal fun NoteEditorBottomSheet(
         role = QuietMaterialRole.LARGE_PANEL,
         shape = sheetShape,
     ) {
+        val chrome = chrome.adaptedForQuietGlass()
         Column(
             modifier =
                 Modifier

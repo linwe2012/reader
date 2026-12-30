@@ -1563,9 +1563,11 @@ private fun TtsPlayerStylePreview(
         CompositionLocalProvider(
             LocalQuietGlassBackdrop provides backdropState,
             LocalQuietGlassEnabled provides isGlass,
+            LocalQuietGlassLiquid provides isLiquid,
         ) {
             QuietGlassSurface(
                 chrome = playerChrome,
+                isTextOverlay = true,
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)

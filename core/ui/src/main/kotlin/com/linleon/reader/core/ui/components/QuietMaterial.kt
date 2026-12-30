@@ -197,7 +197,7 @@ fun QuietModalDialog(
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val modalId = remember { Any() }
 
-    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
         LaunchedEffect(
             modalId,
             role,
@@ -211,7 +211,7 @@ fun QuietModalDialog(
             onDismissRequest,
             content,
         ) {
-            overlayState.activeModal =
+            overlayState.upsertModal(
                 ActiveQuietModal(
                     id = modalId,
                     role = role,
@@ -227,13 +227,12 @@ fun QuietModalDialog(
                     useThemeAppearance = useThemeAppearance,
                     onDismissRequest = onDismissRequest,
                     content = content,
-                )
+                ),
+            )
         }
         DisposableEffect(modalId) {
             onDispose {
-                if (overlayState.activeModal?.id == modalId) {
-                    overlayState.activeModal = null
-                }
+                overlayState.removeModal(modalId)
             }
         }
         return
@@ -304,7 +303,7 @@ fun QuietModalSheet(
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val modalId = remember { Any() }
 
-    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
         LaunchedEffect(
             modalId,
             role,
@@ -318,7 +317,7 @@ fun QuietModalSheet(
             onDismissRequest,
             content,
         ) {
-            overlayState.activeModal =
+            overlayState.upsertModal(
                 ActiveQuietModal(
                     id = modalId,
                     role = role,
@@ -334,13 +333,12 @@ fun QuietModalSheet(
                     useThemeAppearance = useThemeAppearance,
                     onDismissRequest = onDismissRequest,
                     content = content,
-                )
+                ),
+            )
         }
         DisposableEffect(modalId) {
             onDispose {
-                if (overlayState.activeModal?.id == modalId) {
-                    overlayState.activeModal = null
-                }
+                overlayState.removeModal(modalId)
             }
         }
         return

@@ -55,11 +55,9 @@ import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.QuietGlassSurface
-import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
-import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.core.ui.R as UiR
@@ -473,22 +471,15 @@ internal fun CustomizeReaderControlsDialog(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                ReaderLayoutEditorBody(
+                ReaderLayoutSettingsContent(
                     settings = settings,
                     chrome = chrome,
                     isTextBook = isTextBook,
                     onUpdateSettings = onUpdateSettings,
+                    onOpenGestureStudio = onOpenGestureStudio,
                 )
-
-                QuietGroupCard(chrome = chrome) {
-                    GestureSettingsNavRow(
-                        presetLabel = settings.gestureConfig.preset.localizedLabel(),
-                        chrome = chrome,
-                        onClick = onOpenGestureStudio,
-                    )
-                }
             }
 
             Row(
@@ -497,16 +488,7 @@ internal fun CustomizeReaderControlsDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
-                    onClick = {
-                        onUpdateSettings {
-                            it.copy(
-                                showReaderBottomTabBar = true,
-                                readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
-                                readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
-                                readerMenuOrder = emptyList(),
-                            )
-                        }
-                    },
+                    onClick = { onUpdateSettings { it.withResetReaderLayoutDefaults() } },
                 ) {
                     Text(stringResource(UiR.string.reader_layout_reset_defaults), color = chrome.inkMuted)
                 }

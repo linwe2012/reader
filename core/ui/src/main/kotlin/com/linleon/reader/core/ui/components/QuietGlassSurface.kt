@@ -327,6 +327,8 @@ class QuietGlassBackdropState(
     val vitroBackdrop: GlassBackdrop,
 ) {
     var originInRoot by mutableStateOf(Offset.Zero)
+    var isCapturingVitro by mutableStateOf(false)
+    var isCapturingFrosted by mutableStateOf(false)
 }
 
 /** Creates and remembers a [QuietGlassBackdropState] for live in-window frosted and liquid glass. */
@@ -367,24 +369,35 @@ fun Modifier.captureQuietGlassBackdrop(
     enabled: Boolean,
     captureVitro: Boolean = false,
     captureFrosted: Boolean = !captureVitro,
-): Modifier {
-    if (!enabled || (!captureVitro && !captureFrosted)) return this
-    val withVitro = if (captureVitro) this.glassBackdrop(state.vitroBackdrop) else this
-    if (!captureFrosted) return withVitro
-    return withVitro
-        .onGloballyPositioned { coords ->
-            state.originInRoot = coords.positionInRoot()
-        }.drawWithContent {
-            if (size.width >= 1f && size.height >= 1f) {
-                state.layer.record {
-                    this@drawWithContent.drawContent()
-                }
-                drawLayer(state.layer)
-            } else {
-                drawContent()
+): Modifier =
+    this.composed {
+        val activeVitro = enabled && captureVitro
+        val activeFrosted = enabled && captureFrosted
+        DisposableEffect(state, activeVitro, activeFrosted) {
+            state.isCapturingVitro = activeVitro
+            state.isCapturingFrosted = activeFrosted
+            onDispose {
+                state.isCapturingVitro = false
+                state.isCapturingFrosted = false
             }
         }
-}
+        if (!activeVitro && !activeFrosted) return@composed this
+        val withVitro = if (activeVitro) this.glassBackdrop(state.vitroBackdrop) else this
+        if (!activeFrosted) return@composed withVitro
+        withVitro
+            .onGloballyPositioned { coords ->
+                state.originInRoot = coords.positionInRoot()
+            }.drawWithContent {
+                if (size.width >= 1f && size.height >= 1f) {
+                    state.layer.record {
+                        this@drawWithContent.drawContent()
+                    }
+                    drawLayer(state.layer)
+                } else {
+                    drawContent()
+                }
+            }
+    }
 
 /** Returns a translucent container tint when [enabled] is true, or [baseColor] unchanged when false. */
 fun quietGlassContainerColor(
@@ -723,7 +736,7 @@ fun QuietGlassSurface(
                 }
             }
         }
-    } else if (liquidGlass && backdrop != null && policy.allowLiveRefraction) {
+    } else if (liquidGlass && backdrop != null && backdrop.isCapturingVitro && policy.allowLiveRefraction) {
         val styleConfig = LocalQuietGlassConfig.current
         CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
             val glassState = rememberGlassEffectState()
@@ -882,7 +895,7 @@ fun QuietGlassSurface(
                     isDark = chrome.isDark,
                     shape = shape,
                     enabled = true,
-                    liquidGlass = liquidGlass,
+                    liquidGlass = false,
                     backdropDimAlpha = effectiveDim,
                     blurRadius = effectiveBlur,
                     lightAlpha = effectiveLightAlpha,
@@ -926,7 +939,8 @@ fun QuietGlassLensPill(
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val expand = if (policy.reduceMotion) 0f else expandProgress.coerceIn(0f, 1f)
     val backdrop = LocalQuietGlassBackdrop.current
-    val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: backdrop?.vitroBackdrop
+    val effectiveVitroBackdrop =
+        lensBackdrop?.vitroBackdrop ?: backdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
     if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.01f) {
         val lensHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp)
@@ -1197,7 +1211,8 @@ fun Modifier.quietLiquidGlassActiveLens(
     val expand = expandProgress.coerceIn(0f, 1f)
     if (!active || expand <= 0.01f) return this
     val outerBackdrop = LocalQuietGlassBackdrop.current
-    val effectiveVitroBackdrop = lensBackdrop?.vitroBackdrop ?: outerBackdrop?.vitroBackdrop
+    val effectiveVitroBackdrop =
+        lensBackdrop?.vitroBackdrop ?: outerBackdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val styleConfig = LocalQuietGlassConfig.current
     val rimBrush =

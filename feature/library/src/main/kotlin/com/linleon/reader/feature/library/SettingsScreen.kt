@@ -197,13 +197,12 @@ fun SettingsScreen(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
                 .captureQuietGlassBackdrop(
                     state = settingsGlassBackdrop,
                     enabled = useLiveGlassPopups && keepScreenOnMenuExpanded,
                     captureVitro = true,
                     captureFrosted = false,
-                ),
+                ).background(MaterialTheme.colorScheme.background),
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),

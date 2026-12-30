@@ -3247,7 +3247,8 @@ class MainActivity : AppCompatActivity() {
                                 !isStageOnTop &&
                                 currentRoute == ROUTE_LIBRARY &&
                                 appSettings.showLibraryBottomBar &&
-                                appSettings.floatingLibraryBottomBar
+                                appSettings.floatingLibraryBottomBar &&
+                                (!isLibraryMultiSelectActive || activeTab != "library")
                             ) {
                                 tabBackdropState
                             } else {

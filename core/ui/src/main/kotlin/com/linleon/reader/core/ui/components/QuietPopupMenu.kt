@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -115,7 +116,20 @@ internal data class ActiveQuietModal(
 @Stable
 class QuietPopupOverlayState {
     internal var activePopup by mutableStateOf<ActiveQuietPopup?>(null)
-    internal var activeModal by mutableStateOf<ActiveQuietModal?>(null)
+    internal val activeModals = mutableStateListOf<ActiveQuietModal>()
+
+    internal fun upsertModal(modal: ActiveQuietModal) {
+        val idx = activeModals.indexOfFirst { it.id == modal.id }
+        if (idx >= 0) {
+            activeModals[idx] = modal
+        } else {
+            activeModals.add(modal)
+        }
+    }
+
+    internal fun removeModal(id: Any) {
+        activeModals.removeAll { it.id == id }
+    }
 }
 
 /** Provides an in-window overlay host so [QuietPopupMenu] can refract live screen backdrops. */
@@ -132,8 +146,8 @@ fun QuietPopupOverlayHost(
     modifier: Modifier = Modifier,
 ) {
     val popup = state.activePopup
-    val modal = state.activeModal
-    if (popup == null && modal == null) return
+    val modals = state.activeModals
+    if (popup == null && modals.isEmpty()) return
     val density = LocalDensity.current
     if (popup != null) {
         var menuSize by remember(popup.id) { mutableStateOf(IntSize.Zero) }
@@ -141,7 +155,7 @@ fun QuietPopupOverlayHost(
         val marginPx = with(density) { 12.dp.toPx() }
         val gapPx = with(density) { 6.dp.toPx() }
 
-        BackHandler(enabled = modal == null, onBack = popup.onDismissRequest)
+        BackHandler(enabled = modals.isEmpty(), onBack = popup.onDismissRequest)
         BoxWithConstraints(
             modifier =
                 modifier
@@ -214,14 +228,19 @@ fun QuietPopupOverlayHost(
             }
         }
     }
-    if (modal != null) {
-        QuietModalOverlayLayer(modal = modal, modifier = modifier)
+    modals.forEachIndexed { index, modal ->
+        QuietModalOverlayLayer(
+            modal = modal,
+            isTopmost = index == modals.lastIndex,
+            modifier = modifier,
+        )
     }
 }
 
 @Composable
 private fun QuietModalOverlayLayer(
     modal: ActiveQuietModal,
+    isTopmost: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
@@ -234,7 +253,7 @@ private fun QuietModalOverlayLayer(
         }
     }
     val progress = enterProgress.value.coerceIn(0f, 1f)
-    BackHandler(enabled = true, onBack = modal.onDismissRequest)
+    BackHandler(enabled = isTopmost, onBack = modal.onDismissRequest)
     val alignment =
         if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
             Alignment.BottomCenter
@@ -372,7 +391,7 @@ fun QuietPopupMenu(
                 },
     )
 
-    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
         LaunchedEffect(expanded, anchorBounds, chrome, backdrop, styleConfig, minWidth, maxWidth, content) {
             if (expanded) {
                 overlayState.activePopup =

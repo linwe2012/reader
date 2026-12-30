@@ -397,20 +397,29 @@ fun LibraryScreen(
                     rootOriginInRoot = coords.boundsInRoot().topLeft
                 },
     ) {
+        val anyLibraryOverlayOpen =
+            showSortMenu ||
+                showOverflowMenu ||
+                collectionSheetBookIds != null ||
+                deleteConfirmBooks != null ||
+                deleteFromDiskConfirmBook != null ||
+                showCollectionsPickerDialog ||
+                showCreateCollectionDialog ||
+                state.showFolderScanDialog ||
+                state.showAppSettingsDialog
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
                     .captureQuietGlassBackdrop(
                         state = libraryPopupBackdrop,
-                        enabled = useClearGlassContextMenu && (showSortMenu || showOverflowMenu),
+                        enabled = useClearGlassContextMenu && anyLibraryOverlayOpen,
                         captureVitro = true,
                         captureFrosted = false,
                     ).captureQuietGlassLensBackdrop(
                         state = contextMenuLensBackdrop,
                         enabled = useClearGlassContextMenu && contextMenuAnchor != null,
-                    ),
+                    ).background(MaterialTheme.colorScheme.background),
         ) {
             Scaffold(
                 modifier =
@@ -863,7 +872,25 @@ fun LibraryScreen(
         }
     }
 
-    val activeCollectionIds = collectionSheetBookIds
+    val anyLibraryModalBackdrop =
+        if (
+            useClearGlassContextMenu &&
+            (
+                collectionSheetBookIds != null ||
+                    deleteConfirmBooks != null ||
+                    deleteFromDiskConfirmBook != null ||
+                    showCollectionsPickerDialog ||
+                    showCreateCollectionDialog ||
+                    state.showFolderScanDialog ||
+                    state.showAppSettingsDialog
+            )
+        ) {
+            libraryPopupBackdrop
+        } else {
+            null
+        }
+    CompositionLocalProvider(LocalQuietGlassBackdrop provides anyLibraryModalBackdrop) {
+        val activeCollectionIds = collectionSheetBookIds
     if (activeCollectionIds != null) {
         val targetBooks =
             remember(activeCollectionIds, state.allBooks) {
@@ -1004,6 +1031,7 @@ fun LibraryScreen(
             onOpenUpdateUrl = callbacks.onOpenUpdateUrl,
             onDismiss = callbacks.onDismissAppSettings,
         )
+    }
     }
 }
 

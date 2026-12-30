@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -335,7 +336,7 @@ internal fun TtsVoicePickerDialog(
     QuietModalDialog(
         onDismissRequest = onDismiss,
         chrome = chrome,
-        role = QuietMaterialRole.LARGE_PANEL,
+        role = QuietMaterialRole.MODAL_DIALOG,
         shape = RoundedCornerShape(22.dp),
     ) {
         val chrome = chrome.adaptedForQuietGlass()
@@ -604,7 +605,12 @@ internal fun TtsVoicePickerDialog(
                                     Icon(
                                         imageVector = if (isRowPlaying) Lucide.Square else Lucide.Play,
                                         contentDescription = stringResource(UiR.string.tts_test_voice),
-                                        tint = if (isRowPlaying) Color.White else chrome.ink,
+                                        tint =
+                                            if (isRowPlaying) {
+                                                if (chrome.accent.luminance() > 0.45f) Color(0xFF1F1C18) else Color.White
+                                            } else {
+                                                chrome.ink
+                                            },
                                         modifier = Modifier.size(13.dp),
                                     )
                                 }
