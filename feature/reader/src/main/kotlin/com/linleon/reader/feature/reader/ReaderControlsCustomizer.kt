@@ -370,6 +370,7 @@ internal fun ReaderPopoverPanel(
         liquidGlass = liquidGlass,
         backdropDimAlpha = backdropDimAlpha,
         isTextOverlay = isTextOverlay,
+        useThemeAppearance = true,
     ) {
         val adaptiveInk = LocalQuietGlassContentColor.current
         val headerInk = adaptiveInk ?: chrome.ink

@@ -449,6 +449,7 @@ internal fun FloatingLightingControl(
                         ),
                     shadowElevation = if (isDragging) 12.dp else 6.dp,
                     glassEnabled = glassEnabled && !useActiveGlassHandle,
+                    useThemeAppearance = true,
                     modifier =
                         Modifier
                             .graphicsLayer {
@@ -591,6 +592,7 @@ internal fun FloatingLightingControl(
                         color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.94f),
                         border = BorderStroke(1.dp, chrome.border),
                         shadowElevation = 12.dp,
+                        useThemeAppearance = true,
                         modifier = Modifier.width(60.dp),
                     ) {
                         val adaptiveInk = LocalQuietGlassContentColor.current
@@ -667,6 +669,7 @@ internal fun FloatingLightingControl(
                         color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.94f),
                         border = BorderStroke(1.dp, chrome.border),
                         shadowElevation = 12.dp,
+                        useThemeAppearance = true,
                         modifier = Modifier.width(60.dp),
                     ) {
                         val adaptiveInk = LocalQuietGlassContentColor.current
@@ -741,6 +744,7 @@ internal fun FloatingLightingControl(
                         color = if (glassEnabled) chrome.surface else chrome.surface.copy(alpha = 0.94f),
                         border = BorderStroke(1.dp, chrome.border),
                         shadowElevation = 12.dp,
+                        useThemeAppearance = true,
                         modifier = Modifier.width(60.dp),
                     ) {
                         val adaptiveInk = LocalQuietGlassContentColor.current

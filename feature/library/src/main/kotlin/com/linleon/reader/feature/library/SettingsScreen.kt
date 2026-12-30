@@ -191,6 +191,7 @@ fun SettingsScreen(
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val useLiveGlassPopups = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction
     val settingsGlassBackdrop = rememberQuietGlassBackdropState()
+    var keepScreenOnMenuExpanded by remember { mutableStateOf(false) }
 
     Box(
         modifier =
@@ -199,7 +200,7 @@ fun SettingsScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .captureQuietGlassBackdrop(
                     state = settingsGlassBackdrop,
-                    enabled = useLiveGlassPopups,
+                    enabled = useLiveGlassPopups && keepScreenOnMenuExpanded,
                     captureVitro = true,
                     captureFrosted = false,
                 ),
@@ -325,6 +326,8 @@ fun SettingsScreen(
                     KeepScreenOnDropdownRow(
                         settings = settings,
                         chrome = chrome,
+                        expanded = keepScreenOnMenuExpanded,
+                        onExpandedChange = { keepScreenOnMenuExpanded = it },
                         popupBackdrop = if (useLiveGlassPopups) settingsGlassBackdrop else null,
                         onSelectMinutes = { minutes ->
                             onUpdateSettings {
@@ -560,10 +563,11 @@ private fun QuickAccessTile(
 private fun KeepScreenOnDropdownRow(
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     popupBackdrop: QuietGlassBackdropState? = null,
     onSelectMinutes: (Int) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     val activeMinutes = settings.sanitizedKeepScreenOnMinutes
     val offLabel = stringResource(UiR.string.settings_keep_screen_on_off)
     val fiveMinLabel = stringResource(UiR.string.settings_keep_screen_on_5m)
@@ -600,7 +604,7 @@ private fun KeepScreenOnDropdownRow(
                 .fillMaxWidth()
                 .quietCardRowHighlight(
                     chrome = chrome,
-                    onClick = { expanded = true },
+                    onClick = { onExpandedChange(true) },
                 ).padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -639,7 +643,7 @@ private fun KeepScreenOnDropdownRow(
             CompositionLocalProvider(LocalQuietGlassBackdrop provides popupBackdrop) {
                 QuietPopupMenu(
                     expanded = expanded,
-                    onDismissRequest = { expanded = false },
+                    onDismissRequest = { onExpandedChange(false) },
                     chrome = chrome,
                 ) {
                     for ((minutes, label) in options) {
@@ -660,7 +664,7 @@ private fun KeepScreenOnDropdownRow(
                             },
                             chrome = chrome,
                             onClick = {
-                                expanded = false
+                                onExpandedChange(false)
                                 onSelectMinutes(minutes)
                             },
                         )

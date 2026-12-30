@@ -402,12 +402,12 @@ fun LibraryScreen(
                     .background(MaterialTheme.colorScheme.background)
                     .captureQuietGlassBackdrop(
                         state = libraryPopupBackdrop,
-                        enabled = useClearGlassContextMenu,
+                        enabled = useClearGlassContextMenu && (showSortMenu || showOverflowMenu),
                         captureVitro = true,
                         captureFrosted = false,
                     ).captureQuietGlassLensBackdrop(
                         state = contextMenuLensBackdrop,
-                        enabled = useClearGlassContextMenu,
+                        enabled = useClearGlassContextMenu && contextMenuAnchor != null,
                     ),
         ) {
             Scaffold(
@@ -2698,7 +2698,10 @@ fun LibraryBottomBar(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .captureQuietGlassLensBackdrop(barLensBackdrop, enabled = useTopLens),
+                                .captureQuietGlassLensBackdrop(
+                                    barLensBackdrop,
+                                    enabled = useTopLens && (isLensActive || lensExpand > 0.01f),
+                                ),
                     ) {
                         QuietGlassSurface(
                             chrome = chrome,
