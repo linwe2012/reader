@@ -79,7 +79,8 @@ internal fun shouldShowLiveTapZoneOverlay(config: ReaderGestureConfig): Boolean 
 private fun ReaderGestureConfig.hasDistinctRows(): Boolean {
     val g = sanitized().tapGrid
     val leftUniform = g[TapGridCell.TOP_LEFT] == g[TapGridCell.MIDDLE_LEFT] && g[TapGridCell.MIDDLE_LEFT] == g[TapGridCell.BOTTOM_LEFT]
-    val centerUniform = g[TapGridCell.TOP_CENTER] == g[TapGridCell.MIDDLE_CENTER] && g[TapGridCell.MIDDLE_CENTER] == g[TapGridCell.BOTTOM_CENTER]
+    val centerUniform =
+        g[TapGridCell.TOP_CENTER] == g[TapGridCell.MIDDLE_CENTER] && g[TapGridCell.MIDDLE_CENTER] == g[TapGridCell.BOTTOM_CENTER]
     val rightUniform = g[TapGridCell.TOP_RIGHT] == g[TapGridCell.MIDDLE_RIGHT] && g[TapGridCell.MIDDLE_RIGHT] == g[TapGridCell.BOTTOM_RIGHT]
     return !(leftUniform && centerUniform && rightUniform)
 }
@@ -222,8 +223,9 @@ internal fun ReaderLiveTapZoneOverlay(
                             val yFrac = snapSplitFraction((change.position.y / h).coerceIn(0f, 1f))
                             when (handle) {
                                 ActiveTapSplitHandle.LEFT -> {
-                                    val maxLeft = (cur.rightSplit - ReaderGestureConfig.MIN_ZONE_SPAN)
-                                        .coerceAtMost(ReaderGestureConfig.MAX_FIRST_SPLIT)
+                                    val maxLeft =
+                                        (cur.rightSplit - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                            .coerceAtMost(ReaderGestureConfig.MAX_FIRST_SPLIT)
                                     val nextLeft = xFrac.coerceIn(ReaderGestureConfig.MIN_ZONE_SPAN, maxLeft)
                                     latestOnUpdateSplits(nextLeft, cur.rightSplit, cur.topSplit, cur.bottomSplit)
                                 }
@@ -233,8 +235,9 @@ internal fun ReaderLiveTapZoneOverlay(
                                     latestOnUpdateSplits(cur.leftSplit, nextRight, cur.topSplit, cur.bottomSplit)
                                 }
                                 ActiveTapSplitHandle.TOP -> {
-                                    val maxTop = (cur.bottomSplit - ReaderGestureConfig.MIN_ZONE_SPAN)
-                                        .coerceAtMost(ReaderGestureConfig.MAX_FIRST_SPLIT)
+                                    val maxTop =
+                                        (cur.bottomSplit - ReaderGestureConfig.MIN_ZONE_SPAN)
+                                            .coerceAtMost(ReaderGestureConfig.MAX_FIRST_SPLIT)
                                     val nextTop = yFrac.coerceIn(ReaderGestureConfig.MIN_ZONE_SPAN, maxTop)
                                     latestOnUpdateSplits(cur.leftSplit, cur.rightSplit, nextTop, cur.bottomSplit)
                                 }
@@ -484,7 +487,13 @@ private fun SplitDragHandlePill(
     if (isActive) {
         val badgeW = with(density) { 48.dp.toPx() }
         val badgeH = with(density) { 24.dp.toPx() }
-        val offsetY = if (isVerticalLine) centerY - halfH - badgeH - with(density) { 8.dp.toPx() } else centerY - halfH - badgeH - with(density) { 6.dp.toPx() }
+        val offsetY =
+            if (isVerticalLine) {
+                centerY - halfH - badgeH - with(density) { 8.dp.toPx() }
+            } else {
+                centerY - halfH - badgeH -
+                    with(density) { 6.dp.toPx() }
+            }
         Box(
             modifier =
                 Modifier
