@@ -359,7 +359,7 @@ internal fun ReaderPopoverPanel(
         border = BorderStroke(1.dp, chrome.border),
         tonalElevation = 0.dp,
         shadowElevation = shadowElevation,
-        tier = QuietGlassTier.POPUP,
+        tier = QuietGlassTier.LARGE_AREA,
         lightAlpha = surfaceAlpha ?: 0.72f,
         darkAlpha = surfaceAlpha ?: 0.68f,
         blurRadius = blurRadius,

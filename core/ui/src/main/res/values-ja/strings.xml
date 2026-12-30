@@ -1412,7 +1412,7 @@
     <string name="glass_studio_tab_regular">レギュラーガラス</string>
     <string name="glass_studio_tab_active_lens">アクティブレンズ</string>
     <string name="glass_studio_tab_large_area">大面積パネル</string>
-    <string name="glass_studio_tab_popups">ポップアップ</string>
+    <string name="glass_studio_tab_popups">モーダル</string>
     <string name="glass_studio_tint_strength">ティント強度</string>
     <string name="glass_studio_preview_light">ライト</string>
     <string name="glass_studio_preview_dark">ダーク</string>

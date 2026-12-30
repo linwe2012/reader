@@ -1418,7 +1418,7 @@
     <string name="glass_studio_tab_regular">Regular glass</string>
     <string name="glass_studio_tab_active_lens">Active lens</string>
     <string name="glass_studio_tab_large_area">Large area</string>
-    <string name="glass_studio_tab_popups">Pop-ups</string>
+    <string name="glass_studio_tab_popups">Modals</string>
     <string name="glass_studio_tint_strength">Tint strength</string>
     <string name="glass_studio_preview_light">Light</string>
     <string name="glass_studio_preview_dark">Dark</string>

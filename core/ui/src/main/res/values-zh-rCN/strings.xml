@@ -1418,7 +1418,7 @@
     <string name="glass_studio_tab_regular">常规玻璃</string>
     <string name="glass_studio_tab_active_lens">激活透镜</string>
     <string name="glass_studio_tab_large_area">大面积面板</string>
-    <string name="glass_studio_tab_popups">弹窗</string>
+    <string name="glass_studio_tab_popups">模态窗口</string>
     <string name="glass_studio_tint_strength">着色强度</string>
     <string name="glass_studio_preview_light">浅色</string>
     <string name="glass_studio_preview_dark">深色</string>

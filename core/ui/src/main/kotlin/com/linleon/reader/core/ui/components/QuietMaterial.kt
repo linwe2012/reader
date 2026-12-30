@@ -102,7 +102,7 @@ fun QuietMaterialRole.spec(): QuietMaterialSpec =
                 defaultCornerRadius = 22.dp,
                 shadowElevation = 18.dp,
                 scrimAlpha = 0f,
-                glassTier = QuietGlassTier.POPUP,
+                glassTier = QuietGlassTier.LARGE_AREA,
             )
         QuietMaterialRole.LARGE_PANEL ->
             QuietMaterialSpec(

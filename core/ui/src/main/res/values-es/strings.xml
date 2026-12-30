@@ -1418,7 +1418,7 @@
     <string name="glass_studio_tab_regular">Vidrio normal</string>
     <string name="glass_studio_tab_active_lens">Lente activa</string>
     <string name="glass_studio_tab_large_area">Área grande</string>
-    <string name="glass_studio_tab_popups">Ventanas</string>
+    <string name="glass_studio_tab_popups">Modales</string>
     <string name="glass_studio_tint_strength">Intensidad de tinte</string>
     <string name="glass_studio_preview_light">Claro</string>
     <string name="glass_studio_preview_dark">Oscuro</string>

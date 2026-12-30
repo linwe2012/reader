@@ -453,6 +453,7 @@ class MainActivity : AppCompatActivity() {
                         com.linleon.reader.core.ui.components
                             .QuietPopupOverlayState()
                     }
+                val navHostBackdropState = rememberQuietGlassBackdropState()
                 CompositionLocalProvider(
                     LocalCoverLightConfig provides appSettings.coverLightConfig,
                     LocalQuietGlassConfig provides appGlassConfig,
@@ -460,6 +461,7 @@ class MainActivity : AppCompatActivity() {
                         (appSettings.effectiveReaderOverlayGlassStyle != TtsPlayerGlassStyle.SOLID),
                     LocalQuietGlassLiquid provides
                         (appSettings.effectiveReaderOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS),
+                    LocalQuietGlassBackdrop provides navHostBackdropState,
                     com.linleon.reader.core.ui.components.LocalQuietPopupOverlay provides quietPopupOverlayState,
                 ) {
                     val navController = rememberNavController()
@@ -894,7 +896,12 @@ class MainActivity : AppCompatActivity() {
                                     Modifier
                                         .fillMaxSize()
                                         .zIndex(if (keepStageUnderNav) 1f else 0f)
-                                        .bookshelfRecedeEffect(
+                                        .captureQuietGlassBackdrop(
+                                            state = navHostBackdropState,
+                                            enabled = appGlassEnabled && !isStageOnTop,
+                                            captureVitro = appLiquidGlass && !isStageOnTop,
+                                            captureFrosted = false,
+                                        ).bookshelfRecedeEffect(
                                             recedeProgressProvider = {
                                                 if (isStageOnTop) bookStageController.shelfRecedeProgress() else 0f
                                             },
