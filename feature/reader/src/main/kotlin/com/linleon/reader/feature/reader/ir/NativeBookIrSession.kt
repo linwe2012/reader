@@ -108,6 +108,28 @@ class NativeBookIrSession private constructor(
 
     val chapterCount: Int get() = manifest.chapters.size
 
+    private val tocTitleByChapter: Map<Int, String> by lazy {
+        val exact = HashMap<Int, Pair<Int, String>>()
+        for (node in manifest.toc) {
+            val title = node.title.trim()
+            if (title.isEmpty() || node.chapterIndex !in manifest.chapters.indices) continue
+            val existing = exact[node.chapterIndex]
+            if (existing == null || node.level < existing.first) {
+                exact[node.chapterIndex] = node.level to title
+            }
+        }
+        exact.mapValues { it.value.second }
+    }
+
+    /** Returns the TOC title for [chapterIndex], falling back to the nearest preceding TOC entry. */
+    fun resolveTocTitleForChapter(chapterIndex: Int): String? {
+        tocTitleByChapter[chapterIndex]?.let { return it }
+        for (idx in (chapterIndex - 1) downTo 0) {
+            tocTitleByChapter[idx]?.let { return it }
+        }
+        return null
+    }
+
     /** Maps a chapter index to its deterministic virtual start line. */
     fun chapterStartLine(chapterIndex: Int): Int {
         if (chapterStartLines.isEmpty()) return 0

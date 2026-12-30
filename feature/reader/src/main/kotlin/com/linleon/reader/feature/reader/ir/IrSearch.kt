@@ -37,7 +37,7 @@ object IrSearchFields {
     const val BLOCK_KIND: Int = 1 shl 3
     const val PAGE_ESTIMATE: Int = 1 shl 4
 
-    const val DEFAULT_UI: Int = CHAPTER_TITLE or SNIPPET or PAGE_ESTIMATE
+    const val DEFAULT_UI: Int = CHAPTER_TITLE or SECTION_HEADING or SNIPPET or PAGE_ESTIMATE
     const val ALL: Int = CHAPTER_TITLE or SECTION_HEADING or SNIPPET or BLOCK_KIND or PAGE_ESTIMATE
 }
 
@@ -113,6 +113,57 @@ data class IrSearchHit(
             matchEndInSnippet = matchEndInSnippet,
             charOffsetInLine = charOffsetInLine,
         )
+}
+
+/**
+ * Resolves `(chapter, section)` for an IR search hit, avoiding repeating the book title when an
+ * EPUB's XHTML `<title>` tag mirrors the book title across every spine item.
+ */
+internal fun resolveIrSearchChapterAndSection(
+    rawChapterTitle: String,
+    rawSectionHeading: String,
+    tocTitle: String?,
+    bookTitle: String?,
+): Pair<String, String> {
+    val book = bookTitle?.trim().orEmpty()
+    val toc = tocTitle?.trim().orEmpty()
+    val rawChapter = rawChapterTitle.trim()
+    val section = rawSectionHeading.trim()
+
+    fun isBookTitle(candidate: String): Boolean = candidate.isNotEmpty() && book.isNotEmpty() && candidate.equals(book, ignoreCase = true)
+
+    val chapter =
+        when {
+            toc.isNotEmpty() && !isBookTitle(toc) -> toc
+            rawChapter.isNotEmpty() && !isBookTitle(rawChapter) -> rawChapter
+            else -> ""
+        }
+    val distinctSection =
+        if (section.isNotEmpty() && !section.equals(chapter, ignoreCase = true) && !isBookTitle(section)) {
+            section
+        } else {
+            ""
+        }
+    return if (chapter.isEmpty() && distinctSection.isEmpty()) {
+        rawChapter to ""
+    } else {
+        chapter to distinctSection
+    }
+}
+
+/** Formats a search result header from resolved chapter and section labels. */
+internal fun formatSearchLocationTitle(
+    chapterTitle: String,
+    sectionHeading: String,
+): String {
+    val chapter = chapterTitle.trim()
+    val section = sectionHeading.trim()
+    return when {
+        chapter.isNotEmpty() && section.isNotEmpty() && !chapter.equals(section, ignoreCase = true) ->
+            "$chapter › $section"
+        chapter.isNotEmpty() -> chapter
+        else -> section
+    }
 }
 
 /** Aggregated response from [NativeBookIrSession.search]. */

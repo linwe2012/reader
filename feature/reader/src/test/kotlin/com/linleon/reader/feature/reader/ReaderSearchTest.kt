@@ -229,4 +229,58 @@ class ReaderSearchTest {
         assertFalse(cleared.canReturn)
         assertNull(cleared.anchor)
     }
+
+    @Test
+    fun irSearchLocationPrefersTocChapterAndSectionOverBookTitle() {
+        val (chapter, section) =
+            com.linleon.reader.feature.reader.ir.resolveIrSearchChapterAndSection(
+                rawChapterTitle = "Science of Strength Training",
+                rawSectionHeading = "ECCENTRIC CONTRACTION",
+                tocTitle = "Human Physiology",
+                bookTitle = "Science of Strength Training",
+            )
+        assertEquals("Human Physiology", chapter)
+        assertEquals("ECCENTRIC CONTRACTION", section)
+        assertEquals(
+            "Human Physiology › ECCENTRIC CONTRACTION",
+            com.linleon.reader.feature.reader.ir
+                .formatSearchLocationTitle(chapter, section),
+        )
+    }
+
+    @Test
+    fun irSearchLocationFallsBackToSectionWhenTocMissingAndChapterMirrorsBookTitle() {
+        val (chapter, section) =
+            com.linleon.reader.feature.reader.ir.resolveIrSearchChapterAndSection(
+                rawChapterTitle = "Science of Strength Training",
+                rawSectionHeading = "ECCENTRIC CONTRACTION",
+                tocTitle = null,
+                bookTitle = "Science of Strength Training",
+            )
+        assertEquals("", chapter)
+        assertEquals("ECCENTRIC CONTRACTION", section)
+        assertEquals(
+            "ECCENTRIC CONTRACTION",
+            com.linleon.reader.feature.reader.ir
+                .formatSearchLocationTitle(chapter, section),
+        )
+    }
+
+    @Test
+    fun irSearchLocationAvoidsDuplicatingIdenticalChapterAndSection() {
+        val (chapter, section) =
+            com.linleon.reader.feature.reader.ir.resolveIrSearchChapterAndSection(
+                rawChapterTitle = "Chapter 1",
+                rawSectionHeading = "chapter 1",
+                tocTitle = "Chapter 1",
+                bookTitle = "My Book",
+            )
+        assertEquals("Chapter 1", chapter)
+        assertEquals("", section)
+        assertEquals(
+            "Chapter 1",
+            com.linleon.reader.feature.reader.ir
+                .formatSearchLocationTitle(chapter, section),
+        )
+    }
 }

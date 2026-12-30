@@ -2714,7 +2714,20 @@ class ReaderViewModel(
                         }
                         return@launch
                     }
-                    val accumulated = firstBatch.hits.map { it.toTextBookSearchHit().toSearchMatch() }.toMutableList()
+                    val bookTitle =
+                        irSession.manifest.title.ifBlank {
+                            _uiState.value.book
+                                ?.title
+                                .orEmpty()
+                        }
+                    val accumulated =
+                        firstBatch.hits
+                            .map { hit ->
+                                hit.toSearchMatch(
+                                    tocTitle = irSession.resolveTocTitleForChapter(hit.chapterIndex),
+                                    bookTitle = bookTitle,
+                                )
+                            }.toMutableList()
                     var cursorId = if (firstBatch.hasMore) firstBatch.searchId else 0L
                     var hasMore = firstBatch.hasMore
                     activeSearchCursorId = cursorId
@@ -2739,7 +2752,14 @@ class ReaderViewModel(
                             }
                         if (!isActive) return@launch
                         if (nextBatch.hits.isNotEmpty()) {
-                            accumulated.addAll(nextBatch.hits.map { it.toTextBookSearchHit().toSearchMatch() })
+                            accumulated.addAll(
+                                nextBatch.hits.map { hit ->
+                                    hit.toSearchMatch(
+                                        tocTitle = irSession.resolveTocTitleForChapter(hit.chapterIndex),
+                                        bookTitle = bookTitle,
+                                    )
+                                },
+                            )
                         }
                         hasMore = nextBatch.hasMore && !nextBatch.isComplete
                         if (!hasMore) {
@@ -2849,7 +2869,19 @@ class ReaderViewModel(
                         irSession.fetchNextSearchBatch(cursorId, SEARCH_BATCH_SIZE)
                     }
                 if (!isActive || activeSearchCursorId != cursorId) return@launch
-                val newHits = batch.hits.map { it.toTextBookSearchHit().toSearchMatch() }
+                val bookTitle =
+                    irSession.manifest.title.ifBlank {
+                        _uiState.value.book
+                            ?.title
+                            .orEmpty()
+                    }
+                val newHits =
+                    batch.hits.map { hit ->
+                        hit.toSearchMatch(
+                            tocTitle = irSession.resolveTocTitleForChapter(hit.chapterIndex),
+                            bookTitle = bookTitle,
+                        )
+                    }
                 val hasMore = batch.hasMore && !batch.isComplete
                 if (!hasMore) {
                     activeSearchCursorId = 0L

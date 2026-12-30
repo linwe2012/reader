@@ -3288,20 +3288,25 @@ private fun QuietReaderTopOverlayBar(
                                                         .padding(horizontal = 10.dp, vertical = 7.dp),
                                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                                             ) {
+                                                val locationLabel =
+                                                    com.linleon.reader.feature.reader.ir.formatSearchLocationTitle(
+                                                        chapterTitle = match.chapterTitle,
+                                                        sectionHeading = match.sectionHeading,
+                                                    )
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     Text(
-                                                        text = match.chapterTitle.ifBlank { "$pct%" },
+                                                        text = locationLabel.ifBlank { "$pct%" },
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = chrome.accent,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                                                     )
-                                                    if (match.chapterTitle.isNotBlank()) {
+                                                    if (locationLabel.isNotBlank()) {
                                                         Text(
                                                             text = "$pct%",
                                                             style = MaterialTheme.typography.labelSmall,

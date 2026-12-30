@@ -354,6 +354,7 @@ data class TextSearchMatch(
     val matchStart: Int = -1,
     val matchEnd: Int = -1,
     val charOffsetInLine: Int = 0,
+    val sectionHeading: String = "",
 )
 
 internal fun TextBookSearchHit.toSearchMatch(): TextSearchMatch =
@@ -366,6 +367,29 @@ internal fun TextBookSearchHit.toSearchMatch(): TextSearchMatch =
         matchEnd = matchEndInSnippet,
         charOffsetInLine = charOffsetInLine,
     )
+
+internal fun com.linleon.reader.feature.reader.ir.IrSearchHit.toSearchMatch(
+    tocTitle: String? = null,
+    bookTitle: String? = null,
+): TextSearchMatch {
+    val (chapter, section) =
+        com.linleon.reader.feature.reader.ir.resolveIrSearchChapterAndSection(
+            rawChapterTitle = chapterTitle,
+            rawSectionHeading = sectionHeading,
+            tocTitle = tocTitle,
+            bookTitle = bookTitle,
+        )
+    return TextSearchMatch(
+        lineIndex = lineIndex,
+        snippet = snippet,
+        chapterTitle = chapter,
+        progression = progression,
+        matchStart = matchStartInSnippet,
+        matchEnd = matchEndInSnippet,
+        charOffsetInLine = charOffsetInLine,
+        sectionHeading = section,
+    )
+}
 
 /** Reading position captured before the user jumps to a search result. */
 data class SearchReturnAnchor(
