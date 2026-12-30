@@ -553,6 +553,7 @@ class MainActivity : AppCompatActivity() {
                     val bookStageController = remember { BookStageController() }
                     var detailHeroFlight by remember { mutableStateOf<BookDetailHeroFlight?>(null) }
                     var detailHeroTargetBounds by remember { mutableStateOf<Rect?>(null) }
+                    var pendingCloseToBookDetailId by remember { mutableStateOf<String?>(null) }
                     var stageRootOrigin by remember { mutableStateOf(Offset.Zero) }
                     var stageRootSize by remember { mutableStateOf(IntSize.Zero) }
                     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -567,7 +568,8 @@ class MainActivity : AppCompatActivity() {
                             activeTab = activeTab,
                             stageHostTab = stageHostTab,
                             libraryRoute = ROUTE_LIBRARY,
-                        )
+                        ) ||
+                            (bookStageController.isBookMounted && pendingCloseToBookDetailId != null)
                     val switchTab: (String) -> Unit = { nextTab ->
                         if (nextTab != activeTab) {
                             if (bookStageController.phase == BookStagePhase.CLOSING) {
@@ -807,6 +809,26 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                     }
+                    val closeBookToBookDetail: (String) -> Unit = { targetBookId ->
+                        val activeRoute = navController.currentBackStackEntry?.destination?.route
+                        val activeDetailBookId = navController.currentBackStackEntry?.arguments?.getString(ARG_BOOK_ID)
+                        if (activeRoute == ROUTE_BOOK_DETAIL && activeDetailBookId == targetBookId) {
+                            closeBookWithStage()
+                        } else {
+                            mountLibraryHost = true
+                            pendingCloseToBookDetailId = targetBookId
+                            stageHostRoute = ROUTE_BOOK_DETAIL
+                            navController.navigate("book_detail/$targetBookId")
+                        }
+                    }
+                    LaunchedEffect(pendingCloseToBookDetailId) {
+                        val pendingId = pendingCloseToBookDetailId ?: return@LaunchedEffect
+                        delay(220L)
+                        if (pendingCloseToBookDetailId == pendingId) {
+                            pendingCloseToBookDetailId = null
+                            closeBookWithStage()
+                        }
+                    }
 
                     val appGlassStyle = appSettings.effectiveReaderOverlayGlassStyle
                     val appGlassEnabled = appGlassStyle != TtsPlayerGlassStyle.SOLID
@@ -857,7 +879,9 @@ class MainActivity : AppCompatActivity() {
                                             }
                                         },
                                 enterTransition = {
-                                    if (targetState.destination.route == ROUTE_BOOK_DETAIL && detailHeroFlight != null) {
+                                    if (targetState.destination.route == ROUTE_BOOK_DETAIL && pendingCloseToBookDetailId != null) {
+                                        EnterTransition.None
+                                    } else if (targetState.destination.route == ROUTE_BOOK_DETAIL && detailHeroFlight != null) {
                                         fadeIn(animationSpec = tween(220))
                                     } else if (isPushAnimatedRoute(targetState.destination.route)) {
                                         slideInHorizontally(
@@ -869,7 +893,9 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 },
                                 exitTransition = {
-                                    if (targetState.destination.route == ROUTE_BOOK_DETAIL && detailHeroFlight != null) {
+                                    if (targetState.destination.route == ROUTE_BOOK_DETAIL && pendingCloseToBookDetailId != null) {
+                                        ExitTransition.None
+                                    } else if (targetState.destination.route == ROUTE_BOOK_DETAIL && detailHeroFlight != null) {
                                         fadeOut(animationSpec = tween(durationMillis = 220, delayMillis = 120))
                                     } else if (isPushAnimatedRoute(targetState.destination.route)) {
                                         slideOutHorizontally(
@@ -2012,6 +2038,13 @@ class MainActivity : AppCompatActivity() {
                                                 ) {
                                                     detailHeroTargetBounds = anchor.boundsInRoot
                                                 }
+                                                if (pendingCloseToBookDetailId == anchor.bookId &&
+                                                    anchor.boundsInRoot.width > 0f &&
+                                                    anchor.boundsInRoot.height > 0f
+                                                ) {
+                                                    pendingCloseToBookDetailId = null
+                                                    closeBookWithStage()
+                                                }
                                             },
                                             onBeginScrubOpen = { book ->
                                                 beginScrubOpenBookOnStage(book, ROUTE_BOOK_DETAIL)
@@ -3143,6 +3176,7 @@ class MainActivity : AppCompatActivity() {
                                         isStageSettled = bookStageController.phase == BookStagePhase.OPEN,
                                         navController = navController,
                                         onExitReader = closeBookWithStage,
+                                        onOpenBookDetail = closeBookToBookDetail,
                                         onFirstLoadFinished = { readerFirstLoadDone = true },
                                     )
                                 }
@@ -3212,6 +3246,7 @@ class MainActivity : AppCompatActivity() {
         isForegroundOnTop: Boolean,
         navController: NavHostController,
         onExitReader: () -> Unit,
+        onOpenBookDetail: ((String) -> Unit)? = null,
         initialBook: Book? = null,
         initialSettings: com.linleon.reader.model.ReaderSettings? = null,
         isOpeningTransition: Boolean = false,
@@ -3639,11 +3674,16 @@ class MainActivity : AppCompatActivity() {
                         onOpenNotes = { navController.navigate(ROUTE_NOTES) },
                         onOpenBookDetail = {
                             readerViewModel.flushProgressNow()
-                            val activeRoute = navController.currentBackStackEntry?.destination?.route
-                            if (activeRoute == ROUTE_BOOK_DETAIL) {
-                                onExitReader()
+                            val handler = onOpenBookDetail
+                            if (handler != null) {
+                                handler(bookId.value)
                             } else {
-                                navController.navigate("book_detail/${bookId.value}")
+                                val activeRoute = navController.currentBackStackEntry?.destination?.route
+                                if (activeRoute == ROUTE_BOOK_DETAIL) {
+                                    onExitReader()
+                                } else {
+                                    navController.navigate("book_detail/${bookId.value}")
+                                }
                             }
                         },
                         onConvertToUtf8 = readerViewModel::convertCurrentBookToUtf8,
