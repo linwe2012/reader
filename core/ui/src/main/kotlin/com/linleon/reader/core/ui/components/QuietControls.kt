@@ -1102,7 +1102,12 @@ fun QuietSegmentedControl(
                     shape = pillShape,
                     color = pillFill,
                     border = pillBorder,
-                    shadowElevation = if (insideGlass) 2.dp else if (chrome.isDark) 0.dp else 1.dp,
+                    shadowElevation =
+                        when {
+                            insideGlass -> 2.dp
+                            chrome.isDark -> 0.dp
+                            else -> 1.dp
+                        },
                     tonalElevation = 0.dp,
                     modifier =
                         Modifier
@@ -1514,7 +1519,12 @@ private fun CompactQuietSegmentedControl(
                     shape = pillShape,
                     color = pillFill,
                     border = pillBorder,
-                    shadowElevation = if (insideGlass) 2.dp else if (chrome.isDark) 0.dp else 1.dp,
+                    shadowElevation =
+                        when {
+                            insideGlass -> 2.dp
+                            chrome.isDark -> 0.dp
+                            else -> 1.dp
+                        },
                     tonalElevation = 0.dp,
                     modifier =
                         Modifier
