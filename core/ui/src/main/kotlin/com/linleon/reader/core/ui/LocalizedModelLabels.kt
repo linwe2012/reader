@@ -93,6 +93,7 @@ fun TapZonePreset.localizedLabel(): String =
         TapZonePreset.LEFT_HAND -> stringResource(R.string.gesture_preset_left_hand)
         TapZonePreset.SIMPLE_NEXT -> stringResource(R.string.gesture_preset_simple_next)
         TapZonePreset.MENU_FOCUS -> stringResource(R.string.gesture_preset_menu_focus)
+        TapZonePreset.ALL_MENU -> stringResource(R.string.gesture_preset_all_menu)
         TapZonePreset.GRID_3X3 -> "3×3"
         TapZonePreset.CUSTOM -> stringResource(R.string.gesture_preset_custom)
     }

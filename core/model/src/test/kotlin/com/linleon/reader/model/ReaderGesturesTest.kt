@@ -103,4 +103,23 @@ class ReaderGesturesTest {
             )
         assertFalse(GestureResolver.hasMenuEscapeAction(locked))
     }
+
+    @Test
+    fun allMenuPresetMapsEveryCellToToggleMenu() {
+        val config = ReaderGestureConfig.forPreset(TapZonePreset.ALL_MENU)
+        assertEquals(TapZonePreset.ALL_MENU, config.preset)
+        for (cell in TapGridCell.entries) {
+            assertEquals(ReaderAction.TOGGLE_MENU, config.tapGrid[cell])
+        }
+        assertTrue(GestureResolver.hasMenuEscapeAction(config))
+    }
+
+    @Test
+    fun continuousVerticalScrollDefaultsToAllMenu() {
+        val settings = ReaderSettings()
+        val vertical = settings.effectiveGestureConfig(ReadingMode.CONTINUOUS_VERTICAL)
+        assertEquals(TapZonePreset.ALL_MENU, vertical.preset)
+        assertEquals(ReaderAction.TOGGLE_MENU, GestureResolver.resolveTapAction(0.10f, 0.50f, vertical))
+        assertEquals(ReaderAction.TOGGLE_MENU, GestureResolver.resolveTapAction(0.90f, 0.50f, vertical))
+    }
 }

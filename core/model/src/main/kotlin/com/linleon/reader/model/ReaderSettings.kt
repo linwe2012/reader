@@ -764,10 +764,10 @@ data class ReaderSettings(
     val sanitizedKeepScreenOnMinutes: Int
         get() = keepScreenOnMinutes.coerceAtLeast(0)
 
-    /** Returns the gesture config active for [mode] (vertical scroll falls back to horizontal config). */
+    /** Returns the gesture config active for [mode] (vertical scroll defaults to all-menu). */
     fun effectiveGestureConfig(mode: ReadingMode): ReaderGestureConfig =
         if (mode == ReadingMode.CONTINUOUS_VERTICAL) {
-            (verticalGestureConfig ?: gestureConfig).sanitized()
+            (verticalGestureConfig ?: ReaderGestureConfig.defaultVerticalScroll()).sanitized()
         } else {
             gestureConfig.sanitized()
         }

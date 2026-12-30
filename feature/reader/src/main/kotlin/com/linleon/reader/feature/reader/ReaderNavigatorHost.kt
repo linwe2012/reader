@@ -162,7 +162,9 @@ fun ReaderNavigatorHost(
     val firstPaintNotified = remember(openedPublication) { mutableStateOf(false) }
     val latestBackgroundPreloadEnabled by rememberUpdatedState(settings.epubBackgroundPreloadEnabled)
     val latestOnFirstVisualPaint by rememberUpdatedState(onFirstVisualPaint)
-    val latestAnimateTurns by rememberUpdatedState(settings.animatePageTurns)
+    val latestAnimateTurns by rememberUpdatedState(
+        settings.animatePageTurns && settings.readingMode != ReadingMode.CONTINUOUS_VERTICAL,
+    )
     val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
     val latestDensity by rememberUpdatedState(LocalDensity.current)
     val latestOnToggleOverlay by rememberUpdatedState(onToggleOverlay)

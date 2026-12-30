@@ -74,6 +74,7 @@ enum class TapZonePreset(
     LEFT_HAND("Left hand"),
     SIMPLE_NEXT("Simple next"),
     MENU_FOCUS("More menu"),
+    ALL_MENU("All menu"),
     GRID_3X3("3×3 grid"),
     CUSTOM("Custom"),
 }
@@ -166,6 +167,10 @@ data class ReaderGestureConfig(
                 TapGridCell.BOTTOM_CENTER to ReaderAction.TOGGLE_MENU,
                 TapGridCell.BOTTOM_RIGHT to ReaderAction.NEXT_PAGE,
             )
+
+        fun defaultAllMenuGrid(): Map<TapGridCell, ReaderAction> = TapGridCell.entries.associateWith { ReaderAction.TOGGLE_MENU }
+
+        fun defaultVerticalScroll(): ReaderGestureConfig = forPreset(TapZonePreset.ALL_MENU)
 
         fun forPreset(
             preset: TapZonePreset,
@@ -260,6 +265,15 @@ data class ReaderGestureConfig(
                                 TapGridCell.BOTTOM_CENTER to ReaderAction.TOGGLE_MENU,
                                 TapGridCell.BOTTOM_RIGHT to ReaderAction.TOGGLE_MENU,
                             ),
+                    )
+                TapZonePreset.ALL_MENU ->
+                    current.copy(
+                        preset = preset,
+                        leftSplit = DEFAULT_LEFT_SPLIT,
+                        rightSplit = DEFAULT_RIGHT_SPLIT,
+                        topSplit = DEFAULT_TOP_SPLIT,
+                        bottomSplit = DEFAULT_BOTTOM_SPLIT,
+                        tapGrid = defaultAllMenuGrid(),
                     )
                 TapZonePreset.GRID_3X3 ->
                     current.copy(

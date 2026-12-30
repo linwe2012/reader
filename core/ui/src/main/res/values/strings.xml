@@ -870,6 +870,7 @@
     <string name="gesture_preset_left_hand">Left hand</string>
     <string name="gesture_preset_simple_next">Simple next</string>
     <string name="gesture_preset_menu_focus">More menu</string>
+    <string name="gesture_preset_all_menu">All menu</string>
     <string name="gesture_preset_custom">Custom</string>
     <string name="backup_open_dest_failed">Unable to open destination file</string>
     <string name="backup_exported_json">Backup exported as JSON</string>
