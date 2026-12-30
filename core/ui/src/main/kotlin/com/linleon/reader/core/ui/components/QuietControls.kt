@@ -510,61 +510,86 @@ fun QuietThinSlider(
             }
         }
         if (useVitroLens && glassThumbAlpha > 0.01f && widthPx > 1f) {
-            Canvas(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(height)
-                        .graphicsLayer { alpha = 0.001f }
-                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true),
+            val padX = 28.dp
+            val padY = 16.dp
+            val sliderWidthDp = with(density) { widthPx.toDp() }
+            Box(
+                modifier = Modifier.matchParentSize(),
+                contentAlignment = Alignment.Center,
             ) {
-                drawRect(color = opaqueBaseBg)
-                val trackHeight = 4.dp.toPx()
-                val thumbRadius = 7.5.dp.toPx()
-                val startX = thumbRadius
-                val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
-                val trackWidth = endX - startX
-                val centerY = size.height / 2f
-                val thumbX = startX + trackWidth * fraction
-                val trackCorner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-                drawRoundRect(
-                    color = chrome.inkMuted.copy(alpha = 0.22f),
-                    topLeft = Offset(startX, centerY - trackHeight / 2f),
-                    size = Size(trackWidth, trackHeight),
-                    cornerRadius = trackCorner,
-                )
-                val fillStartX:
-                    Float
-                val fillWidth:
-                    Float
-                if (bipolarOrigin != null) {
-                    val originFrac = ((bipolarOrigin - valueRange.start) / span).coerceIn(0f, 1f)
-                    val originX = startX + trackWidth * originFrac
-                    fillStartX = minOf(originX, thumbX)
-                    fillWidth = kotlin.math.abs(thumbX - originX)
-                } else {
-                    fillStartX = startX
-                    fillWidth = (thumbX - startX).coerceAtLeast(0f)
-                }
-                if (fillWidth > 0f) {
+                Canvas(
+                    modifier =
+                        Modifier
+                            .requiredSize(width = sliderWidthDp + padX * 2, height = height + padY * 2)
+                            .graphicsLayer { alpha = 0.001f }
+                            .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true),
+                ) {
+                    drawRect(color = opaqueBaseBg)
+                    val padXPx = padX.toPx()
+                    val trackHeight = 4.dp.toPx()
+                    val thumbRadius = 7.5.dp.toPx()
+                    val startX = padXPx + thumbRadius
+                    val endX = (size.width - padXPx - thumbRadius).coerceAtLeast(startX + 1f)
+                    val trackWidth = endX - startX
+                    val centerY = size.height / 2f
+                    val thumbX = startX + trackWidth * fraction
+                    val trackCorner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
                     drawRoundRect(
-                        color = chrome.accent,
-                        topLeft = Offset(fillStartX, centerY - trackHeight / 2f),
-                        size = Size(fillWidth, trackHeight),
+                        color = chrome.inkMuted.copy(alpha = 0.22f),
+                        topLeft = Offset(startX, centerY - trackHeight / 2f),
+                        size = Size(trackWidth, trackHeight),
                         cornerRadius = trackCorner,
                     )
-                }
-                if (defaultFrac != null) {
-                    val defaultX = startX + trackWidth * defaultFrac
-                    val tickWidth = 2.dp.toPx()
-                    val tickHeight = 12.dp.toPx()
-                    val isAtDefault = kotlin.math.abs(fraction - defaultFrac) < 0.015f
-                    drawRoundRect(
-                        color = chrome.inkMuted.copy(alpha = if (isAtDefault) 0.48f else 0.80f),
-                        topLeft = Offset(defaultX - tickWidth / 2f, centerY - tickHeight / 2f),
-                        size = Size(tickWidth, tickHeight),
-                        cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),
-                    )
+                    val fillStartX: Float
+                    val fillWidth: Float
+                    if (bipolarOrigin != null) {
+                        val originFrac = ((bipolarOrigin - valueRange.start) / span).coerceIn(0f, 1f)
+                        val originX = startX + trackWidth * originFrac
+                        fillStartX = minOf(originX, thumbX)
+                        fillWidth = kotlin.math.abs(thumbX - originX)
+                    } else {
+                        fillStartX = startX
+                        fillWidth = (thumbX - startX).coerceAtLeast(0f)
+                    }
+                    if (fillWidth > 0f) {
+                        drawRoundRect(
+                            color = chrome.accent,
+                            topLeft = Offset(fillStartX, centerY - trackHeight / 2f),
+                            size = Size(fillWidth, trackHeight),
+                            cornerRadius = trackCorner,
+                        )
+                    }
+                    if (intervals > 0) {
+                        val dotRadius = 1.4.dp.toPx()
+                        for (i in 0..intervals) {
+                            val stepFrac = i / intervals.toFloat()
+                            if (defaultFrac != null && kotlin.math.abs(stepFrac - defaultFrac) < 0.001f) continue
+                            val stepX = startX + trackWidth * stepFrac
+                            val filled = stepFrac <= fraction + 0.001f
+                            drawCircle(
+                                color =
+                                    if (filled) {
+                                        chrome.surface.copy(alpha = 0.65f)
+                                    } else {
+                                        chrome.inkMuted.copy(alpha = 0.45f)
+                                    },
+                                radius = dotRadius,
+                                center = Offset(stepX, centerY),
+                            )
+                        }
+                    }
+                    if (defaultFrac != null) {
+                        val defaultX = startX + trackWidth * defaultFrac
+                        val tickWidth = 2.dp.toPx()
+                        val tickHeight = 12.dp.toPx()
+                        val isAtDefault = kotlin.math.abs(fraction - defaultFrac) < 0.015f
+                        drawRoundRect(
+                            color = chrome.inkMuted.copy(alpha = if (isAtDefault) 0.48f else 0.80f),
+                            topLeft = Offset(defaultX - tickWidth / 2f, centerY - tickHeight / 2f),
+                            size = Size(tickWidth, tickHeight),
+                            cornerRadius = CornerRadius(tickWidth / 2f, tickWidth / 2f),
+                        )
+                    }
                 }
             }
         }

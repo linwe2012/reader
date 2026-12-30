@@ -1107,46 +1107,54 @@ private fun TtsTickedSlider(
             }
         }
         if (useVitroLens && glassThumbAlpha > 0.01f && widthPx > 1f) {
-            Canvas(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .graphicsLayer { alpha = 0.001f }
-                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true),
+            val padX = 28.dp
+            val padY = 16.dp
+            val sliderWidthDp = with(density) { widthPx.toDp() }
+            Box(
+                modifier = Modifier.matchParentSize(),
+                contentAlignment = Alignment.Center,
             ) {
-                drawRect(color = opaqueBaseBg)
-                val trackHeight = 4.dp.toPx()
-                val thumbRadius = 7.dp.toPx()
-                val startX = thumbRadius
-                val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
-                val trackWidth = endX - startX
-                val cy = size.height / 2f
-                val thumbX = startX + trackWidth * fraction
-                val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-                drawRoundRect(
-                    color = chrome.inkMuted.copy(alpha = 0.24f),
-                    topLeft = Offset(startX, cy - trackHeight / 2f),
-                    size = Size(trackWidth, trackHeight),
-                    cornerRadius = corner,
-                )
-                ticks.forEach { tick ->
-                    val tickFrac = ((tick - valueRange.start) / span).coerceIn(0f, 1f)
-                    val tx = startX + trackWidth * tickFrac
-                    drawCircle(
-                        color = chrome.inkMuted.copy(alpha = 0.36f),
-                        radius = 1.6.dp.toPx(),
-                        center = Offset(tx, cy),
-                    )
-                }
-                val activeWidth = (thumbX - startX).coerceAtLeast(0f)
-                if (activeWidth > 0.5f) {
+                Canvas(
+                    modifier =
+                        Modifier
+                            .requiredSize(width = sliderWidthDp + padX * 2, height = 32.dp + padY * 2)
+                            .graphicsLayer { alpha = 0.001f }
+                            .captureQuietGlassLensBackdrop(lensBackdrop, enabled = true),
+                ) {
+                    drawRect(color = opaqueBaseBg)
+                    val padXPx = padX.toPx()
+                    val trackHeight = 4.dp.toPx()
+                    val thumbRadius = 7.dp.toPx()
+                    val startX = padXPx + thumbRadius
+                    val endX = (size.width - padXPx - thumbRadius).coerceAtLeast(startX + 1f)
+                    val trackWidth = endX - startX
+                    val cy = size.height / 2f
+                    val thumbX = startX + trackWidth * fraction
+                    val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
                     drawRoundRect(
-                        color = chrome.accent,
+                        color = chrome.inkMuted.copy(alpha = 0.24f),
                         topLeft = Offset(startX, cy - trackHeight / 2f),
-                        size = Size(activeWidth, trackHeight),
+                        size = Size(trackWidth, trackHeight),
                         cornerRadius = corner,
                     )
+                    ticks.forEach { tick ->
+                        val tickFrac = ((tick - valueRange.start) / span).coerceIn(0f, 1f)
+                        val tx = startX + trackWidth * tickFrac
+                        drawCircle(
+                            color = chrome.inkMuted.copy(alpha = 0.36f),
+                            radius = 1.6.dp.toPx(),
+                            center = Offset(tx, cy),
+                        )
+                    }
+                    val activeWidth = (thumbX - startX).coerceAtLeast(0f)
+                    if (activeWidth > 0.5f) {
+                        drawRoundRect(
+                            color = chrome.accent,
+                            topLeft = Offset(startX, cy - trackHeight / 2f),
+                            size = Size(activeWidth, trackHeight),
+                            cornerRadius = corner,
+                        )
+                    }
                 }
             }
         }
@@ -1163,8 +1171,8 @@ private fun TtsTickedSlider(
                             shape = CircleShape,
                             chrome = chrome,
                             lensBackdrop = lensBackdrop,
-                            maxRefractionHeightDp = 12f,
-                            maxRefractionAmountDp = 24f,
+                            maxRefractionHeightDp = 5f,
+                            maxRefractionAmountDp = 8f,
                             expandProgress = glassThumbAlpha,
                         ),
             )
