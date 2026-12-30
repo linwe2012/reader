@@ -10,6 +10,8 @@ import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.StringReader
 import java.net.URI
+import java.time.Instant
+import java.time.OffsetDateTime
 import javax.xml.parsers.DocumentBuilderFactory
 
 /** Parses OPDS 1.2 Atom XML and OPDS 2.0 JSON catalogs including groups, pagination, and search. */
@@ -96,6 +98,8 @@ object OpdsParser {
             if (acquisition != null) {
                 val href = resolveUrl(baseUrl, acquisition.getAttribute("href"))
                 val format = BookFormat.fromMimeOrName(acquisition.getAttribute("type"), href)
+                val sizeBytes = acquisition.getAttribute("length").toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                val updatedMs = parseIsoTimestampMs(firstChildText(entryEl, "updated"))
                 entries +=
                     RemoteEntry(
                         id = entryId,
@@ -105,6 +109,8 @@ object OpdsParser {
                         author = author,
                         pathOrUrl = href,
                         format = format,
+                        sizeBytes = sizeBytes,
+                        lastModifiedEpochMs = updatedMs,
                         coverUrl = coverUrl,
                         tags = tags,
                     )
@@ -115,6 +121,7 @@ object OpdsParser {
                         type.contains("atom+xml") || link.getAttribute("rel") == "subsection"
                     }
                 if (navLink != null && navLink.getAttribute("href").isNotBlank()) {
+                    val updatedMs = parseIsoTimestampMs(firstChildText(entryEl, "updated"))
                     entries +=
                         RemoteEntry(
                             id = entryId,
@@ -123,6 +130,7 @@ object OpdsParser {
                             title = title,
                             author = author,
                             pathOrUrl = resolveUrl(baseUrl, navLink.getAttribute("href")),
+                            lastModifiedEpochMs = updatedMs,
                             coverUrl = coverUrl,
                             tags = tags,
                         )
@@ -284,7 +292,9 @@ object OpdsParser {
             } ?: supportedLinks.firstOrNull { (link, _, _) ->
                 linkRels(link).none { IMAGE_REL_TOKEN in it || THUMBNAIL_REL_TOKEN in it }
             }
-        return chosen?.let { (_, href, format) ->
+        return chosen?.let { (link, href, format) ->
+            val sizeBytes = link.optLong("length", 0L).coerceAtLeast(0L)
+            val modifiedMs = parseIsoTimestampMs(pubMeta.optString("modified").takeIf { it.isNotBlank() })
             RemoteEntry(
                 id = identifier,
                 profileId = profileId,
@@ -293,6 +303,8 @@ object OpdsParser {
                 author = author,
                 pathOrUrl = resolveUrl(baseUrl, href),
                 format = format,
+                sizeBytes = sizeBytes,
+                lastModifiedEpochMs = modifiedMs,
                 coverUrl = coverUrl,
                 series = series,
                 tags = tags,
@@ -369,4 +381,11 @@ object OpdsParser {
         baseUrl: String,
         href: String,
     ): String = runCatching { URI(baseUrl).resolve(href).toString() }.getOrDefault(href)
+
+    private fun parseIsoTimestampMs(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        return runCatching { Instant.parse(raw).toEpochMilli() }
+            .recoverCatching { OffsetDateTime.parse(raw).toInstant().toEpochMilli() }
+            .getOrDefault(0L)
+    }
 }

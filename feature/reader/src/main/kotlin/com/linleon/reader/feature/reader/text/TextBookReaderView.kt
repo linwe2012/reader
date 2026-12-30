@@ -3203,6 +3203,7 @@ private fun SingleBlockView(
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
+                    irImageLoader = irImageLoader,
                     respectPublisherStyles = respectPublisherStyles,
                     irEmbeddedFonts = irEmbeddedFonts,
                     trackHitTarget = trackAnyTarget,
@@ -3293,6 +3294,7 @@ private fun SingleBlockView(
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
+                    irImageLoader = irImageLoader,
                     respectPublisherStyles = respectPublisherStyles,
                     irEmbeddedFonts = irEmbeddedFonts,
                     trackHitTarget = trackAnyTarget,
@@ -3344,6 +3346,7 @@ private fun SingleBlockView(
                         activeTtsSentence = activeTtsSentence,
                         ttsHighlightBgColor = ttsHighlightBgColor,
                         irMathRenderer = irMathRenderer,
+                        irImageLoader = irImageLoader,
                         respectPublisherStyles = respectPublisherStyles,
                         irEmbeddedFonts = irEmbeddedFonts,
                         trackHitTarget = trackAnyTarget,
@@ -3395,6 +3398,7 @@ private fun SingleBlockView(
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
+                    irImageLoader = irImageLoader,
                     respectPublisherStyles = respectPublisherStyles,
                     irEmbeddedFonts = irEmbeddedFonts,
                     trackHitTarget = trackAnyTarget,
@@ -3742,6 +3746,7 @@ private fun SingleBlockView(
                                                     activeTtsSentence = null,
                                                     ttsHighlightBgColor = ttsHighlightBgColor,
                                                     irMathRenderer = irMathRenderer,
+                                                    irImageLoader = irImageLoader,
                                                     respectPublisherStyles = respectPublisherStyles,
                                                     irEmbeddedFonts = irEmbeddedFonts,
                                                     trackHitTarget = cellLinkKey.isNotEmpty() && linkHitTargets != null,
@@ -3892,28 +3897,36 @@ private fun rememberInlineMathRender(
     accentColor: Color,
     codeBg: Color,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
+    irImageLoader: (suspend (String) -> Bitmap?)? = null,
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
 ): InlineMathRenderResult {
-    val mathSpans =
-        remember(spans) {
+    val inlineSpans =
+        remember(spans, irMathRenderer, irImageLoader) {
             spans
-                .filter { !it.mathSource.isNullOrBlank() && it.mathFormat != null }
-                .sortedBy { it.start }
+                .filter {
+                    (!it.mathSource.isNullOrBlank() && it.mathFormat != null && irMathRenderer != null) ||
+                        (!it.inlineImagePath.isNullOrBlank() && irImageLoader != null)
+                }.sortedBy { it.start }
         }
-    if (mathSpans.isEmpty() || irMathRenderer == null) {
+    if (inlineSpans.isEmpty()) {
         return InlineMathRenderResult(baseAnnotated, emptyMap())
     }
     val inkArgb = textColor.toArgb()
     val density = LocalDensity.current
     val inlineFontSizePx = with(density) { (baseFontSizeSp * 1.05f).sp.toPx() }
-    var bitmaps by remember(mathSpans, inkArgb, inlineFontSizePx) { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
-    LaunchedEffect(mathSpans, inkArgb, inlineFontSizePx, irMathRenderer) {
-        val loaded = HashMap<Int, Bitmap>(mathSpans.size)
-        for ((idx, span) in mathSpans.withIndex()) {
-            val src = span.mathSource ?: continue
-            val fmt = span.mathFormat ?: continue
-            val bmp = irMathRenderer(src, fmt, false, inlineFontSizePx, 1200, inkArgb)
+    var bitmaps by remember(inlineSpans, inkArgb, inlineFontSizePx) { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
+    LaunchedEffect(inlineSpans, inkArgb, inlineFontSizePx, irMathRenderer, irImageLoader) {
+        val loaded = HashMap<Int, Bitmap>(inlineSpans.size)
+        for ((idx, span) in inlineSpans.withIndex()) {
+            val imgPath = span.inlineImagePath
+            val bmp =
+                when {
+                    !imgPath.isNullOrBlank() && irImageLoader != null -> irImageLoader(imgPath)
+                    !span.mathSource.isNullOrBlank() && span.mathFormat != null && irMathRenderer != null ->
+                        irMathRenderer(span.mathSource!!, span.mathFormat!!, false, inlineFontSizePx, 1200, inkArgb)
+                    else -> null
+                }
             if (bmp != null) {
                 loaded[idx] = bmp
             }
@@ -3928,7 +3941,7 @@ private fun rememberInlineMathRender(
     return remember(
         text,
         spans,
-        mathSpans,
+        inlineSpans,
         bitmaps,
         baseFontSizeSp,
         accentColor,
@@ -3938,7 +3951,7 @@ private fun rememberInlineMathRender(
         irEmbeddedFonts,
     ) {
         val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size)
-        val nonMathSpans = spans.filter { it.mathSource.isNullOrBlank() }
+        val nonInlineSpans = spans.filter { it.mathSource.isNullOrBlank() && it.inlineImagePath.isNullOrBlank() }
         val len = text.length
         val annotated =
             buildAnnotatedString {
@@ -3951,7 +3964,7 @@ private fun rememberInlineMathRender(
                     if (segStart >= segEnd) return
                     val outStart = length
                     append(text.substring(segStart, segEnd))
-                    for (span in nonMathSpans) {
+                    for (span in nonInlineSpans) {
                         val s0 = maxOf(span.start, segStart)
                         val s1 = minOf(span.end, segEnd)
                         if (s0 >= s1) continue
@@ -3965,21 +3978,31 @@ private fun rememberInlineMathRender(
                         addLinkAnnotationIfPresent(span, spanOutStart, spanOutEnd)
                     }
                 }
-                for ((idx, mSpan) in mathSpans.withIndex()) {
+                for ((idx, mSpan) in inlineSpans.withIndex()) {
                     val mStart = mSpan.start.coerceIn(cursor, len)
                     val mEnd = mSpan.end.coerceIn(mStart, len)
                     if (mStart >= mEnd) continue
                     val bmp = bitmaps[idx] ?: continue
                     appendPlainRange(cursor, mStart)
-                    val id = "im_$idx"
+                    val id = "ic_$idx"
                     appendInlineContent(id, text.substring(mStart, mEnd))
-                    // Math bitmaps are rasterized 1:1 at physical pixels matching inlineFontSizePx.
-                    val rawWSp = with(density) { bmp.width.toSp().value }
-                    val rawHSp = with(density) { bmp.height.toSp().value }
-                    val maxHSp = baseFontSizeSp * 3.2f
-                    val hScale = if (rawHSp > maxHSp && rawHSp > 0f) maxHSp / rawHSp else 1f
-                    val finalHSp = (rawHSp * hScale).coerceAtLeast(baseFontSizeSp * 0.8f)
-                    val finalWSp = (rawWSp * hScale).coerceAtLeast(baseFontSizeSp * 0.4f)
+                    val isImg = !mSpan.inlineImagePath.isNullOrBlank()
+                    val (finalWSp, finalHSp) =
+                        if (isImg) {
+                            val targetHSp = (baseFontSizeSp * 1.75f).coerceIn(baseFontSizeSp * 1.0f, baseFontSizeSp * 2.4f)
+                            val aspect = if (bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else 1f
+                            val targetWSp = (targetHSp * aspect).coerceIn(baseFontSizeSp * 0.6f, baseFontSizeSp * 4.5f)
+                            targetWSp to targetHSp
+                        } else {
+                            // Math bitmaps are rasterized 1:1 at physical pixels matching inlineFontSizePx.
+                            val rawWSp = with(density) { bmp.width.toSp().value }
+                            val rawHSp = with(density) { bmp.height.toSp().value }
+                            val maxHSp = baseFontSizeSp * 3.2f
+                            val hScale = if (rawHSp > maxHSp && rawHSp > 0f) maxHSp / rawHSp else 1f
+                            val h = (rawHSp * hScale).coerceAtLeast(baseFontSizeSp * 0.8f)
+                            val w = (rawWSp * hScale).coerceAtLeast(baseFontSizeSp * 0.4f)
+                            w to h
+                        }
                     inlineMap[id] =
                         InlineTextContent(
                             placeholder =
@@ -3991,7 +4014,7 @@ private fun rememberInlineMathRender(
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
-                                contentDescription = mSpan.mathSource,
+                                contentDescription = if (isImg) mSpan.inlineImageAlt else mSpan.mathSource,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -4782,6 +4805,7 @@ private fun RichInlineText(
     activeTtsSentence: TtsSentence?,
     ttsHighlightBgColor: Color,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
+    irImageLoader: (suspend (String) -> Bitmap?)? = null,
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     trackHitTarget: Boolean,
@@ -4815,6 +4839,7 @@ private fun RichInlineText(
             accentColor = accentColor,
             codeBg = codeBg,
             irMathRenderer = irMathRenderer,
+            irImageLoader = irImageLoader,
             respectPublisherStyles = respectPublisherStyles,
             irEmbeddedFonts = irEmbeddedFonts,
         )

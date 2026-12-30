@@ -68,6 +68,7 @@ import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookIdentity
 import com.linleon.reader.model.DownloadState
@@ -78,6 +79,9 @@ import com.linleon.reader.model.RemoteEntryKind
 import com.linleon.reader.model.SourceProfile
 import com.linleon.reader.model.SourceType
 import java.net.URLDecoder
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
@@ -378,11 +382,12 @@ fun SourcesScreen(
                     }
                     else -> {
                         val activeProfile = state.activeProfile
+                        CatalogStatsBar(entries = state.currentPage.entries)
                         LazyColumn(
                             contentPadding =
                                 PaddingValues(
                                     start = spacing.md,
-                                    top = spacing.md,
+                                    top = spacing.xs,
                                     end = spacing.md,
                                     bottom = spacing.md + floatingBarClearance,
                                 ),
@@ -491,6 +496,31 @@ private fun RemoteEntryRow(
                         Text(
                             text = entry.author,
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val metaParts =
+                        remember(entry.format, entry.sizeBytes, entry.lastModifiedEpochMs) {
+                            buildList {
+                                if (entry.kind == RemoteEntryKind.BOOK) {
+                                    entry.format?.let { fmt ->
+                                        add(if (fmt == BookFormat.MARKDOWN) "MD" else fmt.name)
+                                    }
+                                }
+                                if (entry.sizeBytes > 0L) {
+                                    add(formatFileSizeBytes(entry.sizeBytes))
+                                }
+                                if (entry.lastModifiedEpochMs > 0L) {
+                                    add(formatEntryModifiedDate(entry.lastModifiedEpochMs))
+                                }
+                            }
+                        }
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -721,5 +751,56 @@ private fun breadcrumbLabel(pathOrUrl: String): String {
         .ifBlank { pathOrUrl }
 }
 
+@Composable
+private fun CatalogStatsBar(entries: List<RemoteEntry>) {
+    val spacing = LocalReaderSpacing.current
+    val bookCount = remember(entries) { entries.count { it.kind == RemoteEntryKind.BOOK } }
+    val folderCount = remember(entries) { entries.size - bookCount }
+    val totalSizeBytes = remember(entries) { entries.sumOf { it.sizeBytes.coerceAtLeast(0L) } }
+    val itemsLabel = stringResource(UiR.string.sources_stats_items, entries.size)
+    val booksLabel = stringResource(UiR.string.sources_stats_books, bookCount)
+    val foldersLabel = stringResource(UiR.string.sources_stats_folders, folderCount)
+    val parts =
+        buildList {
+            add(itemsLabel)
+            if (folderCount > 0) add(foldersLabel)
+            if (bookCount > 0) add(booksLabel)
+            if (totalSizeBytes > 0L) add(formatFileSizeBytes(totalSizeBytes))
+        }
+    Text(
+        text = parts.joinToString(" · "),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.md, vertical = 2.dp),
+    )
+}
+
+internal fun formatFileSizeBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unitIdx = 0
+    while (value >= BYTES_PER_UNIT && unitIdx < units.lastIndex) {
+        value /= BYTES_PER_UNIT
+        unitIdx += 1
+    }
+    return if (unitIdx == 0) {
+        "${value.toLong()} ${units[unitIdx]}"
+    } else {
+        String.format(Locale.getDefault(), "%.1f %s", value, units[unitIdx])
+    }
+}
+
+internal fun formatEntryModifiedDate(epochMs: Long): String =
+    runCatching {
+        DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(Date(epochMs))
+    }.getOrDefault("")
+
 private const val BREADCRUMB_ICON_SIZE = 14
 private const val PERCENT_SCALE = 100
+private const val BYTES_PER_UNIT = 1024.0

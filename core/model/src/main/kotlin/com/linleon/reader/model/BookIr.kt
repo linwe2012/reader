@@ -168,6 +168,8 @@ data class IrTextSpan(
     val isFootnote: Boolean = false,
     val mathSource: String? = null,
     val mathFormat: IrMathFormat? = null,
+    val inlineImagePath: String? = null,
+    val inlineImageAlt: String? = null,
 )
 
 enum class IrMathFormat(
@@ -1372,8 +1374,18 @@ fun flattenIrInlines(inlines: List<IrInline>): Pair<String, List<IrTextSpan>> {
                 if (sb.length == start) continue
             }
             is IrInline.InlineImage -> {
-                if (inline.alt.isNotBlank()) {
-                    sb.append(inline.alt)
+                val placeholder = inline.alt.ifBlank { "\uFFFC" }
+                val start = sb.length
+                sb.append(placeholder)
+                if (inline.resourcePath.isNotBlank() && sb.length > start) {
+                    spans +=
+                        IrTextSpan(
+                            start = start,
+                            end = sb.length,
+                            style = IrInlineStyle(),
+                            inlineImagePath = inline.resourcePath,
+                            inlineImageAlt = inline.alt.takeIf { it.isNotBlank() },
+                        )
                 }
             }
             IrInline.LineBreak -> sb.append('\n')

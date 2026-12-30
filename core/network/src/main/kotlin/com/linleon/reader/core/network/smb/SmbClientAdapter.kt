@@ -98,6 +98,7 @@ class SmbjTransport : SmbTransport {
                 if (name == "." || name == "..") return@mapNotNull null
                 val childPath = if (normalized.isEmpty()) name else "$normalized/$name"
                 val isDir = (info.fileAttributes and FILE_ATTRIBUTE_DIRECTORY) != 0L
+                val lastModifiedMs = runCatching { info.lastWriteTime.toEpochMillis() }.getOrDefault(0L)
                 if (isDir) {
                     RemoteEntry(
                         id = "${profile.id}:$childPath",
@@ -105,6 +106,7 @@ class SmbjTransport : SmbTransport {
                         kind = RemoteEntryKind.DIRECTORY,
                         title = name,
                         pathOrUrl = childPath,
+                        lastModifiedEpochMs = lastModifiedMs,
                     )
                 } else {
                     val format = BookFormat.fromMimeOrName(null, name) ?: return@mapNotNull null
@@ -116,6 +118,7 @@ class SmbjTransport : SmbTransport {
                         pathOrUrl = childPath,
                         format = format,
                         sizeBytes = info.endOfFile,
+                        lastModifiedEpochMs = lastModifiedMs,
                     )
                 }
             }

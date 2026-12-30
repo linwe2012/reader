@@ -509,6 +509,9 @@
     <string name="sources_loading_catalog">Chargement du catalogue</string>
     <string name="sources_no_items">Aucun élément dans ce dossier ou flux</string>
     <string name="sources_load_next_page">Charger la page suivante</string>
+    <string name="sources_stats_items">%1$d éléments</string>
+    <string name="sources_stats_books">%1$d livres</string>
+    <string name="sources_stats_folders">%1$d dossiers</string>
     <string name="sources_downloaded">Téléchargé</string>
     <string name="sources_pause_download">Mettre en pause</string>
     <string name="sources_cancel_download">Annuler le téléchargement</string>

@@ -503,6 +503,9 @@
     <string name="sources_loading_catalog">カタログを読み込み中</string>
     <string name="sources_no_items">このフォルダまたはフィードに項目がありません</string>
     <string name="sources_load_next_page">次のページを読み込む</string>
+    <string name="sources_stats_items">%1$d 件</string>
+    <string name="sources_stats_books">%1$d 冊</string>
+    <string name="sources_stats_folders">%1$d フォルダ</string>
     <string name="sources_downloaded">ダウンロード済み</string>
     <string name="sources_pause_download">ダウンロードを一時停止</string>
     <string name="sources_cancel_download">ダウンロードをキャンセル</string>

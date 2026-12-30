@@ -1108,7 +1108,17 @@ pub fn parse_html_to_chapter_with_layout(
     let mut cur_depth: u8 = 0;
     let mut cur_block_style = BlockStyle::default();
     let mut cur_computed_style: Option<ComputedStyle> = None;
+    struct PendingBlockImage {
+        id: String,
+        resource_path: String,
+        alt: String,
+        caption: String,
+        width_px: u32,
+        height_px: u32,
+        size_record: Option<ImageSizeRecord>,
+    }
     let mut cur_inlines: Vec<Inline> = Vec::new();
+    let mut pending_block_image: Option<PendingBlockImage> = None;
 
     let mut dom_stack: Vec<DomFrame> = Vec::new();
     let mut wrapper_stack: Vec<OpenWrapper> = Vec::new();
@@ -1188,14 +1198,44 @@ pub fn parse_html_to_chapter_with_layout(
                          figure_image_block_idx: Option<usize>,
                          figure_image_count: u32,
                          doc_direction: WritingDirection,
-                         emit_typography: bool| {
+                         emit_typography: bool,
+                         image_size_records: &mut Vec<ImageSizeRecord>,
+                         pending_block_image: &mut Option<PendingBlockImage>| {
         trim_inlines(cur_inlines);
         if cur_inlines.is_empty() {
             cur_id.clear();
             *cur_block_style = BlockStyle::default();
             *cur_computed_style = None;
+            *pending_block_image = None;
             return;
         }
+        if cur_inlines.len() == 1 {
+            if let Some(pending) = pending_block_image.take() {
+                if let Inline::InlineImage { resource_path, .. } = &cur_inlines[0] {
+                    if *resource_path == pending.resource_path {
+                        let img_idx = blocks.len() as u32;
+                        blocks.push(Block::Image {
+                            id: pending.id,
+                            resource_path: pending.resource_path,
+                            alt: pending.alt,
+                            caption: pending.caption,
+                            width_px: pending.width_px,
+                            height_px: pending.height_px,
+                        });
+                        if let Some(mut rec) = pending.size_record {
+                            rec.block_index = img_idx;
+                            image_size_records.push(rec);
+                        }
+                        cur_inlines.clear();
+                        cur_id.clear();
+                        *cur_block_style = BlockStyle::default();
+                        *cur_computed_style = None;
+                        return;
+                    }
+                }
+            }
+        }
+        *pending_block_image = None;
         let inlines = std::mem::take(cur_inlines);
         let id = std::mem::take(cur_id);
         let mut style = *cur_block_style;
@@ -1460,6 +1500,8 @@ pub fn parse_html_to_chapter_with_layout(
                                         figure_image_count,
                                         doc_direction,
                                         emit_typography,
+                                        &mut image_size_records,
+                                        &mut pending_block_image,
                                     );
                                     blocks.push(Block::Math {
                                         id: std::mem::take(&mut math_id),
@@ -1518,6 +1560,8 @@ pub fn parse_html_to_chapter_with_layout(
                                         figure_image_count,
                                         doc_direction,
                                         emit_typography,
+                                        &mut image_size_records,
+                                        &mut pending_block_image,
                                     );
                                     if in_figure {
                                         figure_image_block_idx = Some(blocks.len());
@@ -1546,6 +1590,8 @@ pub fn parse_html_to_chapter_with_layout(
                                     figure_image_count,
                                     doc_direction,
                                     emit_typography,
+                                    &mut image_size_records,
+                                    &mut pending_block_image,
                                 );
                                 blocks.push(Block::Svg {
                                     id: std::mem::take(&mut svg_id),
@@ -1672,6 +1718,8 @@ pub fn parse_html_to_chapter_with_layout(
                             figure_image_count,
                             doc_direction,
                             emit_typography,
+                            &mut image_size_records,
+                            &mut pending_block_image,
                         );
                         in_figure = false;
                         figure_image_block_idx = None;
@@ -1698,6 +1746,8 @@ pub fn parse_html_to_chapter_with_layout(
                             figure_image_count,
                             doc_direction,
                             emit_typography,
+                            &mut image_size_records,
+                            &mut pending_block_image,
                         );
                         if in_footnote_aside > 0 {
                             in_footnote_aside -= 1;
@@ -1729,6 +1779,8 @@ pub fn parse_html_to_chapter_with_layout(
                                 figure_image_count,
                                 doc_direction,
                                 emit_typography,
+                                &mut image_size_records,
+                                &mut pending_block_image,
                             );
                             cur_kind = ContainerKind::Paragraph;
                         }
@@ -1753,6 +1805,8 @@ pub fn parse_html_to_chapter_with_layout(
                             figure_image_count,
                             doc_direction,
                             emit_typography,
+                            &mut image_size_records,
+                            &mut pending_block_image,
                         );
                         in_blockquote = in_blockquote.saturating_sub(1);
                         cur_kind = ContainerKind::Paragraph;
@@ -1777,6 +1831,8 @@ pub fn parse_html_to_chapter_with_layout(
                             figure_image_count,
                             doc_direction,
                             emit_typography,
+                            &mut image_size_records,
+                            &mut pending_block_image,
                         );
                         list_stack.pop();
                         cur_kind = ContainerKind::Paragraph;
@@ -2122,6 +2178,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     in_figure = true;
                     figure_image_block_idx = None;
@@ -2167,6 +2225,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     cur_kind = ContainerKind::FigCaption;
                     cur_id = attrs.get("id").cloned().unwrap_or_default();
@@ -2195,6 +2255,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     let epub_type = attrs
                         .get("epub:type")
@@ -2259,6 +2321,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     let level = tag_name.as_bytes()[1].saturating_sub(b'0').clamp(1, 6);
                     cur_kind = ContainerKind::Heading(level);
@@ -2292,6 +2356,8 @@ pub fn parse_html_to_chapter_with_layout(
                             figure_image_count,
                             doc_direction,
                             emit_typography,
+                            &mut image_size_records,
+                            &mut pending_block_image,
                         );
                         if !is_self_closing
                             && matches!(
@@ -2352,6 +2418,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     cur_kind = ContainerKind::Paragraph;
                     cur_computed_style = Some(el_style.clone());
@@ -2384,6 +2452,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     cur_kind = ContainerKind::ListItem;
                     cur_computed_style = Some(el_style.clone());
@@ -2413,6 +2483,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     if !is_self_closing && el_style.has_box_cues() {
                         let gid = next_group_id;
@@ -2464,6 +2536,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     if !is_self_closing && el_style.has_box_cues() {
                         let gid = next_group_id;
@@ -2507,6 +2581,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     if !is_self_closing && el_style.has_box_cues() {
                         let gid = next_group_id;
@@ -2550,6 +2626,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     cur_kind = ContainerKind::ListItem;
                     cur_computed_style = Some(el_style.clone());
@@ -2591,6 +2669,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     in_pre = true;
                     pre_buf.clear();
@@ -2616,6 +2696,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     blocks.push(Block::ThematicBreak);
                 }
@@ -2639,6 +2721,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     blocks.push(Block::PageBreak);
                 }
@@ -2673,18 +2757,16 @@ pub fn parse_html_to_chapter_with_layout(
                                 resource_path: resolved,
                                 alt,
                             });
-                        } else if cur_inlines.is_empty() {
+                        } else if in_figure && cur_inlines.is_empty() {
                             let img_idx = blocks.len();
-                            if in_figure {
-                                figure_image_block_idx = Some(img_idx);
-                                figure_image_count += 1;
-                                if let Some(fig_w) = wrapper_stack
-                                    .iter_mut()
-                                    .rev()
-                                    .find(|w| w.kind == LayoutGroupKind::Figure)
-                                {
-                                    fig_w.figure_image_count += 1;
-                                }
+                            figure_image_block_idx = Some(img_idx);
+                            figure_image_count += 1;
+                            if let Some(fig_w) = wrapper_stack
+                                .iter_mut()
+                                .rev()
+                                .find(|w| w.kind == LayoutGroupKind::Figure)
+                            {
+                                fig_w.figure_image_count += 1;
                             }
                             blocks.push(Block::Image {
                                 id: attrs.get("id").cloned().unwrap_or_default(),
@@ -2705,6 +2787,31 @@ pub fn parse_html_to_chapter_with_layout(
                                     image_size_records.push(rec);
                                 }
                             }
+                        } else if cur_inlines.is_empty() {
+                            let size_record = if emit_image_size {
+                                build_image_size_record(
+                                    blocks.len() as u32,
+                                    &el_style,
+                                    &attrs,
+                                    &wrapper_stack,
+                                    emit_groups,
+                                )
+                            } else {
+                                None
+                            };
+                            pending_block_image = Some(PendingBlockImage {
+                                id: attrs.get("id").cloned().unwrap_or_default(),
+                                resource_path: resolved.clone(),
+                                alt: alt.clone(),
+                                caption: attrs.get("title").cloned().unwrap_or_default(),
+                                width_px: parse_px_attr(attrs.get("width")),
+                                height_px: parse_px_attr(attrs.get("height")),
+                                size_record,
+                            });
+                            cur_inlines.push(Inline::InlineImage {
+                                resource_path: resolved,
+                                alt,
+                            });
                         } else {
                             cur_inlines.push(Inline::InlineImage {
                                 resource_path: resolved,
@@ -2733,6 +2840,8 @@ pub fn parse_html_to_chapter_with_layout(
                         figure_image_count,
                         doc_direction,
                         emit_typography,
+                        &mut image_size_records,
+                        &mut pending_block_image,
                     );
                     in_table = true;
                     in_thead = false;
@@ -2966,6 +3075,8 @@ pub fn parse_html_to_chapter_with_layout(
         figure_image_count,
         doc_direction,
         emit_typography,
+        &mut image_size_records,
+        &mut pending_block_image,
     );
 
     // Close any unclosed wrappers cleanly at chapter end

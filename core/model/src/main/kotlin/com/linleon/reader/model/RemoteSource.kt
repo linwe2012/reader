@@ -48,6 +48,7 @@ data class RemoteEntry(
     val pathOrUrl: String,
     val format: BookFormat? = null,
     val sizeBytes: Long = 0L,
+    val lastModifiedEpochMs: Long = 0L,
     val checksumSha256: String? = null,
     val coverUrl: String? = null,
     val series: String? = null,

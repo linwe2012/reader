@@ -509,6 +509,9 @@
     <string name="sources_loading_catalog">正在加载书库</string>
     <string name="sources_no_items">此文件夹或目录中没有内容</string>
     <string name="sources_load_next_page">加载下一页</string>
+    <string name="sources_stats_items">%1$d 项</string>
+    <string name="sources_stats_books">%1$d 本书</string>
+    <string name="sources_stats_folders">%1$d 个文件夹</string>
     <string name="sources_downloaded">已下载</string>
     <string name="sources_pause_download">暂停下载</string>
     <string name="sources_cancel_download">取消下载</string>

@@ -519,6 +519,9 @@
     <string name="sources_loading_catalog">Loading catalog</string>
     <string name="sources_no_items">No items in this folder or feed</string>
     <string name="sources_load_next_page">Load next page</string>
+    <string name="sources_stats_items">%1$d items</string>
+    <string name="sources_stats_books">%1$d books</string>
+    <string name="sources_stats_folders">%1$d folders</string>
     <string name="sources_downloaded">Downloaded</string>
     <string name="sources_pause_download">Pause download</string>
     <string name="sources_cancel_download">Cancel download</string>

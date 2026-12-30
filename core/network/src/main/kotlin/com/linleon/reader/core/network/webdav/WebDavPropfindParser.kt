@@ -8,6 +8,8 @@ import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.IOException
 import java.io.StringReader
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import javax.xml.parsers.DocumentBuilderFactory
 
 /** Namespace-agnostic parser for WebDAV `207 Multi-Status` PROPFIND XML responses. */
@@ -79,6 +81,12 @@ internal object WebDavPropfindParser {
     ): RemoteEntry? {
         val displayName = childText(prop, "displayname").orEmpty()
         val contentLength = childText(prop, "getcontentlength")?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        val lastModifiedMs =
+            childText(prop, "getlastmodified")?.let { rawDate ->
+                runCatching {
+                    ZonedDateTime.parse(rawDate, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+                }.getOrNull()
+            } ?: 0L
         val contentType = childText(prop, "getcontenttype")
         val resourceType = directChildren(prop, "resourcetype").firstOrNull()
         val isCollection = resourceType != null && directChildren(resourceType, "collection").isNotEmpty()
@@ -94,6 +102,7 @@ internal object WebDavPropfindParser {
                 kind = RemoteEntryKind.DIRECTORY,
                 title = effectiveName,
                 pathOrUrl = dirUrl,
+                lastModifiedEpochMs = lastModifiedMs,
             )
         } else {
             val format =
@@ -109,6 +118,7 @@ internal object WebDavPropfindParser {
                     pathOrUrl = fileUrl,
                     format = resolvedFormat,
                     sizeBytes = contentLength,
+                    lastModifiedEpochMs = lastModifiedMs,
                 )
             }
         }
