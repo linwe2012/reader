@@ -1452,7 +1452,7 @@ fun TextBookReaderView(
                     var proceduralController by remember { mutableStateOf<PageTurnController?>(null) }
 
                     LaunchedEffect(controller, pages, textWindow, pageLayoutReady) {
-                        controller.jumpToLine = { line, charOffset, _ ->
+                        controller.jumpToLine = { line, charOffset, onlyIfOffscreen ->
                             if (!pageLayoutReady) {
                                 pendingJumpLine = line
                                 pendingJumpCharOffset = charOffset
@@ -1470,7 +1470,9 @@ fun TextBookReaderView(
                                 val target = resolvePageForAnchor(pages, line, charOffset).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
                                 anchorLine = line
                                 anchorCharOffset = charOffset
-                                scope.launch { pagerState.scrollToPage(target) }
+                                if (!onlyIfOffscreen || target != pagerState.currentPage) {
+                                    scope.launch { pagerState.scrollToPage(target) }
+                                }
                             }
                         }
                         controller.jumpToProgression = { prog ->
@@ -1830,6 +1832,12 @@ fun TextBookReaderView(
                             captureSignature = captureSignature,
                             pageContent = renderPagedTextPage,
                             onPageCommitted = { committed ->
+                                if (committed != pagerState.currentPage) {
+                                    latestOnUserInteraction?.invoke()
+                                    if (latestIsTtsPlayerActive) {
+                                        latestOnUserScrollDuringTts?.invoke()
+                                    }
+                                }
                                 scope.launch { pagerState.scrollToPage(committed) }
                             },
                             controllerRef = { proceduralController = it },
@@ -1843,6 +1851,7 @@ fun TextBookReaderView(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
+                                    .nestedScroll(textureScrollConnection)
                                     .readerBackgroundTexture(
                                         baseColor = palette.backgroundColor,
                                         texture = settings.backgroundTexture,

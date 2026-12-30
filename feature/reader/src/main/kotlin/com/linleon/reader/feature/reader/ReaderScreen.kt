@@ -431,14 +431,31 @@ fun ReaderScreen(
         if (isTtsPlayerActive && ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 650L) {
             val sentenceLoc = activeTtsSentence?.locator
             if (sentenceLoc != null) {
+                val isPaginated = state.settings.readingMode != ReadingMode.CONTINUOUS_VERTICAL
                 val movedAway =
                     if (state.analyzedTextBook != null) {
                         val curLine = locator.href.removePrefix("line:").toIntOrNull()
                         val ttsLine = sentenceLoc.href.removePrefix("line:").toIntOrNull()
-                        curLine != null && ttsLine != null && kotlin.math.abs(curLine - ttsLine) > 6
+                        if (isPaginated) {
+                            (curLine != null && ttsLine != null && curLine != ttsLine) ||
+                                (
+                                    locator.position != null &&
+                                        sentenceLoc.position != null &&
+                                        kotlin.math.abs(locator.position!! - sentenceLoc.position!!) > 40
+                                )
+                        } else {
+                            curLine != null && ttsLine != null && kotlin.math.abs(curLine - ttsLine) > 6
+                        }
                     } else {
+                        val progThreshold = if (isPaginated) 0.002 else 0.03
                         locator.href != sentenceLoc.href ||
-                            kotlin.math.abs((locator.progression ?: 0.0) - (sentenceLoc.progression ?: 0.0)) > 0.03
+                            (
+                                isPaginated &&
+                                    locator.position != null &&
+                                    sentenceLoc.position != null &&
+                                    locator.position != sentenceLoc.position
+                            ) ||
+                            kotlin.math.abs((locator.progression ?: 0.0) - (sentenceLoc.progression ?: 0.0)) > progThreshold
                     }
                 if (movedAway) {
                     ttsAutoFollow = false
@@ -1010,6 +1027,7 @@ fun ReaderScreen(
         when (action) {
             ReaderAction.NONE -> Unit
             ReaderAction.PREVIOUS_PAGE -> {
+                pauseTtsAutoFollow()
                 when {
                     isComicBook -> comicNavigatorController.goBackward()
                     isNativeTextRender -> textNavigatorController.goBackward()
@@ -1017,6 +1035,7 @@ fun ReaderScreen(
                 }
             }
             ReaderAction.NEXT_PAGE -> {
+                pauseTtsAutoFollow()
                 when {
                     isComicBook -> comicNavigatorController.goForward()
                     isNativeTextRender -> textNavigatorController.goForward()
