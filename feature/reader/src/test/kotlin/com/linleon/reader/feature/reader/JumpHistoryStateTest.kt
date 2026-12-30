@@ -21,7 +21,13 @@ class JumpHistoryStateTest {
         assertEquals(2, state.depth)
         assertEquals(JumpOriginKind.SEARCH, state.latest?.kind)
         assertEquals("ch5.xhtml", state.latest?.locator?.href)
-        assertEquals("ch1.xhtml", state.entries.first().locator.href)
+        assertEquals(
+            "ch1.xhtml",
+            state.entries
+                .first()
+                .locator
+                .href,
+        )
     }
 
     @Test
