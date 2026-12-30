@@ -931,4 +931,49 @@ class PageTurnEngineTest {
             synth.release()
         }
     }
+
+    @Test
+    fun pageTurnController_syncExternalState_rebasesAndCancelsActiveTurnOnWindowShift() {
+        val commits = mutableListOf<Int>()
+        val controller =
+            PageTurnController(
+                initialPage = 29,
+                totalPages = 40,
+                initialStyle = PageTurnStyle.PHYSICAL_CURL,
+                onPageCommitted = { commits += it },
+            )
+        controller.updateViewport(1080f, 2400f)
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT))
+        assertTrue(controller.isActive)
+
+        // Window shift rebases current page from 29 -> 17 while new pageCount (42) is still > 29.
+        controller.syncExternalState(page = 17, total = 42, forceRebase = true)
+        assertEquals(17, controller.currentPage)
+        assertFalse(controller.isActive)
+
+        // Stepping frames after rebase must not commit the stale pre-shift page (30).
+        repeat(30) { controller.stepFrame(1f / 60f) }
+        assertTrue(commits.isEmpty())
+    }
+
+    @Test
+    fun pageTurnController_syncExternalState_cancelsActiveTurnOnNonAdjacentJump() {
+        val commits = mutableListOf<Int>()
+        val controller =
+            PageTurnController(
+                initialPage = 29,
+                totalPages = 40,
+                initialStyle = PageTurnStyle.PHYSICAL_CURL,
+                onPageCommitted = { commits += it },
+            )
+        controller.updateViewport(1080f, 2400f)
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT))
+        assertTrue(controller.isActive)
+
+        controller.syncExternalState(page = 17, total = 42, forceRebase = false)
+        assertEquals(17, controller.currentPage)
+        assertFalse(controller.isActive)
+        repeat(30) { controller.stepFrame(1f / 60f) }
+        assertTrue(commits.isEmpty())
+    }
 }

@@ -146,10 +146,12 @@ object ReaderStyleMapper {
                 appendLine("  background-attachment: ${if (scrollTextureWithText) "local" else "fixed"} !important;")
             }
             appendLine("  color: var(--reader-fg) !important;")
-            appendLine("  padding-left: var(--reader-pad-x) !important;")
-            appendLine("  padding-right: var(--reader-pad-x) !important;")
-            appendLine("  padding-top: var(--reader-pad-y) !important;")
-            appendLine("  padding-bottom: var(--reader-pad-y) !important;")
+            if (isVerticalScroll) {
+                appendLine("  padding-left: var(--reader-pad-x) !important;")
+                appendLine("  padding-right: var(--reader-pad-x) !important;")
+                appendLine("  padding-top: var(--reader-pad-y) !important;")
+                appendLine("  padding-bottom: var(--reader-pad-y) !important;")
+            }
             if (!settings.publisherStyles) {
                 val activeFamily = escapeCssString(selectedFont?.displayName ?: settings.fontFamily)
                 val fallbackGeneric = SystemFontCatalog.cssFallbackGeneric(activeFamily)

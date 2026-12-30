@@ -159,12 +159,17 @@ class PageTurnController(
     fun syncExternalState(
         page: Int,
         total: Int,
+        forceRebase: Boolean = false,
     ) {
         pageCount = total.coerceAtLeast(1)
         val clamped = page.coerceIn(0, pageCount - 1)
-        if (!isActive && clamped != currentPage) {
+        val isNonAdjacentJump = kotlin.math.abs(clamped - currentPage) > 1
+        if (forceRebase && clamped != currentPage) {
             currentPage = clamped
-        } else if (clamped != currentPage && currentPage >= pageCount) {
+            cancelActiveTurn()
+        } else if (!isActive && clamped != currentPage) {
+            currentPage = clamped
+        } else if (clamped != currentPage && (currentPage >= pageCount || isNonAdjacentJump)) {
             currentPage = clamped
             cancelActiveTurn()
         }

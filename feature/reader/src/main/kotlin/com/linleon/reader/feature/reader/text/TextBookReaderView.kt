@@ -1285,7 +1285,7 @@ fun TextBookReaderView(
                             )
                         }
 
-                    var anchorLine by rememberSaveable(initialLocator?.href, textWindow?.startLineIndex) {
+                    var anchorLine by rememberSaveable(initialLocator?.href) {
                         mutableIntStateOf(
                             initialLocator
                                 ?.href
@@ -1296,7 +1296,7 @@ fun TextBookReaderView(
                                 ?: 0,
                         )
                     }
-                    var anchorCharOffset by rememberSaveable(initialLocator?.href, initialLocator?.position, textWindow?.startLineIndex) {
+                    var anchorCharOffset by rememberSaveable(initialLocator?.href, initialLocator?.position) {
                         mutableIntStateOf(initialLocator?.position ?: 0)
                     }
                     var pendingJumpLine by remember { mutableStateOf<Int?>(null) }
@@ -1320,8 +1320,11 @@ fun TextBookReaderView(
                             )
                         }
 
+                    var proceduralController by remember { mutableStateOf<PageTurnController?>(null) }
+
                     LaunchedEffect(analyzedBook.blocks, metrics) {
                         val wasInitialLayout = !pageLayoutReady
+                        val pageBeforeRepaginate = pagerState.currentPage
                         val repaginated =
                             if (pages.isNotEmpty() &&
                                 paginationInput.blocks === analyzedBook.blocks &&
@@ -1362,6 +1365,17 @@ fun TextBookReaderView(
                             }
                             return@LaunchedEffect
                         }
+                        val turnedDuringRepaginate =
+                            !wasInitialLayout &&
+                                requestedLine == null &&
+                                requestedProgression == null &&
+                                pagerState.currentPage != pageBeforeRepaginate
+                        val liveTurnedPage =
+                            if (turnedDuringRepaginate) pages.getOrNull(pagerState.currentPage) else null
+                        if (liveTurnedPage != null) {
+                            anchorLine = liveTurnedPage.firstLineIndex
+                            anchorCharOffset = liveTurnedPage.charOffsetInLine
+                        }
                         val targetLine = requestedLine ?: anchorLine
                         val targetChar = if (pendingJumpLine != null) pendingJumpCharOffset else anchorCharOffset
                         val targetPage =
@@ -1375,7 +1389,7 @@ fun TextBookReaderView(
                         val isExplicitJump = pendingJumpLine != null || pendingJumpProgression != null
                         val shouldScroll = pagerState.currentPage != targetPage
                         if (pagerState.settledPage != targetPage) {
-                            anchorUpdateGate.expectReflowTarget(targetPage, preserveAnchor = !isExplicitJump)
+                            anchorUpdateGate.expectReflowTarget(targetPage, preserveAnchor = !isExplicitJump && !turnedDuringRepaginate)
                         } else {
                             anchorUpdateGate.clearExpectedReflowTarget()
                         }
@@ -1390,6 +1404,7 @@ fun TextBookReaderView(
                             pendingJumpCharOffset = 0
                             pendingJumpProgression = null
                         }
+                        proceduralController?.syncExternalState(targetPage, repaginated.size, forceRebase = true)
                         if (shouldScroll) {
                             pagerState.scrollToPage(targetPage)
                         }
@@ -1451,7 +1466,7 @@ fun TextBookReaderView(
                         }
                     }
 
-                    var proceduralController by remember { mutableStateOf<PageTurnController?>(null) }
+
 
                     LaunchedEffect(controller, pages, textWindow, pageLayoutReady) {
                         controller.jumpToLine = { line, charOffset, onlyIfOffscreen ->
@@ -1835,6 +1850,8 @@ fun TextBookReaderView(
                                     textWindow,
                                 )
                             }
+                        val latestPages by rememberUpdatedState(pages)
+                        val stagePages = pages
                         PageTurnStage(
                             pageCount = pages.size,
                             pagesIdentity = pages,
@@ -1847,6 +1864,7 @@ fun TextBookReaderView(
                             captureSignature = captureSignature,
                             pageContent = renderPagedTextPage,
                             onPageCommitted = { committed ->
+                                if (latestPages !== stagePages) return@PageTurnStage
                                 if (committed != pagerState.currentPage) {
                                     latestOnUserInteraction?.invoke()
                                     if (latestIsTtsPlayerActive) {

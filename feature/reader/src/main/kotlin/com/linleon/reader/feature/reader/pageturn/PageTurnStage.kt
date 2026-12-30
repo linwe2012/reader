@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -400,8 +401,11 @@ internal fun PageTurnStage(
         controller.speedMultiplier = speedMultiplier
     }
 
-    LaunchedEffect(currentPage, safePageCount) {
-        controller.syncExternalState(currentPage, safePageCount)
+    var lastSyncedPagesIdentity by remember { mutableStateOf(pagesIdentity) }
+    LaunchedEffect(currentPage, safePageCount, pagesIdentity) {
+        val pagesChanged = lastSyncedPagesIdentity !== pagesIdentity
+        lastSyncedPagesIdentity = pagesIdentity
+        controller.syncExternalState(currentPage, safePageCount, forceRebase = pagesChanged)
         frameTick++
     }
 
