@@ -43,7 +43,6 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
-import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
@@ -73,6 +72,7 @@ fun HeadingRulesSheet(
     fallbackFileName: String,
     initialConfig: HeadingRuleConfig,
     hasManualTitleOverride: Boolean,
+    currentTitle: String = fallbackFileName,
     llmResult: LlmSuggestionResult?,
     onApplyConfig: (HeadingRuleConfig) -> Unit,
     onApplySuggestedTitle: (String) -> Unit,
@@ -89,7 +89,7 @@ fun HeadingRulesSheet(
     var draft by remember(initialConfig) { mutableStateOf(initialConfig) }
     val preview =
         remember(rawText, format, fallbackFileName, draft) {
-            TextBookAnalyzer.preview(rawText, format, fallbackFileName, draft)
+            TextBookAnalyzer.preview(rawText, format, fallbackFileName, draft.copy(suggestTitleEnabled = true))
         }
     val baseChrome = chrome ?: rememberMaterialQuietChrome()
     val aiReady = aiAvailability?.isAvailable == true
@@ -148,6 +148,7 @@ fun HeadingRulesSheet(
                     HeadingRulesControls(
                         draft = draft,
                         preview = preview,
+                        currentTitle = currentTitle,
                         hasManualTitleOverride = hasManualTitleOverride,
                         llmResult = llmResult,
                         aiReady = aiReady,
@@ -240,6 +241,7 @@ fun HeadingRulesSheet(
 private fun HeadingRulesControls(
     draft: HeadingRuleConfig,
     preview: HeadingPreviewResult,
+    currentTitle: String,
     hasManualTitleOverride: Boolean,
     llmResult: LlmSuggestionResult?,
     aiReady: Boolean,
@@ -262,41 +264,40 @@ private fun HeadingRulesControls(
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(stringResource(UiR.string.headings_suggest_title), style = MaterialTheme.typography.bodyMedium, color = inkColor)
-            QuietSoftSwitch(
-                checked = draft.suggestTitleEnabled,
-                onCheckedChange = { onDraftChange(draft.copy(suggestTitleEnabled = it)) },
-                chrome = chrome,
+            Text(
+                text = stringResource(UiR.string.headings_current_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = inkColor,
             )
-        }
-        val suggestedTitle = preview.suggestedTitle
-        if (draft.suggestTitleEnabled && !suggestedTitle.isNullOrBlank()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text =
-                        if (hasManualTitleOverride) {
-                            stringResource(UiR.string.headings_manual_title_kept, suggestedTitle)
-                        } else {
-                            stringResource(UiR.string.headings_suggested_title, suggestedTitle)
-                        },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (!hasManualTitleOverride) {
+            Text(
+                text = currentTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = inkColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val suggestedTitle = preview.suggestedTitle
+            if (!suggestedTitle.isNullOrBlank() && suggestedTitle != currentTitle) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = suggestedTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = mutedColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = { onApplySuggestedTitle(suggestedTitle) }) {
-                        Text(stringResource(UiR.string.headings_use_title), color = accentColor)
+                        Text(stringResource(UiR.string.headings_replace_title), color = accentColor)
                     }
                 }
             }

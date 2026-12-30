@@ -1516,4 +1516,6 @@
     <string name="reader_auto_scroll_pause_on_touch_sub">手動スクロール時に自動で一時停止</string>
     <string name="reader_auto_scroll_keep_screen_on">画面をオンに保つ</string>
     <string name="reader_auto_scroll_keep_screen_on_sub">自動スクロール中のスリープを防ぐ</string>
+    <string name="headings_current_title">タイトル</string>
+    <string name="headings_replace_title">タイトルを置換</string>
 </resources>

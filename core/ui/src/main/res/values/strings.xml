@@ -1522,4 +1522,6 @@
     <string name="reader_auto_scroll_pause_on_touch_sub">Pause automatically when you scroll manually</string>
     <string name="reader_auto_scroll_keep_screen_on">Keep screen on</string>
     <string name="reader_auto_scroll_keep_screen_on_sub">Prevent screen sleep while auto-scrolling</string>
+    <string name="headings_current_title">Title</string>
+    <string name="headings_replace_title">Replace title</string>
 </resources>

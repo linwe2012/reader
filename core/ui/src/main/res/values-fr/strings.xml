@@ -1522,4 +1522,6 @@
     <string name="reader_auto_scroll_pause_on_touch_sub">Mettre en pause lors d\'un défilement manuel</string>
     <string name="reader_auto_scroll_keep_screen_on">Garder l\'écran allumé</string>
     <string name="reader_auto_scroll_keep_screen_on_sub">Empêcher la mise en veille pendant le défilement</string>
+    <string name="headings_current_title">Titre</string>
+    <string name="headings_replace_title">Remplacer le titre</string>
 </resources>

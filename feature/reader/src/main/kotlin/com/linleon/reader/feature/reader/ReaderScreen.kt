@@ -2694,6 +2694,7 @@ fun ReaderScreen(
                     rawText = state.rawText,
                     format = book.format,
                     fallbackFileName = book.title,
+                    currentTitle = book.effectiveTitle,
                     initialConfig = headingRuleConfig,
                     hasManualTitleOverride = !book.titleOverride.isNullOrBlank(),
                     llmResult = state.llmSuggestionResult,

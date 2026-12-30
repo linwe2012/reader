@@ -1522,4 +1522,6 @@
     <string name="reader_auto_scroll_pause_on_touch_sub">Pausar automáticamente al desplazar manualmente</string>
     <string name="reader_auto_scroll_keep_screen_on">Mantener pantalla encendida</string>
     <string name="reader_auto_scroll_keep_screen_on_sub">Evitar que la pantalla se apague al desplazarse</string>
+    <string name="headings_current_title">Título</string>
+    <string name="headings_replace_title">Reemplazar título</string>
 </resources>
