@@ -10,8 +10,9 @@ keywords = ["ebook", "epub", "mobi", "parser", "ir"]
 categories = ["parsing", "text-processing", "encoding"]
 
 [features]
-default = ["parser"]
+default = ["parser", "search"]
 parser = ["epub", "mobi", "markdown", "txt"]
+search = ["dep:regex"]
 epub = ["dep:zip", "dep:quick-xml", "dep:encoding_rs", "dep:flate2"]
 mobi = ["txt", "dep:quick-xml"]
 markdown = ["txt", "dep:pulldown-cmark"]
@@ -29,6 +30,7 @@ render = [
 encoding_rs = { version = "0.8", optional = true }
 flate2 = { version = "1", optional = true }
 quick-xml = { version = "0.37", optional = true }
+regex = { version = "1", optional = true }
 zip = { version = "2.2", default-features = false, features = ["deflate"], optional = true }
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"], optional = true }
 pulldown-cmark = { version = "0.13", default-features = false, optional = true }

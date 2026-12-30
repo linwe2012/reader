@@ -7,7 +7,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import org.json.JSONArray
 import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
@@ -43,6 +42,7 @@ import com.linleon.reader.model.flattenIrInlines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import java.io.Closeable
 import java.io.File
 import java.nio.ByteBuffer
@@ -500,7 +500,47 @@ class NativeBookIrSession private constructor(
             IrBlock.ThematicBreak, IrBlock.PageBreak -> null
         }
 
-    /** Searches across all chapters (using disk/memory cache) with bounded memory. */
+    /**
+     * Runs a customizable search (literal, whole-word, regex, title-only or block-scoped,
+     * chapter-ranged, and field-masked) directly inside the Rust IR engine using its
+     * persistent per-book in-memory search index.
+     */
+    fun search(query: IrSearchQuery): IrSearchResponse {
+        val trimmed = query.query.trim()
+        if (trimmed.isEmpty() || query.maxResults <= 0 || closed) return IrSearchResponse()
+        if (handle == 0L || !NativeBookIrBridge.isAvailable) {
+            return IrSearchResponse(errorMessage = "Native IR search unavailable")
+        }
+        val json =
+            synchronized(this) {
+                if (closed || handle == 0L) {
+                    null
+                } else {
+                    NativeBookIrBridge.nativeSearchBook(
+                        handle = handle,
+                        query = trimmed,
+                        mode = query.mode.code,
+                        caseSensitive = query.caseSensitive,
+                        wholeWord = query.wholeWord,
+                        scopeMask = query.scopeMask,
+                        includeFields = query.includeFields,
+                        chapterStart = query.chapterStart ?: -1,
+                        chapterEnd = query.chapterEnd ?: -1,
+                        maxResults = query.maxResults,
+                        snippetRadius = query.snippetRadius,
+                        charsPerPage = query.charsPerPage,
+                    )
+                }
+            } ?: return IrSearchResponse()
+        return parseNativeSearchResponse(
+            json = json,
+            chapterStartLine = ::chapterStartLine,
+            chapterEndLineExclusive = ::chapterEndLineExclusive,
+            totalVirtualLines = totalVirtualLines,
+        )
+    }
+
+    /** Searches across all chapters via the Rust IR engine (with Kotlin fallback if JNI is unavailable). */
     fun searchAll(
         query: String,
         maxResults: Int = DEFAULT_SEARCH_MAX_RESULTS,
@@ -511,6 +551,24 @@ class NativeBookIrSession private constructor(
         if (needle.isEmpty() || maxResults <= 0 || closed) return emptyList()
         val hasNonAscii = needle.any { it.code > 0x7F }
         if (!hasNonAscii && needle.length < 2) return emptyList()
+        if (isCancelled()) return emptyList()
+
+        if (handle != 0L && NativeBookIrBridge.isAvailable) {
+            val response =
+                search(
+                    IrSearchQuery(
+                        query = needle,
+                        mode = IrSearchMode.LITERAL,
+                        scopeMask = IrSearchScope.ALL_TEXT,
+                        includeFields = IrSearchFields.DEFAULT_UI,
+                        maxResults = maxResults,
+                        snippetRadius = snippetRadius,
+                    ),
+                )
+            if (response.errorMessage == null) {
+                return response.hits.map(IrSearchHit::toTextBookSearchHit)
+            }
+        }
 
         val hits = mutableListOf<TextBookSearchHit>()
         val denom = (totalVirtualLines - 1).coerceAtLeast(1).toDouble()

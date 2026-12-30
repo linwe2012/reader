@@ -46,6 +46,22 @@ object NativeBookIrBridge {
     external fun nativeListFontFaces(handle: Long): String?
 
     @JvmStatic
+    external fun nativeSearchBook(
+        handle: Long,
+        query: String,
+        mode: Int,
+        caseSensitive: Boolean,
+        wholeWord: Boolean,
+        scopeMask: Int,
+        includeFields: Int,
+        chapterStart: Int,
+        chapterEnd: Int,
+        maxResults: Int,
+        snippetRadius: Int,
+        charsPerPage: Int,
+    ): String?
+
+    @JvmStatic
     external fun nativeRenderSvg(
         svgXml: String,
         maxWidthPx: Int,

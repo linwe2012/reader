@@ -29,6 +29,9 @@ pub use parser::OpenedBook;
 #[cfg(feature = "render")]
 pub mod render;
 
+#[cfg(feature = "search")]
+pub mod search;
+
 /// Format recognized by the Rust parser engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

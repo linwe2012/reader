@@ -8,17 +8,23 @@ use jni::sys::{jboolean, jfloat, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
 use reader_ir_core::codec::{encode_chapter_with_layout, encode_manifest};
 use reader_ir_core::render::{render_math_to_rgba_blob, render_svg_to_rgba_blob};
+use reader_ir_core::search::{search_fields, BookSearchIndex, SearchMode, SearchQuery};
 use reader_ir_core::{BookFormatKind, MathFormat, OpenedBook, RendererCapabilities};
 
+struct BookEntry {
+    book: OpenedBook,
+    search_index: BookSearchIndex,
+}
+
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-static BOOKS: OnceLock<Mutex<HashMap<i64, Arc<Mutex<OpenedBook>>>>> = OnceLock::new();
+static BOOKS: OnceLock<Mutex<HashMap<i64, Arc<Mutex<BookEntry>>>>> = OnceLock::new();
 static LAST_ERROR: OnceLock<Mutex<String>> = OnceLock::new();
 
-fn books_map() -> &'static Mutex<HashMap<i64, Arc<Mutex<OpenedBook>>>> {
+fn books_map() -> &'static Mutex<HashMap<i64, Arc<Mutex<BookEntry>>>> {
     BOOKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn get_book(handle: i64) -> Result<Arc<Mutex<OpenedBook>>, String> {
+fn get_book(handle: i64) -> Result<Arc<Mutex<BookEntry>>, String> {
     let map = books_map()
         .lock()
         .map_err(|_| "Book handle registry lock poisoned".to_string())?;
@@ -61,7 +67,13 @@ fn open_book_internal(
         Ok(book) => {
             let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut map) = books_map().lock() {
-                map.insert(handle, Arc::new(Mutex::new(book)));
+                map.insert(
+                    handle,
+                    Arc::new(Mutex::new(BookEntry {
+                        book,
+                        search_index: BookSearchIndex::new(),
+                    })),
+                );
                 handle
             } else {
                 set_last_error("Book handle registry lock poisoned");
@@ -119,7 +131,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         }
     };
     let bytes = match book_arc.lock() {
-        Ok(book) => encode_manifest(book.manifest()),
+        Ok(entry) => encode_manifest(entry.book.manifest()),
         Err(_) => {
             set_last_error("Book lock poisoned");
             return JByteArray::default();
@@ -151,7 +163,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
     };
     let mask = feature_mask.max(0) as u32;
     let bytes = match book_arc.lock() {
-        Ok(mut book) => match book.load_chapter_with_layout(chapter_index as u32, mask) {
+        Ok(mut entry) => match entry.book.load_chapter_with_layout(chapter_index as u32, mask) {
             Ok((chapter, layout)) => encode_chapter_with_layout(&chapter, layout.as_ref()),
             Err(e) => {
                 set_last_error(e);
@@ -190,7 +202,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         }
     };
     let bytes = match book_arc.lock() {
-        Ok(mut book) => match book.load_resource(&res_str) {
+        Ok(mut entry) => match entry.book.load_resource(&res_str) {
             Ok(data) => data,
             Err(e) => {
                 set_last_error(e);
@@ -284,7 +296,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
         }
     };
     let faces = match book_arc.lock() {
-        Ok(mut book) => book.list_font_faces(),
+        Ok(mut entry) => entry.book.list_font_faces(),
         Err(_) => {
             set_last_error("Book lock poisoned");
             return env.new_string("[]").unwrap_or_default();
@@ -323,6 +335,147 @@ fn push_json_escaped(out: &mut String, s: &str) {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c => out.push(c),
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeSearchBook<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    query: JString<'local>,
+    mode: jint,
+    case_sensitive: jboolean,
+    whole_word: jboolean,
+    scope_mask: jint,
+    include_fields: jint,
+    chapter_start: jint,
+    chapter_end: jint,
+    max_results: jint,
+    snippet_radius: jint,
+    chars_per_page: jint,
+) -> JString<'local> {
+    let query_str: String = match env.get_string(&query) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            set_last_error(format!("Invalid search query string: {e}"));
+            return env.new_string("").unwrap_or_default();
+        }
+    };
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string("").unwrap_or_default();
+        }
+    };
+    let fields = include_fields.max(0) as u32;
+    let req = SearchQuery {
+        query: query_str,
+        mode: SearchMode::from_u8(mode.clamp(0, 255) as u8),
+        case_sensitive: case_sensitive == JNI_TRUE,
+        whole_word: whole_word == JNI_TRUE,
+        scope_mask: scope_mask.max(0) as u32,
+        include_fields: fields,
+        chapter_start: if chapter_start >= 0 {
+            Some(chapter_start as u32)
+        } else {
+            None
+        },
+        chapter_end: if chapter_end >= 0 {
+            Some(chapter_end as u32)
+        } else {
+            None
+        },
+        max_results: max_results.max(0) as usize,
+        snippet_radius: snippet_radius.max(0) as usize,
+        chars_per_page: if chars_per_page > 0 {
+            chars_per_page as u32
+        } else {
+            SearchQuery::DEFAULT_CHARS_PER_PAGE
+        },
+    };
+
+    let result = match book_arc.lock() {
+        Ok(mut entry) => {
+            let BookEntry { book, search_index } = &mut *entry;
+            book.search_with_index(&req, search_index)
+        }
+        Err(_) => Err("Book lock poisoned".to_string()),
+    };
+
+    match result {
+        Ok(res) => {
+            use std::fmt::Write;
+            let want_ch = (fields & search_fields::CHAPTER_TITLE) != 0;
+            let want_sec = (fields & search_fields::SECTION_HEADING) != 0;
+            let want_snip = (fields & search_fields::SNIPPET) != 0;
+            let want_kind = (fields & search_fields::BLOCK_KIND) != 0;
+            let want_page = (fields & search_fields::PAGE_ESTIMATE) != 0;
+
+            let mut json = String::with_capacity(res.hits.len() * 160 + 96);
+            let _ = write!(
+                json,
+                "{{\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"hits\":[",
+                res.has_more, res.total_virtual_pages, res.chapters_searched
+            );
+            for (idx, hit) in res.hits.iter().enumerate() {
+                if idx > 0 {
+                    json.push(',');
+                }
+                let _ = write!(
+                    json,
+                    "{{\"ch\":{},\"slot\":{},\"slots\":{},\"off\":{},\"len\":{}",
+                    hit.chapter_index,
+                    hit.slot_index,
+                    hit.slot_count,
+                    hit.char_offset_utf16,
+                    hit.match_len_utf16
+                );
+                if want_ch {
+                    json.push_str(",\"chTitle\":\"");
+                    push_json_escaped(&mut json, &hit.chapter_title);
+                    json.push('"');
+                }
+                if want_sec {
+                    json.push_str(",\"sec\":\"");
+                    push_json_escaped(&mut json, &hit.section_heading);
+                    json.push('"');
+                }
+                if want_snip {
+                    json.push_str(",\"snip\":\"");
+                    push_json_escaped(&mut json, &hit.snippet);
+                    let _ = write!(
+                        json,
+                        "\",\"mStart\":{},\"mEnd\":{}",
+                        hit.match_start_utf16, hit.match_end_utf16
+                    );
+                }
+                if want_kind {
+                    let _ = write!(json, ",\"kind\":\"{}\"", hit.block_kind.as_str());
+                }
+                if want_page {
+                    let _ = write!(
+                        json,
+                        ",\"page\":{},\"prog\":{:.6}",
+                        hit.virtual_page, hit.progression
+                    );
+                }
+                json.push('}');
+            }
+            json.push_str("]}");
+            env.new_string(json).unwrap_or_default()
+        }
+        Err(err) => {
+            set_last_error(&err);
+            let mut json = String::with_capacity(err.len() + 16);
+            json.push_str("{\"error\":\"");
+            push_json_escaped(&mut json, &err);
+            json.push_str("\"}");
+            env.new_string(json).unwrap_or_default()
         }
     }
 }

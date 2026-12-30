@@ -12,4 +12,4 @@ doctest = false
 
 [dependencies]
 jni = "0.21"
-reader_ir_core = { package = "reader-ir", path = "../reader-ir", features = ["parser", "render"] }
+reader_ir_core = { package = "reader-ir", path = "../reader-ir", features = ["parser", "render", "search"] }
