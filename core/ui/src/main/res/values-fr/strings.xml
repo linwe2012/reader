@@ -1407,6 +1407,7 @@
     <string name="glass_studio_solid_hint">Le mode uni utilise des surfaces opaques pour une lisibilité et une autonomie maximales.</string>
     <string name="glass_studio_tint_color">Teinte du verre</string>
     <string name="glass_studio_tint_auto">Auto</string>
+    <string name="glass_studio_tint_theme">Thème</string>
     <string name="glass_studio_refraction">Réfraction</string>
     <string name="glass_studio_dispersion">Dispersion arc-en-ciel</string>
     <string name="glass_studio_highlight">Reflet spéculaire</string>

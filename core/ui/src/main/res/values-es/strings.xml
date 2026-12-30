@@ -1407,6 +1407,7 @@
     <string name="glass_studio_solid_hint">El modo sólido usa superficies opacas del tema para máxima claridad y batería.</string>
     <string name="glass_studio_tint_color">Color de tinte</string>
     <string name="glass_studio_tint_auto">Auto</string>
+    <string name="glass_studio_tint_theme">Tema</string>
     <string name="glass_studio_refraction">Refracción</string>
     <string name="glass_studio_dispersion">Dispersión arcoíris</string>
     <string name="glass_studio_highlight">Brillo especular</string>

@@ -155,7 +155,7 @@ data class QuietGlassStyleConfig(
     val frostedTransparency: Float = 0.28f,
     val liquidBlurRadiusDp: Float = 2f,
     val liquidDimLevel: Float = 0.10f,
-    val liquidTransparency: Float = 0.50f,
+    val liquidTransparency: Float = 0.68f,
     val liquidRefractionHeightDp: Float = 8f,
     val liquidRefraction: Float = 0.35f,
     val liquidDispersion: Float = 0.0f,
@@ -184,7 +184,26 @@ data class QuietGlassStyleConfig(
     val liquidPopupCornerRadiusDp: Float = 24f,
     val popupTintColor: Color? = null,
     val tintColor: Color? = null,
-)
+    val popupTintUseTheme: Boolean = false,
+    val tintUseTheme: Boolean = false,
+) {
+    fun resolveTintColor(
+        isDark: Boolean,
+        fallback: Color,
+    ): Color =
+        when {
+            tintUseTheme -> if (isDark) Color.Black else Color.White
+            tintColor != null -> tintColor
+            else -> fallback
+        }
+
+    fun resolvePopupTintColor(isDark: Boolean): Color =
+        when {
+            popupTintUseTheme -> if (isDark) Color.Black else Color.White
+            popupTintColor != null -> popupTintColor
+            else -> if (isDark) Color(0xFF1C1F26) else Color.White
+        }
+}
 
 /** Active Frosted / Liquid Glass parameters for in-window overlays and floating navigation bars. */
 val LocalQuietGlassConfig = compositionLocalOf { QuietGlassStyleConfig() }
@@ -268,9 +287,16 @@ fun QuietChromeTokens.adaptedForQuietGlass(): QuietChromeTokens {
     )
 }
 
+/** Sentinel tint value that follows the active theme with pure white (light) or pure black (dark). */
+const val GLASS_TINT_THEME = "THEME"
+
+/** Returns true when [hex] selects the theme-adaptive black/white tint option. */
+fun isThemeGlassTint(hex: String?): Boolean = hex?.trim()?.equals(GLASS_TINT_THEME, ignoreCase = true) == true
+
 /** Parses an optional `#RRGGBB` / `#AARRGGBB` hex string into a Compose [Color], returning null if blank or invalid. */
 fun parseGlassTintHex(hex: String?): Color? {
     val cleaned = hex?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (cleaned.equals(GLASS_TINT_THEME, ignoreCase = true)) return null
     return runCatching { Color(android.graphics.Color.parseColor(cleaned)) }.getOrNull()
 }
 
@@ -786,9 +812,8 @@ fun QuietGlassSurface(
                 }
             val tintSource =
                 when (effectiveTier) {
-                    QuietGlassTier.POPUP ->
-                        styleConfig.popupTintColor ?: if (chrome.isDark) Color(0xFF1C1F26) else Color.White
-                    else -> styleConfig.tintColor ?: color
+                    QuietGlassTier.POPUP -> styleConfig.resolvePopupTintColor(chrome.isDark)
+                    else -> styleConfig.resolveTintColor(isDark = chrome.isDark, fallback = color)
                 }
             val glassTintAlpha =
                 when {
@@ -803,10 +828,9 @@ fun QuietGlassSurface(
                     effectiveTier == QuietGlassTier.POPUP ->
                         styleConfig.liquidPopupTintStrength.coerceIn(0f, 0.95f) * alphaScale
                     effectiveTier == QuietGlassTier.LARGE_AREA ->
-                        (1f - styleConfig.liquidLargeTransparency).coerceIn(0.12f, 0.90f) * alphaScale
+                        (1f - styleConfig.liquidLargeTransparency).coerceIn(0f, 0.95f) * alphaScale
                     else ->
-                        ((1f - styleConfig.liquidTransparency).coerceIn(0.05f, 0.92f) * 0.66f)
-                            .coerceIn(0.24f, 0.74f) * alphaScale
+                        (1f - styleConfig.liquidTransparency).coerceIn(0f, 0.95f) * alphaScale
                 }
             val effectiveShadow = shadowElevation * alphaScale
             val refractionHeightDp =
@@ -930,10 +954,9 @@ fun QuietGlassSurface(
         val effectiveLightAlpha =
             if (lightAlpha == DEFAULT_LIGHT_GLASS_ALPHA) {
                 if (usePopupFallback) {
-                    styleConfig.liquidPopupTintStrength.coerceIn(0.45f, 0.95f)
+                    styleConfig.liquidPopupTintStrength.coerceIn(0f, 0.95f)
                 } else {
-                    val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
-                    if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+                    (1f - styleConfig.frostedTransparency).coerceIn(0f, 0.95f)
                 }
             } else {
                 lightAlpha
@@ -941,19 +964,18 @@ fun QuietGlassSurface(
         val effectiveDarkAlpha =
             if (darkAlpha == DEFAULT_DARK_GLASS_ALPHA) {
                 if (usePopupFallback) {
-                    styleConfig.liquidPopupTintStrength.coerceIn(0.45f, 0.95f)
+                    styleConfig.liquidPopupTintStrength.coerceIn(0f, 0.95f)
                 } else {
-                    val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
-                    if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+                    (1f - styleConfig.frostedTransparency).coerceIn(0f, 0.95f)
                 }
             } else {
                 darkAlpha
             }
         val effectiveTint =
             if (usePopupFallback) {
-                styleConfig.popupTintColor ?: if (chrome.isDark) Color(0xFF1C1F26) else Color.White
+                styleConfig.resolvePopupTintColor(chrome.isDark)
             } else {
-                styleConfig.tintColor ?: color
+                styleConfig.resolveTintColor(isDark = chrome.isDark, fallback = color)
             }
         Box(
             modifier =
@@ -1168,15 +1190,15 @@ fun quietLiquidPopupContainerColor(
     }
     val styleConfig = LocalQuietGlassConfig.current
     if (isPopup) {
-        val baseSurface = styleConfig.popupTintColor ?: if (isDark) Color(0xFF1C1F26) else Color.White
+        val baseSurface = styleConfig.resolvePopupTintColor(isDark)
         val alpha = (styleConfig.liquidPopupTintStrength + styleConfig.liquidPopupDimLevel * 0.2f).coerceIn(0.42f, 0.95f)
         return baseSurface.copy(alpha = alpha)
     }
-    val transparency =
+    val tintStrength =
         if (isLargeArea) {
-            styleConfig.liquidLargeTransparency.coerceIn(0f, 1f)
+            (1f - styleConfig.liquidLargeTransparency).coerceIn(0f, 0.95f)
         } else {
-            styleConfig.liquidTransparency.coerceIn(0f, 1f)
+            (1f - styleConfig.liquidTransparency).coerceIn(0f, 0.95f)
         }
     val dimLevel =
         if (isLargeArea) {
@@ -1184,10 +1206,8 @@ fun quietLiquidPopupContainerColor(
         } else {
             styleConfig.liquidDimLevel.coerceIn(0f, 1f)
         }
-    val baseSurface = styleConfig.tintColor ?: baseColor
-    val minAlpha = if (isLargeArea) 0.56f else 0.44f
-    val maxAlpha = if (isLargeArea) 0.84f else 0.76f
-    val targetAlpha = ((1f - transparency * 0.52f) + dimLevel * 0.16f).coerceIn(minAlpha, maxAlpha)
+    val baseSurface = styleConfig.resolveTintColor(isDark = isDark, fallback = baseColor)
+    val targetAlpha = (tintStrength + dimLevel * 0.16f).coerceIn(0.08f, 0.95f)
     return baseSurface.copy(alpha = targetAlpha)
 }
 
@@ -1364,8 +1384,8 @@ fun Modifier.quietLiquidGlassLensBackdropPanel(
     val styleConfig = LocalQuietGlassConfig.current
     val glassState = rememberGlassEffectState()
     val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
-    val tintSource = styleConfig.tintColor ?: surfaceColor
-    val tintAlpha = ((1f - styleConfig.liquidTransparency) * 0.66f).coerceIn(0.18f, 0.72f)
+    val tintSource = styleConfig.resolveTintColor(isDark = isDark, fallback = surfaceColor)
+    val tintAlpha = (1f - styleConfig.liquidTransparency).coerceIn(0f, 0.95f)
     val panelGlass =
         remember(styleConfig, tintSource, tintAlpha, glassAppearance, shadowRadius) {
             Glass.Regular.copy(

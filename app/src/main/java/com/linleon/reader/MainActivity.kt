@@ -97,6 +97,7 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QuietGlassStyleConfig
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.isThemeGlassTint
 import com.linleon.reader.core.ui.components.parseGlassTintHex
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.theme.CustomTextureStore
@@ -443,6 +444,8 @@ class MainActivity : AppCompatActivity() {
                             liquidPopupCornerRadiusDp = appSettings.sanitizedOverlayLiquidPopupCornerRadiusDp,
                             popupTintColor = parseGlassTintHex(appSettings.overlayLiquidPopupTintHex),
                             tintColor = parseGlassTintHex(appSettings.overlayGlassTintHex),
+                            popupTintUseTheme = isThemeGlassTint(appSettings.overlayLiquidPopupTintHex),
+                            tintUseTheme = isThemeGlassTint(appSettings.overlayGlassTintHex),
                         )
                     }
                 val quietPopupOverlayState =

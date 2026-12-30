@@ -1407,6 +1407,7 @@
     <string name="glass_studio_solid_hint">Solid mode uses opaque theme surfaces for maximum battery life and clarity.</string>
     <string name="glass_studio_tint_color">Tint color</string>
     <string name="glass_studio_tint_auto">Auto</string>
+    <string name="glass_studio_tint_theme">Theme</string>
     <string name="glass_studio_refraction">Refraction</string>
     <string name="glass_studio_dispersion">Rainbow dispersion</string>
     <string name="glass_studio_highlight">Specular highlight</string>

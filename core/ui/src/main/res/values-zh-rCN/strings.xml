@@ -1407,6 +1407,7 @@
     <string name="glass_studio_solid_hint">纯色模式使用不透明主题表面，兼顾清晰度与续航。</string>
     <string name="glass_studio_tint_color">玻璃色调</string>
     <string name="glass_studio_tint_auto">自动</string>
+    <string name="glass_studio_tint_theme">跟随主题</string>
     <string name="glass_studio_refraction">折射强度</string>
     <string name="glass_studio_dispersion">色散彩虹</string>
     <string name="glass_studio_highlight">边缘高光</string>

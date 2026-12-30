@@ -123,7 +123,7 @@ class ModelContractTest {
         assertEquals(0.15f, defaults.sanitizedOverlayLiquidLensRefraction, 0.001f)
         assertEquals(2f, defaults.sanitizedOverlayLiquidBlurRadiusDp, 0.001f)
         assertEquals(0.10f, defaults.sanitizedOverlayLiquidDimLevel, 0.001f)
-        assertEquals(0.50f, defaults.sanitizedOverlayLiquidTransparency, 0.001f)
+        assertEquals(0.68f, defaults.sanitizedOverlayLiquidTransparency, 0.001f)
         assertEquals(8f, defaults.sanitizedOverlayLiquidRefractionHeightDp, 0.001f)
         assertEquals(0.35f, defaults.sanitizedOverlayLiquidRefraction, 0.001f)
         assertEquals(10f, defaults.sanitizedOverlayLiquidLargeBlurRadiusDp, 0.001f)

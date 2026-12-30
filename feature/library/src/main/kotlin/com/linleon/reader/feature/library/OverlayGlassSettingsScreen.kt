@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.library
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,6 +64,7 @@ import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Sun
+import com.linleon.reader.core.ui.components.GLASS_TINT_THEME
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
@@ -79,6 +81,7 @@ import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.isThemeGlassTint
 import com.linleon.reader.core.ui.components.parseGlassTintHex
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
@@ -169,6 +172,8 @@ fun OverlayGlassSettingsScreen(
                 liquidPopupCornerRadiusDp = settings.sanitizedOverlayLiquidPopupCornerRadiusDp,
                 popupTintColor = parseGlassTintHex(settings.overlayLiquidPopupTintHex),
                 tintColor = parseGlassTintHex(settings.overlayGlassTintHex),
+                popupTintUseTheme = isThemeGlassTint(settings.overlayLiquidPopupTintHex),
+                tintUseTheme = isThemeGlassTint(settings.overlayGlassTintHex),
             )
         }
     val glassStyles =
@@ -352,14 +357,20 @@ fun OverlayGlassSettingsScreen(
                             chrome = chrome,
                         )
                         QuietHairlineDivider(chrome)
+                        val frostedTintRange =
+                            ReaderSettings.MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH..ReaderSettings.MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH
+                        val frostedTintStrength = (1f - settings.sanitizedOverlayFrostedTransparency).coerceIn(0f, 0.95f)
+                        val defaultFrostedTintStrength =
+                            (1f - ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY).coerceIn(0f, 0.95f)
                         GlassSliderRow(
-                            label = stringResource(UiR.string.tts_player_transparency),
-                            valueText = "${(settings.sanitizedOverlayFrostedTransparency * 100f).roundToInt()}%",
-                            value = settings.sanitizedOverlayFrostedTransparency,
-                            valueRange =
-                                ReaderSettings.MIN_OVERLAY_FROSTED_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_FROSTED_TRANSPARENCY,
-                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_FROSTED_TRANSPARENCY,
-                            onValueChange = { v -> onUpdateSettings { it.copy(overlayFrostedTransparency = v) } },
+                            label = stringResource(UiR.string.glass_studio_tint_strength),
+                            valueText = "${(frostedTintStrength * 100f).roundToInt()}%",
+                            value = frostedTintStrength,
+                            valueRange = frostedTintRange,
+                            defaultValue = defaultFrostedTintStrength,
+                            onValueChange = { strength ->
+                                onUpdateSettings { it.copy(overlayFrostedTransparency = (1f - strength).coerceIn(0f, 1f)) }
+                            },
                             chrome = chrome,
                         )
                         QuietHairlineDivider(chrome)
@@ -389,8 +400,8 @@ fun OverlayGlassSettingsScreen(
                         ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP
                     val dimRange =
                         ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL
-                    val transparencyRange =
-                        ReaderSettings.MIN_OVERLAY_LIQUID_TRANSPARENCY..ReaderSettings.MAX_OVERLAY_LIQUID_TRANSPARENCY
+                    val tintStrengthRange =
+                        ReaderSettings.MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH..ReaderSettings.MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH
                     val refractionRange =
                         ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION
                     val bezelRange =
@@ -451,13 +462,21 @@ fun OverlayGlassSettingsScreen(
                                             chrome = chrome,
                                         )
                                         QuietHairlineDivider(chrome)
+                                        val regularTintStrength =
+                                            (1f - settings.sanitizedOverlayLiquidTransparency).coerceIn(0f, 0.95f)
+                                        val defaultRegularTintStrength =
+                                            (1f - ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY).coerceIn(0f, 0.95f)
                                         GlassSliderRow(
-                                            label = stringResource(UiR.string.tts_player_transparency),
-                                            valueText = "${(settings.sanitizedOverlayLiquidTransparency * 100f).roundToInt()}%",
-                                            value = settings.sanitizedOverlayLiquidTransparency,
-                                            valueRange = transparencyRange,
-                                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_TRANSPARENCY,
-                                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidTransparency = v) } },
+                                            label = stringResource(UiR.string.glass_studio_tint_strength),
+                                            valueText = "${(regularTintStrength * 100f).roundToInt()}%",
+                                            value = regularTintStrength,
+                                            valueRange = tintStrengthRange,
+                                            defaultValue = defaultRegularTintStrength,
+                                            onValueChange = { strength ->
+                                                onUpdateSettings {
+                                                    it.copy(overlayLiquidTransparency = (1f - strength).coerceIn(0f, 1f))
+                                                }
+                                            },
                                             chrome = chrome,
                                         )
                                         QuietHairlineDivider(chrome)
@@ -642,13 +661,21 @@ fun OverlayGlassSettingsScreen(
                                             chrome = chrome,
                                         )
                                         QuietHairlineDivider(chrome)
+                                        val largeTintStrength =
+                                            (1f - settings.sanitizedOverlayLiquidLargeTransparency).coerceIn(0f, 0.95f)
+                                        val defaultLargeTintStrength =
+                                            (1f - ReaderSettings.DEFAULT_OVERLAY_LIQUID_LARGE_TRANSPARENCY).coerceIn(0f, 0.95f)
                                         GlassSliderRow(
-                                            label = stringResource(UiR.string.tts_player_transparency),
-                                            valueText = "${(settings.sanitizedOverlayLiquidLargeTransparency * 100f).roundToInt()}%",
-                                            value = settings.sanitizedOverlayLiquidLargeTransparency,
-                                            valueRange = transparencyRange,
-                                            defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_LARGE_TRANSPARENCY,
-                                            onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidLargeTransparency = v) } },
+                                            label = stringResource(UiR.string.glass_studio_tint_strength),
+                                            valueText = "${(largeTintStrength * 100f).roundToInt()}%",
+                                            value = largeTintStrength,
+                                            valueRange = tintStrengthRange,
+                                            defaultValue = defaultLargeTintStrength,
+                                            onValueChange = { strength ->
+                                                onUpdateSettings {
+                                                    it.copy(overlayLiquidLargeTransparency = (1f - strength).coerceIn(0f, 1f))
+                                                }
+                                            },
                                             chrome = chrome,
                                         )
                                         QuietHairlineDivider(chrome)
@@ -1453,6 +1480,7 @@ private fun GlassTintSwatchRow(
     val swatches =
         listOf(
             null to stringResource(UiR.string.glass_studio_tint_auto),
+            GLASS_TINT_THEME to stringResource(UiR.string.glass_studio_tint_theme),
             "#FFFFFF" to null,
             "#F5EFE6" to null,
             "#1B1E24" to null,
@@ -1475,15 +1503,15 @@ private fun GlassTintSwatchRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for ((hex, autoLabel) in swatches) {
+            for ((hex, chipLabel) in swatches) {
                 val isSelected =
                     if (hex == null) {
                         selectedHex.isNullOrBlank()
                     } else {
                         selectedHex.equals(hex, ignoreCase = true)
                     }
-                if (hex == null) {
-                    Box(
+                if (hex == null || hex == GLASS_TINT_THEME) {
+                    Row(
                         modifier =
                             Modifier
                                 .height(34.dp)
@@ -1493,12 +1521,35 @@ private fun GlassTintSwatchRow(
                                     width = if (isSelected) 1.5.dp else 1.dp,
                                     color = if (isSelected) chrome.accent else chrome.border,
                                     shape = CircleShape,
-                                ).clickable { onSelectHex(null) }
+                                ).clickable { onSelectHex(hex) }
                                 .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (hex == GLASS_TINT_THEME) {
+                            Canvas(
+                                modifier =
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .border(0.75.dp, chrome.border, CircleShape),
+                            ) {
+                                drawArc(
+                                    color = Color.White,
+                                    startAngle = 135f,
+                                    sweepAngle = 180f,
+                                    useCenter = true,
+                                )
+                                drawArc(
+                                    color = Color.Black,
+                                    startAngle = 315f,
+                                    sweepAngle = 180f,
+                                    useCenter = true,
+                                )
+                            }
+                        }
                         Text(
-                            text = autoLabel.orEmpty(),
+                            text = chipLabel.orEmpty(),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (isSelected) chrome.accent else chrome.ink,

@@ -1401,6 +1401,7 @@
     <string name="glass_studio_solid_hint">ソリッドモードは不透明なテーマサーフェスを使用し、視認性と省電力を優先します。</string>
     <string name="glass_studio_tint_color">色合い</string>
     <string name="glass_studio_tint_auto">自動</string>
+    <string name="glass_studio_tint_theme">テーマ</string>
     <string name="glass_studio_refraction">屈折の強さ</string>
     <string name="glass_studio_dispersion">虹色分散</string>
     <string name="glass_studio_highlight">ハイライト</string>
