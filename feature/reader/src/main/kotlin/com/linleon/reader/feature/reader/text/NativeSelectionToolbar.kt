@@ -122,14 +122,18 @@ internal fun ReaderSelectionHost(
     val captureHolder = remember { CaptureCallbackHolder() }
     var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var activeMenu by remember { mutableStateOf<ActiveSelectionMenu?>(null) }
+    val latestHasActiveMenu by rememberUpdatedState(activeMenu != null)
+
+    DisposableEffect(Unit) {
+        onDispose { captureHolder.clear() }
+    }
 
     val capturingClipboard =
         remember(realClipboard, captureHolder) {
             object : Clipboard by realClipboard {
                 override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-                    val cb = captureHolder.pending
+                    val cb = captureHolder.consumeIfFresh()
                     if (cb != null) {
-                        captureHolder.pending = null
                         val extracted =
                             clipEntry
                                 ?.clipData
@@ -187,6 +191,10 @@ internal fun ReaderSelectionHost(
                         val doubleTapWindowMs = viewConfig.doubleTapTimeoutMillis + 60L
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (latestHasActiveMenu) {
+                                lastQuickTapUpMs = 0L
+                                return@awaitEachGesture
+                            }
                             val now = System.currentTimeMillis()
                             val isDoubleTap =
                                 lastQuickTapUpMs > 0L &&
@@ -266,7 +274,9 @@ internal fun ReaderSelectionHost(
                 DisposableEffect(menu.session) {
                     latestOnVisible(true)
                     onDispose {
-                        captureHolder.pending = null
+                        // Do NOT clear captureHolder here: copy.onClick(menu.session) dispatches
+                        // Clipboard.setClipEntry asynchronously on a coroutine, which often runs
+                        // after menu.session.close() recomposes and disposes this effect.
                         latestOnVisible(false)
                     }
                 }
@@ -295,7 +305,7 @@ internal fun ReaderSelectionHost(
                 fun captureAndRun(action: (String) -> Unit) {
                     val copy = copyItem
                     if (copy != null) {
-                        captureHolder.pending = { selected -> action(selected) }
+                        captureHolder.setPending(action)
                         copy.onClick(menu.session)
                     }
                     menu.session.close()
@@ -356,7 +366,7 @@ internal fun ReaderSelectionHost(
                                 isDark = isDark,
                                 isLiquid = isLiquid,
                                 onClick = {
-                                    captureHolder.pending = null
+                                    captureHolder.clear()
                                     copyItem.onClick(menu.session)
                                     menu.session.close()
                                 },
@@ -450,14 +460,14 @@ private fun SelectionActionPill(
     Row(
         modifier =
             Modifier
-                .quietLiquidGlassActiveLens(
-                    active = isPressed && isLiquid,
-                    shape = CircleShape,
-                    isDark = isDark,
-                ).clickable(
+                .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick,
+                ).quietLiquidGlassActiveLens(
+                    active = isPressed && isLiquid,
+                    shape = CircleShape,
+                    isDark = isDark,
                 ).padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -479,8 +489,28 @@ private fun SelectionActionPill(
 }
 
 private class CaptureCallbackHolder {
-    var pending: ((String) -> Unit)? = null
+    private var pending: ((String) -> Unit)? = null
+    private var setAtMs: Long = 0L
+
+    fun setPending(callback: (String) -> Unit) {
+        pending = callback
+        setAtMs = System.currentTimeMillis()
+    }
+
+    fun consumeIfFresh(maxAgeMs: Long = CAPTURE_CALLBACK_TTL_MS): ((String) -> Unit)? {
+        val cb = pending ?: return null
+        val age = System.currentTimeMillis() - setAtMs
+        clear()
+        return if (age in 0L..maxAgeMs) cb else null
+    }
+
+    fun clear() {
+        pending = null
+        setAtMs = 0L
+    }
 }
+
+private const val CAPTURE_CALLBACK_TTL_MS = 2_000L
 
 private data class ActiveSelectionMenu(
     val session: TextContextMenuSession,

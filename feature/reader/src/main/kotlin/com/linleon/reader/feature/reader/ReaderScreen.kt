@@ -184,6 +184,9 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
 import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
+import com.linleon.reader.feature.reader.text.ImageViewerCloseButton
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenuItem
@@ -4255,48 +4258,56 @@ private fun ZoomableImageDialog(
         }
 
     val glassEnabled = LocalQuietGlassEnabled.current
+    val useLiquidGlass = LocalQuietGlassLiquid.current
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         ApplyGlassWindowBlur(enabled = glassEnabled)
         Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(semantic.scrim)
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, MAX_IMAGE_ZOOM)
-                            offset = if (scale > 1f) offset + pan else Offset.Zero
-                        }
-                    },
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = stringResource(UiR.string.reader_zoomed_image_cd),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
-                                translationX = offset.x,
-                                translationY = offset.y,
-                            ),
-                )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useLiquidGlass)
+                        .background(semantic.scrim)
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, MAX_IMAGE_ZOOM)
+                                offset = if (scale > 1f) offset + pan else Offset.Zero
+                            }
+                        },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = stringResource(UiR.string.reader_zoomed_image_cd),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y,
+                                ),
+                    )
+                }
             }
-            IconButton(
-                onClick = onDismiss,
+            ImageViewerCloseButton(
+                onDismiss = onDismiss,
+                useLiquidGlass = useLiquidGlass,
+                lensBackdrop = lensBackdrop,
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
                         .padding(16.dp),
-            ) {
-                Icon(Lucide.X, contentDescription = stringResource(UiR.string.reader_close_zoom_cd))
-            }
+            )
         }
     }
 }

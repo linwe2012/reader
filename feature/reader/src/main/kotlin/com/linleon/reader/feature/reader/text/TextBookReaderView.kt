@@ -55,6 +55,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -89,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -152,7 +154,12 @@ import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.QuietGlassLensBackdropState
+import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.quietGlassBackground
+import com.linleon.reader.core.ui.components.quietLiquidGlassLensBackdropPanel
+import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.AnnotationKind
@@ -2442,6 +2449,62 @@ private data class ActiveZoomedImage(
 )
 
 @Composable
+internal fun ImageViewerCloseButton(
+    onDismiss: () -> Unit,
+    useLiquidGlass: Boolean,
+    lensBackdrop: QuietGlassLensBackdropState,
+    modifier: Modifier = Modifier,
+) {
+    val contentDesc = stringResource(com.linleon.reader.core.ui.R.string.reader_close_zoom_cd)
+    if (useLiquidGlass) {
+        Box(
+            modifier =
+                modifier
+                    .size(44.dp)
+                    .quietLiquidGlassLensBackdropPanel(
+                        backdrop = lensBackdrop,
+                        shape = CircleShape,
+                        surfaceColor = Color(0xFF1C1C1E),
+                        isDark = true,
+                        shadowRadius = 10.dp,
+                    ).clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Lucide.X,
+                contentDescription = contentDesc,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    } else {
+        Box(
+            modifier =
+                modifier
+                    .size(44.dp)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black,
+                        spotColor = Color.Black,
+                    ).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)), CircleShape)
+                    .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Lucide.X,
+                contentDescription = contentDesc,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun IrImageZoomDialog(
     active: ActiveZoomedImage,
     irOriginalImageLoader: (suspend (String) -> Bitmap?)?,
@@ -2455,84 +2518,88 @@ private fun IrImageZoomDialog(
     var scale by remember(active.resourcePath) { mutableFloatStateOf(1f) }
     var offset by remember(active.resourcePath) { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val useLiquidGlass = LocalQuietGlassLiquid.current
+    val lensBackdrop = rememberQuietGlassLensBackdrop()
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.94f))
-                    .onSizeChanged { containerSize = it }
-                    .pointerInput(active.resourcePath) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.05f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.5f
-                                }
-                            },
-                        )
-                    }.pointerInput(active.resourcePath) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            if (scale <= 1.02f && zoom < 0.86f) {
-                                onDismiss()
-                                return@detectTransformGestures
-                            }
-                            val nextScale = (scale * zoom).coerceIn(1f, 6f)
-                            scale = nextScale
-                            if (nextScale <= 1.01f) {
-                                offset = Offset.Zero
-                            } else {
-                                val maxX = (containerSize.width * (nextScale - 1f)) * 0.5f
-                                val maxY = (containerSize.height * (nextScale - 1f)) * 0.5f
-                                offset =
-                                    Offset(
-                                        x = (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                        y = (offset.y + pan.y).coerceIn(-maxY, maxY),
-                                    )
-                            }
-                        }
-                    },
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            if (displayBitmap != null) {
-                Image(
-                    bitmap = displayBitmap.asImageBitmap(),
-                    contentDescription =
-                        active.caption.ifBlank {
-                            stringResource(com.linleon.reader.core.ui.R.string.reader_zoomed_image_cd)
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .captureQuietGlassLensBackdrop(lensBackdrop, enabled = useLiquidGlass)
+                        .background(Color.Black.copy(alpha = 0.94f))
+                        .onSizeChanged { containerSize = it }
+                        .pointerInput(active.resourcePath) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.05f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.5f
+                                    }
+                                },
+                            )
+                        }.pointerInput(active.resourcePath) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                if (scale <= 1.02f && zoom < 0.86f) {
+                                    onDismiss()
+                                    return@detectTransformGestures
+                                }
+                                val nextScale = (scale * zoom).coerceIn(1f, 6f)
+                                scale = nextScale
+                                if (nextScale <= 1.01f) {
+                                    offset = Offset.Zero
+                                } else {
+                                    val maxX = (containerSize.width * (nextScale - 1f)) * 0.5f
+                                    val maxY = (containerSize.height * (nextScale - 1f)) * 0.5f
+                                    offset =
+                                        Offset(
+                                            x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                            y = (offset.y + pan.y).coerceIn(-maxY, maxY),
+                                        )
+                                }
+                            }
                         },
-                    contentScale = ContentScale.Fit,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer(
-                                scaleX = scale,
-                                scaleY = scale,
-                                translationX = offset.x,
-                                translationY = offset.y,
-                            ),
-                )
+                contentAlignment = Alignment.Center,
+            ) {
+                if (displayBitmap != null) {
+                    Image(
+                        bitmap = displayBitmap.asImageBitmap(),
+                        contentDescription =
+                            active.caption.ifBlank {
+                                stringResource(com.linleon.reader.core.ui.R.string.reader_zoomed_image_cd)
+                            },
+                        contentScale = ContentScale.Fit,
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer(
+                                    scaleX = scale,
+                                    scaleY = scale,
+                                    translationX = offset.x,
+                                    translationY = offset.y,
+                                ),
+                    )
+                }
             }
-            IconButton(
-                onClick = onDismiss,
+            ImageViewerCloseButton(
+                onDismiss = onDismiss,
+                useLiquidGlass = useLiquidGlass,
+                lensBackdrop = lensBackdrop,
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .padding(12.dp),
-            ) {
-                Icon(
-                    imageVector = Lucide.X,
-                    contentDescription = stringResource(com.linleon.reader.core.ui.R.string.reader_close_zoom_cd),
-                    tint = Color.White,
-                )
-            }
+            )
             if (active.caption.isNotBlank() && scale <= 1.05f) {
                 Text(
                     text = active.caption,
@@ -3278,18 +3345,47 @@ private fun SingleBlockView(
                 }
                 val latestBitmap by rememberUpdatedState(bitmap)
                 val latestOnRequestImageZoom by rememberUpdatedState(onRequestImageZoom)
-                val pinchModifier =
+                val haptic = LocalHapticFeedback.current
+                val imageGestureModifier =
                     if (onRequestImageZoom != null) {
                         Modifier.pointerInput(block.resourcePath) {
                             awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
+                                val down = awaitFirstDown(requireUnconsumed = false)
                                 var cumulativeZoom = 1f
                                 var triggered = false
+                                var longPressEligible = true
+                                val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                                val touchSlop = viewConfiguration.touchSlop
+                                val downTimeMs = System.currentTimeMillis()
                                 while (true) {
-                                    val event = awaitPointerEvent()
+                                    val event =
+                                        if (longPressEligible && !triggered) {
+                                            val remainingMs =
+                                                (longPressTimeoutMs - (System.currentTimeMillis() - downTimeMs))
+                                                    .coerceAtLeast(1L)
+                                            withTimeoutOrNull(remainingMs) { awaitPointerEvent() }
+                                        } else {
+                                            awaitPointerEvent()
+                                        }
+                                    if (event == null) {
+                                        if (!triggered && longPressEligible) {
+                                            triggered = true
+                                            longPressEligible = false
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            latestOnRequestImageZoom?.invoke(
+                                                ActiveZoomedImage(
+                                                    resourcePath = block.resourcePath,
+                                                    caption = block.caption.ifBlank { block.alt },
+                                                    previewBitmap = latestBitmap,
+                                                ),
+                                            )
+                                        }
+                                        continue
+                                    }
                                     val pressedCount = event.changes.count { it.pressed }
                                     if (pressedCount == 0) break
                                     if (pressedCount >= 2) {
+                                        longPressEligible = false
                                         val zoomChange = event.calculateZoom()
                                         if (zoomChange > 0f && zoomChange.isFinite()) {
                                             cumulativeZoom *= zoomChange
@@ -3305,6 +3401,15 @@ private fun SingleBlockView(
                                                 ),
                                             )
                                         }
+                                    } else if (triggered) {
+                                        event.changes.forEach { it.consume() }
+                                    } else if (longPressEligible) {
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed || change.isConsumed) {
+                                            longPressEligible = false
+                                        } else if ((change.position - down.position).getDistance() > touchSlop) {
+                                            longPressEligible = false
+                                        }
                                     }
                                 }
                             }
@@ -3312,7 +3417,7 @@ private fun SingleBlockView(
                     } else {
                         Modifier
                     }
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth().then(pinchModifier)) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth().then(imageGestureModifier)) {
                     val availableWidthDp = maxWidth
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
