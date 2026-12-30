@@ -476,6 +476,7 @@ fun ReaderScreen(
         label = "layout drag hud ghost alpha",
     )
     var styleDrawerTabIndex by remember { mutableIntStateOf(0) }
+    var isGestureSectionVisible by remember { mutableStateOf(false) }
     var isTapZoneAdjusting by remember { mutableStateOf(false) }
     var tapZoneOpenedFromPopover by remember { mutableStateOf(false) }
     val handleLayoutDragChange: (ActiveLayoutDrag?) -> Unit = { drag ->
@@ -1057,6 +1058,7 @@ fun ReaderScreen(
             extraDimExpanded = false
             activeLayoutDrag = null
             isTapZoneAdjusting = false
+            isGestureSectionVisible = false
             if (searchExpanded) {
                 searchExpanded = false
                 searchReturnState = searchReturnState.onSearchClosed()
@@ -1205,7 +1207,8 @@ fun ReaderScreen(
         val activeTapZoneConfig =
             state.settings.effectiveGestureConfig(activeTapZoneReadingMode)
         val isNavTabOpenInStyleDrawer =
-            styleDrawerTabIndex == 3 &&
+            isGestureSectionVisible &&
+                (styleDrawerTabIndex == 3 || styleDrawerTabIndex == 4) &&
                 (
                     (activeDrawerTab == ReaderDrawerTab.STYLE && drawerDetent != DrawerDetent.COLLAPSED) ||
                         activePopover == ReaderDrawerTab.STYLE
@@ -1911,6 +1914,7 @@ fun ReaderScreen(
                         onOpenGestureStudio = callbacks.onOpenGestureStudio,
                         onOpenCustomizeControls = { showCustomizeControls = true },
                         onStyleDrawerTabChanged = { styleDrawerTabIndex = it },
+                        onGestureSectionVisibleChanged = { isGestureSectionVisible = it },
                         onLayoutDragChange = handleLayoutDragChange,
                         activeLayoutDragMetric = activeLayoutDrag?.metric,
                         hudGhostAlpha = hudGhostAlpha,
@@ -2397,6 +2401,7 @@ fun ReaderScreen(
                                         showCustomizeControls = true
                                     },
                                     onActiveTabChanged = { styleDrawerTabIndex = it },
+                                    onGestureSectionVisibleChanged = { isGestureSectionVisible = it },
                                     onLayoutDragChange = handleLayoutDragChange,
                                     activeLayoutDragMetric = activeLayoutDrag?.metric,
                                     hudGhostAlpha = hudGhostAlpha,
@@ -3365,6 +3370,7 @@ private fun QuietReaderBottomDrawer(
     onOpenGestureStudio: () -> Unit,
     onOpenCustomizeControls: () -> Unit,
     onStyleDrawerTabChanged: (Int) -> Unit = {},
+    onGestureSectionVisibleChanged: (Boolean) -> Unit = {},
     onLayoutDragChange: (ActiveLayoutDrag?) -> Unit = {},
     activeLayoutDragMetric: LayoutDragMetric? = null,
     hudGhostAlpha: Float = 1f,
@@ -3706,6 +3712,7 @@ private fun QuietReaderBottomDrawer(
                                 onOpenGestureStudio = onOpenGestureStudio,
                                 onOpenCustomizeControls = onOpenCustomizeControls,
                                 onActiveTabChanged = onStyleDrawerTabChanged,
+                                onGestureSectionVisibleChanged = onGestureSectionVisibleChanged,
                                 onLayoutDragChange = onLayoutDragChange,
                                 activeLayoutDragMetric = activeLayoutDragMetric,
                                 hudGhostAlpha = hudGhostAlpha,

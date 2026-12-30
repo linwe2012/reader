@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -76,7 +77,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -161,6 +164,7 @@ fun ReaderStyleDrawerContent(
     isComicBook: Boolean = false,
     includeMangaTab: Boolean = false,
     onActiveTabChanged: ((Int) -> Unit)? = null,
+    onGestureSectionVisibleChanged: (Boolean) -> Unit = {},
     bookId: String? = null,
     bookFormat: BookFormat? = null,
     hasBookThemeOverride: Boolean = false,
@@ -184,8 +188,12 @@ fun ReaderStyleDrawerContent(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
     val isDraggingLayout = activeLayoutDragMetric != null
+    var pagerBoundsInWindow by remember { mutableStateOf<Rect?>(null) }
     LaunchedEffect(pagerState.currentPage) {
         onActiveTabChanged?.invoke(pagerState.currentPage)
+        if (pagerState.currentPage != 3 && pagerState.currentPage != 4) {
+            onGestureSectionVisibleChanged(false)
+        }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -202,7 +210,15 @@ fun ReaderStyleDrawerContent(
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = !isDraggingLayout,
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            pagerBoundsInWindow = coords.boundsInWindow()
+                        }
+                    },
             verticalAlignment = Alignment.Top,
         ) { tab ->
             val horizontalPad = if (tab == 2) 14.dp else 16.dp
@@ -262,6 +278,8 @@ fun ReaderStyleDrawerContent(
                             onUpdateSettings = onUpdateSettings,
                             onOpenGestureStudio = onOpenGestureStudio,
                             onOpenCustomizeControls = onOpenCustomizeControls,
+                            viewportBoundsInWindow = pagerBoundsInWindow,
+                            onGestureSectionVisibleChanged = onGestureSectionVisibleChanged,
                         )
                     else ->
                         MangaTabContent(
@@ -269,6 +287,8 @@ fun ReaderStyleDrawerContent(
                             chrome = chrome,
                             onUpdateSettings = onUpdateSettings,
                             onOpenGestureStudio = onOpenGestureStudio,
+                            viewportBoundsInWindow = pagerBoundsInWindow,
+                            onGestureSectionVisibleChanged = onGestureSectionVisibleChanged,
                         )
                 }
             }
@@ -1831,7 +1851,12 @@ private fun NavigationTabContent(
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onOpenGestureStudio: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit = {},
+    viewportBoundsInWindow: Rect? = null,
+    onGestureSectionVisibleChanged: (Boolean) -> Unit = {},
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onGestureSectionVisibleChanged(false) }
+    }
     QuietGroupCard(chrome = chrome) {
         if (isComicBook) {
             QuietSegmentedRow(
@@ -2047,18 +2072,34 @@ private fun NavigationTabContent(
             chrome = chrome,
         )
         QuietHairlineDivider(chrome)
-        ReaderSettingsNavRow(
-            icon = Lucide.SlidersHorizontal,
-            title = stringResource(UiR.string.settings_gestures),
-            subtitle =
-                stringResource(
-                    UiR.string.settings_gestures_sub,
-                    settings.gestureConfig.preset.localizedLabel(),
-                    settings.gestureConfig.leftEdgeDrag.localizedLabel(),
-                ),
-            chrome = chrome,
-            onClick = onOpenGestureStudio,
-        )
+        Box(
+            modifier =
+                Modifier.onGloballyPositioned { coords ->
+                    val viewport = viewportBoundsInWindow
+                    val visible =
+                        if (viewport != null && coords.isAttached) {
+                            val b = coords.boundsInWindow()
+                            val overlap = minOf(b.bottom, viewport.bottom) - maxOf(b.top, viewport.top)
+                            overlap >= (b.height * 0.4f).coerceAtLeast(16f)
+                        } else {
+                            false
+                        }
+                    onGestureSectionVisibleChanged(visible)
+                },
+        ) {
+            ReaderSettingsNavRow(
+                icon = Lucide.SlidersHorizontal,
+                title = stringResource(UiR.string.settings_gestures),
+                subtitle =
+                    stringResource(
+                        UiR.string.settings_gestures_sub,
+                        settings.gestureConfig.preset.localizedLabel(),
+                        settings.gestureConfig.leftEdgeDrag.localizedLabel(),
+                    ),
+                chrome = chrome,
+                onClick = onOpenGestureStudio,
+            )
+        }
         QuietHairlineDivider(chrome)
         ReaderSettingsNavRow(
             icon = Lucide.LayoutGrid,
@@ -2094,7 +2135,12 @@ private fun MangaTabContent(
     chrome: QuietChromeTokens,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onOpenGestureStudio: () -> Unit = {},
+    viewportBoundsInWindow: Rect? = null,
+    onGestureSectionVisibleChanged: (Boolean) -> Unit = {},
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onGestureSectionVisibleChanged(false) }
+    }
     QuietGroupCard(chrome = chrome) {
         QuietSegmentedRow(
             title = stringResource(UiR.string.reader_comic_reading_mode),
@@ -2133,18 +2179,34 @@ private fun MangaTabContent(
     }
 
     QuietGroupCard(chrome = chrome) {
-        ReaderSettingsNavRow(
-            icon = Lucide.SlidersHorizontal,
-            title = stringResource(UiR.string.settings_gestures),
-            subtitle =
-                stringResource(
-                    UiR.string.settings_gestures_sub,
-                    settings.gestureConfig.preset.localizedLabel(),
-                    settings.gestureConfig.leftEdgeDrag.localizedLabel(),
-                ),
-            chrome = chrome,
-            onClick = onOpenGestureStudio,
-        )
+        Box(
+            modifier =
+                Modifier.onGloballyPositioned { coords ->
+                    val viewport = viewportBoundsInWindow
+                    val visible =
+                        if (viewport != null && coords.isAttached) {
+                            val b = coords.boundsInWindow()
+                            val overlap = minOf(b.bottom, viewport.bottom) - maxOf(b.top, viewport.top)
+                            overlap >= (b.height * 0.4f).coerceAtLeast(16f)
+                        } else {
+                            false
+                        }
+                    onGestureSectionVisibleChanged(visible)
+                },
+        ) {
+            ReaderSettingsNavRow(
+                icon = Lucide.SlidersHorizontal,
+                title = stringResource(UiR.string.settings_gestures),
+                subtitle =
+                    stringResource(
+                        UiR.string.settings_gestures_sub,
+                        settings.gestureConfig.preset.localizedLabel(),
+                        settings.gestureConfig.leftEdgeDrag.localizedLabel(),
+                    ),
+                chrome = chrome,
+                onClick = onOpenGestureStudio,
+            )
+        }
     }
 }
 
