@@ -932,6 +932,11 @@
     <string name="library_cover_corners_sharp">Nets</string>
     <string name="library_cover_corners_soft">Doux</string>
     <string name="library_cover_corners_rounded">Arrondis</string>
+    <string name="library_settings_book_shadow">Ombre du livre</string>
+    <string name="library_book_shadow_off">Désactivée</string>
+    <string name="library_book_shadow_subtle">Subtile</string>
+    <string name="library_book_shadow_medium">Moyenne</string>
+    <string name="library_book_shadow_deep">Profonde</string>
     <string name="library_settings_progress_style">Style de progression</string>
     <string name="library_progress_style_badge">Badge</string>
     <string name="library_progress_style_bar">Barre sur couverture</string>

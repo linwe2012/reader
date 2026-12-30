@@ -522,6 +522,7 @@ class RoomAppDataBackupManager(
             .put("libraryGridColumns", s.libraryGridColumns)
             .put("libraryCoverRatio", s.libraryCoverRatio.name)
             .put("libraryCoverRadiusDp", s.libraryCoverRadiusDp)
+            .put("libraryBookShadow", s.libraryBookShadow.name)
             .put("libraryProgressStyle", s.libraryProgressStyle.name)
             .put("librarySpineWidth", s.librarySpineWidth.name)
             .put("librarySpineShowRibbons", s.librarySpineShowRibbons)
@@ -813,6 +814,7 @@ class RoomAppDataBackupManager(
             libraryGridColumns = o.optInt("libraryGridColumns", base.libraryGridColumns),
             libraryCoverRatio = o.optEnum("libraryCoverRatio", base.libraryCoverRatio),
             libraryCoverRadiusDp = o.optInt("libraryCoverRadiusDp", base.libraryCoverRadiusDp),
+            libraryBookShadow = o.optEnum("libraryBookShadow", base.libraryBookShadow),
             libraryProgressStyle = o.optEnum("libraryProgressStyle", base.libraryProgressStyle),
             librarySpineWidth = o.optEnum("librarySpineWidth", base.librarySpineWidth),
             librarySpineShowRibbons = o.optBoolean("librarySpineShowRibbons", base.librarySpineShowRibbons),

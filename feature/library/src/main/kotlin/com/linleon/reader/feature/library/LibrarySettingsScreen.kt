@@ -58,6 +58,7 @@ import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookOpenRenderQuality
 import com.linleon.reader.model.BookSourceType
 import com.linleon.reader.model.DownloadState
+import com.linleon.reader.model.LibraryBookShadow
 import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibraryCoverRatio
@@ -569,6 +570,29 @@ fun LibrarySettingsScreen(
                                 selectedIndex = selectedCornerIndex,
                                 onSelect = { idx ->
                                     onUpdateSettings { it.copy(libraryCoverRadiusDp = cornerPresets[idx]) }
+                                },
+                                chrome = chrome,
+                            )
+                            QuietHairlineDivider(chrome)
+                            val shadowModes =
+                                listOf(
+                                    LibraryBookShadow.OFF,
+                                    LibraryBookShadow.SUBTLE,
+                                    LibraryBookShadow.MEDIUM,
+                                    LibraryBookShadow.DEEP,
+                                )
+                            QuietSegmentedRow(
+                                title = stringResource(UiR.string.library_settings_book_shadow),
+                                items =
+                                    listOf(
+                                        stringResource(UiR.string.library_book_shadow_off),
+                                        stringResource(UiR.string.library_book_shadow_subtle),
+                                        stringResource(UiR.string.library_book_shadow_medium),
+                                        stringResource(UiR.string.library_book_shadow_deep),
+                                    ),
+                                selectedIndex = shadowModes.indexOf(settings.libraryBookShadow).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    onUpdateSettings { it.copy(libraryBookShadow = shadowModes[idx]) }
                                 },
                                 chrome = chrome,
                             )

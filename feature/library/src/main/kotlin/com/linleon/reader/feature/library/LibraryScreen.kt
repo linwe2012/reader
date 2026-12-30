@@ -191,6 +191,7 @@ import com.linleon.reader.model.BookCoverStyle
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.FolderScanConfig
+import com.linleon.reader.model.LibraryBookShadow
 import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibraryProgressStyle
@@ -1818,6 +1819,7 @@ internal data class LibraryCardVisuals(
     val frameless: Boolean,
     val coverAspectRatio: Float,
     val coverRadiusDp: Int,
+    val bookShadow: LibraryBookShadow = LibraryBookShadow.MEDIUM,
     val progressStyle: LibraryProgressStyle,
 )
 
@@ -1861,8 +1863,31 @@ internal fun resolveLibraryCardVisuals(
         frameless = frameless,
         coverAspectRatio = settings.libraryCoverRatio.ratio,
         coverRadiusDp = settings.sanitizedLibraryCoverRadiusDp,
+        bookShadow = settings.libraryBookShadow,
         progressStyle = progressStyle,
     )
+}
+
+@Composable
+private fun LibraryItemContainer(
+    unclippedFrameless: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
+    color: Color,
+    border: BorderStroke?,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (unclippedFrameless) {
+        Box(modifier = modifier) { content() }
+    } else {
+        Surface(
+            shape = shape,
+            color = color,
+            border = border,
+            modifier = modifier.clip(shape),
+            content = content,
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1905,7 +1930,10 @@ internal fun BookGridCard(
         animationSpec = tween(durationMillis = 180, easing = CardPressEasing),
         label = "cardScale",
     )
-    Surface(
+    val isDarkSurface = MaterialTheme.colorScheme.background.red < 0.5f
+    val coverShape = RoundedCornerShape(coverRadius)
+    LibraryItemContainer(
+        unclippedFrameless = visuals.frameless,
         shape = cardShape,
         color = if (visuals.frameless) Color.Transparent else MaterialTheme.colorScheme.surface,
         border =
@@ -1918,7 +1946,6 @@ internal fun BookGridCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(cardShape)
                 .combinedClickable(
                     interactionSource = cardInteraction,
                     indication = null,
@@ -1967,9 +1994,25 @@ internal fun BookGridCard(
                             .onPlaced { coords ->
                                 coverCoordsRef[0] = coords
                                 if (trackCoverBounds && !isCardPressed) onCoverBoundsChanged(coords)
-                            }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
-                            .clip(RoundedCornerShape(coverRadius))
-                            .then(
+                            }.graphicsLayer {
+                                val hidden = hideCoverProvider()
+                                alpha = if (hidden) 0f else 1f
+                                shape = coverShape
+                                clip = true
+                                if (!hidden && visuals.bookShadow != LibraryBookShadow.OFF) {
+                                    val darkBoost = if (isDarkSurface) 1.35f else 1f
+                                    val elevation = visuals.bookShadow.elevationDp.dp
+                                    shadowElevation = elevation.toPx()
+                                    ambientShadowColor =
+                                        Color.Black.copy(
+                                            alpha = (visuals.bookShadow.ambientAlpha * darkBoost).coerceAtMost(0.95f),
+                                        )
+                                    spotShadowColor =
+                                        Color.Black.copy(
+                                            alpha = (visuals.bookShadow.spotAlpha * darkBoost).coerceAtMost(0.98f),
+                                        )
+                                }
+                            }.then(
                                 if (visuals.frameless && selectionMode && selected) {
                                     Modifier.border(
                                         2.dp,
@@ -2090,7 +2133,10 @@ internal fun BookListRow(
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "rowScale",
     )
-    Surface(
+    val isDarkSurface = MaterialTheme.colorScheme.background.red < 0.5f
+    val thumbShape = RoundedCornerShape(thumbRadius)
+    LibraryItemContainer(
+        unclippedFrameless = visuals.frameless && !(selectionMode && selected),
         shape = rowShape,
         color =
             when {
@@ -2109,8 +2155,7 @@ internal fun BookListRow(
                 .fillMaxWidth()
                 .onPlaced { coords ->
                     rowCoordsRef[0] = coords
-                }.clip(rowShape)
-                .combinedClickable(
+                }.combinedClickable(
                     interactionSource = rowInteraction,
                     indication = null,
                     onClick = {
@@ -2156,8 +2201,24 @@ internal fun BookListRow(
                         .onPlaced { coords ->
                             coverCoordsRef[0] = coords
                             if (trackCoverBounds && !isRowPressed) onCoverBoundsChanged(coords)
-                        }.graphicsLayer { alpha = if (hideCoverProvider()) 0f else 1f }
-                        .clip(RoundedCornerShape(thumbRadius)),
+                        }.graphicsLayer {
+                            val hidden = hideCoverProvider()
+                            alpha = if (hidden) 0f else 1f
+                            shape = thumbShape
+                            clip = true
+                            if (!hidden && visuals.bookShadow != LibraryBookShadow.OFF) {
+                                val darkBoost = if (isDarkSurface) 1.35f else 1f
+                                shadowElevation = (visuals.bookShadow.elevationDp * 0.7f).dp.toPx()
+                                ambientShadowColor =
+                                    Color.Black.copy(
+                                        alpha = (visuals.bookShadow.ambientAlpha * darkBoost).coerceAtMost(0.95f),
+                                    )
+                                spotShadowColor =
+                                    Color.Black.copy(
+                                        alpha = (visuals.bookShadow.spotAlpha * darkBoost).coerceAtMost(0.98f),
+                                    )
+                            }
+                        },
             )
             Spacer(Modifier.width(spacing.sm))
             Column(

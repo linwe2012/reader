@@ -932,6 +932,11 @@
     <string name="library_cover_corners_sharp">Rectas</string>
     <string name="library_cover_corners_soft">Suaves</string>
     <string name="library_cover_corners_rounded">Redondas</string>
+    <string name="library_settings_book_shadow">Sombra del libro</string>
+    <string name="library_book_shadow_off">Desactivada</string>
+    <string name="library_book_shadow_subtle">Suave</string>
+    <string name="library_book_shadow_medium">Media</string>
+    <string name="library_book_shadow_deep">Profunda</string>
     <string name="library_settings_progress_style">Estilo de progreso</string>
     <string name="library_progress_style_badge">Insignia</string>
     <string name="library_progress_style_bar">Barra en portada</string>

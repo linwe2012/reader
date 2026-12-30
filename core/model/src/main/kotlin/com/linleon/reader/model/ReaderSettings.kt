@@ -37,6 +37,18 @@ enum class LibraryCoverRatio(
     SQUARE(0.85f),
 }
 
+/** Drop-shadow depth preset for book covers in the Library grid and list. */
+enum class LibraryBookShadow(
+    val elevationDp: Float,
+    val ambientAlpha: Float,
+    val spotAlpha: Float,
+) {
+    OFF(elevationDp = 0f, ambientAlpha = 0f, spotAlpha = 0f),
+    SUBTLE(elevationDp = 5f, ambientAlpha = 0.22f, spotAlpha = 0.36f),
+    MEDIUM(elevationDp = 10f, ambientAlpha = 0.34f, spotAlpha = 0.56f),
+    DEEP(elevationDp = 18f, ambientAlpha = 0.48f, spotAlpha = 0.78f),
+}
+
 /** Reading progress indicator style for Library book cards and list rows. */
 enum class LibraryProgressStyle {
     BADGE,
@@ -386,6 +398,7 @@ data class ReaderSettings(
     val libraryGridColumns: Int = 0,
     val libraryCoverRatio: LibraryCoverRatio = LibraryCoverRatio.STANDARD,
     val libraryCoverRadiusDp: Int = DEFAULT_LIBRARY_COVER_RADIUS_DP,
+    val libraryBookShadow: LibraryBookShadow = LibraryBookShadow.MEDIUM,
     val libraryProgressStyle: LibraryProgressStyle = LibraryProgressStyle.BADGE,
     val librarySpineWidth: LibrarySpineWidth = LibrarySpineWidth.MEDIUM,
     val librarySpineShowRibbons: Boolean = true,

@@ -942,6 +942,11 @@
     <string name="library_cover_corners_sharp">Sharp</string>
     <string name="library_cover_corners_soft">Soft</string>
     <string name="library_cover_corners_rounded">Rounded</string>
+    <string name="library_settings_book_shadow">Book shadow</string>
+    <string name="library_book_shadow_off">Off</string>
+    <string name="library_book_shadow_subtle">Subtle</string>
+    <string name="library_book_shadow_medium">Medium</string>
+    <string name="library_book_shadow_deep">Deep</string>
     <string name="library_settings_progress_style">Progress style</string>
     <string name="library_progress_style_badge">Badge</string>
     <string name="library_progress_style_bar">Cover bar</string>

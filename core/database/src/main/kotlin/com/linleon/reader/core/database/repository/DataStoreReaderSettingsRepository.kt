@@ -27,6 +27,7 @@ import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.FooterTimeFormat
+import com.linleon.reader.model.LibraryBookShadow
 import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibraryCoverRatio
@@ -331,6 +332,10 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { LibraryCoverRatio.valueOf(it) }.getOrNull() }
                     ?: defaults.libraryCoverRatio,
             libraryCoverRadiusDp = prefs[KEY_LIBRARY_COVER_RADIUS_DP] ?: defaults.libraryCoverRadiusDp,
+            libraryBookShadow =
+                prefs[KEY_LIBRARY_BOOK_SHADOW]
+                    ?.let { runCatching { LibraryBookShadow.valueOf(it) }.getOrNull() }
+                    ?: defaults.libraryBookShadow,
             libraryProgressStyle =
                 prefs[KEY_LIBRARY_PROGRESS_STYLE]
                     ?.let { runCatching { LibraryProgressStyle.valueOf(it) }.getOrNull() }
@@ -755,6 +760,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LIBRARY_GRID_COLUMNS] = settings.sanitizedLibraryGridColumns
         prefs[KEY_LIBRARY_COVER_RATIO] = settings.libraryCoverRatio.name
         prefs[KEY_LIBRARY_COVER_RADIUS_DP] = settings.sanitizedLibraryCoverRadiusDp
+        prefs[KEY_LIBRARY_BOOK_SHADOW] = settings.libraryBookShadow.name
         prefs[KEY_LIBRARY_PROGRESS_STYLE] = settings.libraryProgressStyle.name
         prefs[KEY_LIBRARY_SPINE_WIDTH] = settings.librarySpineWidth.name
         prefs[KEY_LIBRARY_SPINE_SHOW_RIBBONS] = settings.librarySpineShowRibbons
@@ -983,6 +989,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LIBRARY_GRID_COLUMNS = intPreferencesKey("library_grid_columns")
         private val KEY_LIBRARY_COVER_RATIO = stringPreferencesKey("library_cover_ratio")
         private val KEY_LIBRARY_COVER_RADIUS_DP = intPreferencesKey("library_cover_radius_dp")
+        private val KEY_LIBRARY_BOOK_SHADOW = stringPreferencesKey("library_book_shadow")
         private val KEY_LIBRARY_PROGRESS_STYLE = stringPreferencesKey("library_progress_style")
         private val KEY_LIBRARY_SPINE_WIDTH = stringPreferencesKey("library_spine_width")
         private val KEY_LIBRARY_SPINE_SHOW_RIBBONS = booleanPreferencesKey("library_spine_show_ribbons")

@@ -926,6 +926,11 @@
     <string name="library_cover_corners_sharp">シャープ</string>
     <string name="library_cover_corners_soft">ソフト</string>
     <string name="library_cover_corners_rounded">丸み</string>
+    <string name="library_settings_book_shadow">本の影</string>
+    <string name="library_book_shadow_off">オフ</string>
+    <string name="library_book_shadow_subtle">控えめ</string>
+    <string name="library_book_shadow_medium">標準</string>
+    <string name="library_book_shadow_deep">深め</string>
     <string name="library_settings_progress_style">進捗表示スタイル</string>
     <string name="library_progress_style_badge">バッジ</string>
     <string name="library_progress_style_bar">表紙バー</string>
