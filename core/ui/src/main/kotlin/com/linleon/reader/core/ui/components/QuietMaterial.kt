@@ -7,10 +7,14 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,6 +72,7 @@ data class QuietMaterialSpec(
     val shadowElevation: Dp,
     val scrimAlpha: Float,
     val useGlass: Boolean = true,
+    val glassTier: QuietGlassTier = QuietGlassTier.REGULAR,
     val lensMaxRefractionHeightDp: Float = 0f,
     val lensMaxRefractionAmountDp: Float = 0f,
 )
@@ -97,6 +102,7 @@ fun QuietMaterialRole.spec(): QuietMaterialSpec =
                 defaultCornerRadius = 22.dp,
                 shadowElevation = 18.dp,
                 scrimAlpha = 0f,
+                glassTier = QuietGlassTier.POPUP,
             )
         QuietMaterialRole.LARGE_PANEL ->
             QuietMaterialSpec(
@@ -104,6 +110,7 @@ fun QuietMaterialRole.spec(): QuietMaterialSpec =
                 defaultCornerRadius = 28.dp,
                 shadowElevation = 18.dp,
                 scrimAlpha = 0.28f,
+                glassTier = QuietGlassTier.LARGE_AREA,
             )
         QuietMaterialRole.MODAL_DIALOG ->
             QuietMaterialSpec(
@@ -111,6 +118,7 @@ fun QuietMaterialRole.spec(): QuietMaterialSpec =
                 defaultCornerRadius = 24.dp,
                 shadowElevation = 20.dp,
                 scrimAlpha = 0.32f,
+                glassTier = QuietGlassTier.POPUP,
             )
         QuietMaterialRole.CARD_CONTENT ->
             QuietMaterialSpec(
@@ -165,6 +173,7 @@ fun QuietSurface(
         border = border,
         shadowElevation = shadowElevation,
         isTextOverlay = spec.isTextOverlay,
+        tier = spec.glassTier,
         backdropDimAlpha = backdropDimAlpha,
         useThemeAppearance = useThemeAppearance,
         content = content,
@@ -197,7 +206,7 @@ fun QuietModalDialog(
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val modalId = remember { Any() }
 
-    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
         LaunchedEffect(
             modalId,
             role,
@@ -211,7 +220,7 @@ fun QuietModalDialog(
             onDismissRequest,
             content,
         ) {
-            overlayState.activeModal =
+            overlayState.upsertModal(
                 ActiveQuietModal(
                     id = modalId,
                     role = role,
@@ -227,13 +236,12 @@ fun QuietModalDialog(
                     useThemeAppearance = useThemeAppearance,
                     onDismissRequest = onDismissRequest,
                     content = content,
-                )
+                ),
+            )
         }
         DisposableEffect(modalId) {
             onDispose {
-                if (overlayState.activeModal?.id == modalId) {
-                    overlayState.activeModal = null
-                }
+                overlayState.removeModal(modalId)
             }
         }
         return
@@ -243,7 +251,11 @@ fun QuietModalDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = spec.isTextOverlay)
+        ApplyGlassWindowBlur(
+            enabled = glassEnabled,
+            isLargeArea = spec.isTextOverlay,
+            isPopup = spec.glassTier == QuietGlassTier.POPUP,
+        )
         val heightMod = if (maxHeight != Dp.Unspecified) Modifier.heightIn(max = maxHeight) else Modifier
         QuietSurface(
             role = role,
@@ -304,7 +316,7 @@ fun QuietModalSheet(
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val modalId = remember { Any() }
 
-    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
         LaunchedEffect(
             modalId,
             role,
@@ -318,7 +330,7 @@ fun QuietModalSheet(
             onDismissRequest,
             content,
         ) {
-            overlayState.activeModal =
+            overlayState.upsertModal(
                 ActiveQuietModal(
                     id = modalId,
                     role = role,
@@ -334,13 +346,12 @@ fun QuietModalSheet(
                     useThemeAppearance = useThemeAppearance,
                     onDismissRequest = onDismissRequest,
                     content = content,
-                )
+                ),
+            )
         }
         DisposableEffect(modalId) {
             onDispose {
-                if (overlayState.activeModal?.id == modalId) {
-                    overlayState.activeModal = null
-                }
+                overlayState.removeModal(modalId)
             }
         }
         return
@@ -357,19 +368,30 @@ fun QuietModalSheet(
                 isDark = chrome.isDark,
                 enabled = glassEnabled,
                 isLargeArea = spec.isTextOverlay,
+                isPopup = spec.glassTier == QuietGlassTier.POPUP,
             ),
         contentColor = chrome.ink,
         tonalElevation = 0.dp,
         dragHandle =
             if (showDragHandle) {
                 {
-                    ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = spec.isTextOverlay)
+                    ApplyGlassWindowBlur(
+                        enabled = glassEnabled,
+                        isLargeArea = spec.isTextOverlay,
+                        isPopup = spec.glassTier == QuietGlassTier.POPUP,
+                    )
                     Box(modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) {
                         QuietSheetDragHandle(chrome = chrome)
                     }
                 }
             } else {
-                { ApplyGlassWindowBlur(enabled = glassEnabled, isLargeArea = spec.isTextOverlay) }
+                {
+                    ApplyGlassWindowBlur(
+                        enabled = glassEnabled,
+                        isLargeArea = spec.isTextOverlay,
+                        isPopup = spec.glassTier == QuietGlassTier.POPUP,
+                    )
+                }
             },
         modifier = modifier,
     ) {
@@ -378,7 +400,7 @@ fun QuietModalSheet(
                 Modifier
                     .fillMaxWidth()
                     .quietLiquidPopupSheen(isDark = chrome.isDark, shape = shape, enabled = glassEnabled)
-                    .navigationBarsPadding(),
+                    .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime)),
             content = content,
         )
     }

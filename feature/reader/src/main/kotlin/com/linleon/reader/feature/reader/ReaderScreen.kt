@@ -1174,7 +1174,12 @@ fun ReaderScreen(
         val isModalSheetOrDialogOpen =
             showCustomizeControls ||
                 (state.showHeadingRulesSheet && isPlainTextBook && headingRuleConfig != null) ||
-                noteDraft != null
+                noteDraft != null ||
+                state.lookupText != null ||
+                (state.showNoChaptersPrompt && isPlainTextBook && !state.isLoading && !state.showHeadingRulesSheet) ||
+                (state.showCollectionsDialog && state.book != null) ||
+                (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) ||
+                showWhyUtf8Dialog
         // Hide the reader HUD while a modal Liquid Glass dialog/sheet is open so glass never
         // stacks on glass; closing the modal automatically restores the previous HUD state.
         val effectiveShowHud = state.showOverlay && !isModalSheetOrDialogOpen
@@ -1182,6 +1187,7 @@ fun ReaderScreen(
             effectiveShowHud ||
                 isModalSheetOrDialogOpen ||
                 activePopover != null ||
+                snackbarHostState.currentSnackbarData != null ||
                 searchReturnState.canReturn ||
                 (searchExpanded && state.searchMatches.isNotEmpty()) ||
                 (jumpHistory.canGoBack && state.settings.rememberJumpPosition)
@@ -1224,7 +1230,8 @@ fun ReaderScreen(
         CompositionLocalProvider(
             LocalQuietGlassEnabled provides readerGlassEnabled,
             LocalQuietGlassLiquid provides readerLiquidGlass,
-            LocalQuietGlassBackdrop provides if (isAndroidViewReader) null else backdropState,
+            LocalQuietGlassBackdrop provides
+                if (isAndroidViewReader || !shouldCaptureGlassBackdrop) null else backdropState,
         ) {
             CompositionLocalProvider(LocalQuietGlassBackdrop provides null) {
                 Box(
@@ -2608,6 +2615,7 @@ fun ReaderScreen(
                         showConvertUtf8Dialog = false
                         callbacks.onConvertToUtf8()
                     },
+                    chrome = chrome,
                 )
             }
 
@@ -2624,6 +2632,7 @@ fun ReaderScreen(
                         } else {
                             null
                         },
+                    chrome = chrome,
                 )
             }
 

@@ -72,6 +72,7 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -1563,9 +1564,11 @@ private fun TtsPlayerStylePreview(
         CompositionLocalProvider(
             LocalQuietGlassBackdrop provides backdropState,
             LocalQuietGlassEnabled provides isGlass,
+            LocalQuietGlassLiquid provides isLiquid,
         ) {
             QuietGlassSurface(
                 chrome = playerChrome,
+                isTextOverlay = true,
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)

@@ -128,20 +128,7 @@ fun ReaderLayoutStudioScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = {
-                            onUpdateSettings {
-                                it.copy(
-                                    showReaderBottomTabBar = true,
-                                    showFloatingLightingControl = true,
-                                    showFooterBar = true,
-                                    hideReaderStatusBar = false,
-                                    hideReaderNavigationBar = false,
-                                    readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
-                                    readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
-                                    readerMenuOrder = emptyList(),
-                                )
-                            }
-                        },
+                        onClick = { onUpdateSettings { it.withResetReaderLayoutDefaults() } },
                     ) {
                         Text(stringResource(UiR.string.action_reset), color = chrome.accent)
                     }
@@ -158,46 +145,81 @@ fun ReaderLayoutStudioScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            ReaderChromeCalloutCard(
-                settings = settings,
-                chrome = chrome,
-                onUpdateSettings = onUpdateSettings,
-            )
-
-            ReaderLayoutEditorBody(
+            ReaderLayoutSettingsContent(
                 settings = settings,
                 chrome = chrome,
                 isTextBook = true,
-                showChromeToggles = false,
                 onUpdateSettings = onUpdateSettings,
+                onOpenGestureStudio = onOpenGestureStudio,
             )
-
-            if (settings.showFooterBar) {
-                QuietGroupCard(chrome = chrome) {
-                    Text(
-                        text = stringResource(UiR.string.reader_bottom_status_bar),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = chrome.ink,
-                    )
-                    FooterStatusBarBuilder(
-                        settings = settings,
-                        chrome = chrome,
-                        onUpdateSettings = onUpdateSettings,
-                    )
-                }
-            }
-
-            QuietGroupCard(chrome = chrome) {
-                GestureSettingsNavRow(
-                    presetLabel = settings.gestureConfig.preset.localizedLabel(),
-                    chrome = chrome,
-                    onClick = onOpenGestureStudio,
-                )
-            }
 
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/** Resets every reader chrome toggle and bar placement back to defaults. */
+internal fun ReaderSettings.withResetReaderLayoutDefaults(): ReaderSettings =
+    copy(
+        showReaderBottomTabBar = true,
+        showFloatingLightingControl = true,
+        showFooterBar = true,
+        hideReaderStatusBar = false,
+        hideReaderNavigationBar = false,
+        readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
+        readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
+        readerMenuOrder = emptyList(),
+    )
+
+/**
+ * Shared Reader Layout & Bars editor body used by both Settings -> Reading -> Reader Layout
+ * ([ReaderLayoutStudioScreen]) and the in-reader popup ([CustomizeReaderControlsDialog])
+ * so both entry points share the exact same schematic visual design and controls.
+ */
+@Composable
+internal fun ReaderLayoutSettingsContent(
+    settings: ReaderSettings,
+    chrome: QuietChromeTokens,
+    isTextBook: Boolean,
+    onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    onOpenGestureStudio: () -> Unit,
+) {
+    ReaderChromeCalloutCard(
+        settings = settings,
+        chrome = chrome,
+        onUpdateSettings = onUpdateSettings,
+    )
+
+    ReaderLayoutEditorBody(
+        settings = settings,
+        chrome = chrome,
+        isTextBook = isTextBook,
+        showChromeToggles = false,
+        onUpdateSettings = onUpdateSettings,
+    )
+
+    if (settings.showFooterBar) {
+        QuietGroupCard(chrome = chrome) {
+            Text(
+                text = stringResource(UiR.string.reader_bottom_status_bar),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = chrome.ink,
+            )
+            FooterStatusBarBuilder(
+                settings = settings,
+                chrome = chrome,
+                onUpdateSettings = onUpdateSettings,
+            )
+        }
+    }
+
+    QuietGroupCard(chrome = chrome) {
+        GestureSettingsNavRow(
+            presetLabel = settings.gestureConfig.preset.localizedLabel(),
+            chrome = chrome,
+            onClick = onOpenGestureStudio,
+        )
     }
 }
 

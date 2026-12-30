@@ -197,13 +197,12 @@ fun SettingsScreen(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
                 .captureQuietGlassBackdrop(
                     state = settingsGlassBackdrop,
                     enabled = useLiveGlassPopups && keepScreenOnMenuExpanded,
                     captureVitro = true,
                     captureFrosted = false,
-                ),
+                ).background(MaterialTheme.colorScheme.background),
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -645,6 +644,8 @@ private fun KeepScreenOnDropdownRow(
                     expanded = expanded,
                     onDismissRequest = { onExpandedChange(false) },
                     chrome = chrome,
+                    minWidth = 148.dp,
+                    maxWidth = 192.dp,
                 ) {
                     for ((minutes, label) in options) {
                         val isSelected = activeMinutes == minutes && !(minutes == 0 && settings.keepScreenOnWhileReading)

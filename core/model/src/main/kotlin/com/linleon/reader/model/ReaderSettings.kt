@@ -420,6 +420,15 @@ data class ReaderSettings(
     val overlayLiquidLargeDispersion: Float = DEFAULT_OVERLAY_LIQUID_LARGE_DISPERSION,
     val overlayLiquidLargeHighlight: Float = DEFAULT_OVERLAY_LIQUID_LARGE_HIGHLIGHT,
     val overlayLiquidLargeCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP,
+    val overlayLiquidPopupBlurRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_POPUP_BLUR_RADIUS_DP,
+    val overlayLiquidPopupTintStrength: Float = DEFAULT_OVERLAY_LIQUID_POPUP_TINT_STRENGTH,
+    val overlayLiquidPopupDimLevel: Float = DEFAULT_OVERLAY_LIQUID_POPUP_DIM_LEVEL,
+    val overlayLiquidPopupRefractionHeightDp: Float = DEFAULT_OVERLAY_LIQUID_POPUP_REFRACTION_HEIGHT_DP,
+    val overlayLiquidPopupRefraction: Float = DEFAULT_OVERLAY_LIQUID_POPUP_REFRACTION,
+    val overlayLiquidPopupDispersion: Float = DEFAULT_OVERLAY_LIQUID_POPUP_DISPERSION,
+    val overlayLiquidPopupHighlight: Float = DEFAULT_OVERLAY_LIQUID_POPUP_HIGHLIGHT,
+    val overlayLiquidPopupCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP,
+    val overlayLiquidPopupTintHex: String? = null,
     val overlayGlassTintHex: String? = null,
     val ttsOverlayBlurEnabled: Boolean = true,
     val ttsPlayerGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
@@ -648,6 +657,34 @@ data class ReaderSettings(
 
     val sanitizedOverlayLiquidLargeCornerRadiusDp: Float
         get() = overlayLiquidLargeCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
+
+    val sanitizedOverlayLiquidPopupBlurRadiusDp: Float
+        get() = overlayLiquidPopupBlurRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP, MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP)
+
+    val sanitizedOverlayLiquidPopupTintStrength: Float
+        get() = overlayLiquidPopupTintStrength.coerceIn(MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH, MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH)
+
+    val sanitizedOverlayLiquidPopupDimLevel: Float
+        get() = overlayLiquidPopupDimLevel.coerceIn(MIN_OVERLAY_GLASS_DIM_LEVEL, MAX_OVERLAY_GLASS_DIM_LEVEL)
+
+    val sanitizedOverlayLiquidPopupRefractionHeightDp: Float
+        get() =
+            overlayLiquidPopupRefractionHeightDp.coerceIn(
+                MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+            )
+
+    val sanitizedOverlayLiquidPopupRefraction: Float
+        get() = overlayLiquidPopupRefraction.coerceIn(MIN_OVERLAY_LIQUID_REFRACTION, MAX_OVERLAY_LIQUID_REFRACTION)
+
+    val sanitizedOverlayLiquidPopupDispersion: Float
+        get() = overlayLiquidPopupDispersion.coerceIn(MIN_OVERLAY_LIQUID_DISPERSION, MAX_OVERLAY_LIQUID_DISPERSION)
+
+    val sanitizedOverlayLiquidPopupHighlight: Float
+        get() = overlayLiquidPopupHighlight.coerceIn(MIN_OVERLAY_LIQUID_HIGHLIGHT, MAX_OVERLAY_LIQUID_HIGHLIGHT)
+
+    val sanitizedOverlayLiquidPopupCornerRadiusDp: Float
+        get() = overlayLiquidPopupCornerRadiusDp.coerceIn(MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP)
 
     val sanitizedPbrFullMinDurationMs: Int
         get() = pbrFullMinDurationMs.coerceIn(MIN_PBR_FULL_MIN_DURATION_MS, MAX_PBR_FULL_MIN_DURATION_MS)
@@ -1077,6 +1114,16 @@ data class ReaderSettings(
         const val DEFAULT_OVERLAY_LIQUID_LARGE_DISPERSION = 0.0f
         const val DEFAULT_OVERLAY_LIQUID_LARGE_HIGHLIGHT = 0.65f
         const val DEFAULT_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP = 24f
+        const val MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = 0.0f
+        const val MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = 0.95f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_BLUR_RADIUS_DP = 18f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = 0.58f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_DIM_LEVEL = 0.0f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_REFRACTION_HEIGHT_DP = 10f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_REFRACTION = 0.30f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_DISPERSION = 0.0f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_HIGHLIGHT = 0.75f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP = 24f
 
         const val MIN_LIBRARY_GRID_COLUMNS = 2
         const val MAX_LIBRARY_GRID_COLUMNS = 4

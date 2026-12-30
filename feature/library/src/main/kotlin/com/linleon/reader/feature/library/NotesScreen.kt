@@ -491,13 +491,14 @@ private fun LibraryNoteEditSheet(
         onDismissRequest = onDismiss,
         chrome = chrome,
         role = QuietMaterialRole.LARGE_PANEL,
+        showDragHandle = false,
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
+                    .padding(top = 18.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (bookmark.excerpt.isNotBlank()) {

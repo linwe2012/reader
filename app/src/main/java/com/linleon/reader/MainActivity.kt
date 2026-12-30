@@ -433,6 +433,15 @@ class MainActivity : AppCompatActivity() {
                             liquidLargeDispersion = appSettings.sanitizedOverlayLiquidLargeDispersion,
                             liquidLargeHighlight = appSettings.sanitizedOverlayLiquidLargeHighlight,
                             liquidLargeCornerRadiusDp = appSettings.sanitizedOverlayLiquidLargeCornerRadiusDp,
+                            liquidPopupBlurRadiusDp = appSettings.sanitizedOverlayLiquidPopupBlurRadiusDp,
+                            liquidPopupTintStrength = appSettings.sanitizedOverlayLiquidPopupTintStrength,
+                            liquidPopupDimLevel = appSettings.sanitizedOverlayLiquidPopupDimLevel,
+                            liquidPopupRefractionHeightDp = appSettings.sanitizedOverlayLiquidPopupRefractionHeightDp,
+                            liquidPopupRefraction = appSettings.sanitizedOverlayLiquidPopupRefraction,
+                            liquidPopupDispersion = appSettings.sanitizedOverlayLiquidPopupDispersion,
+                            liquidPopupHighlight = appSettings.sanitizedOverlayLiquidPopupHighlight,
+                            liquidPopupCornerRadiusDp = appSettings.sanitizedOverlayLiquidPopupCornerRadiusDp,
+                            popupTintColor = parseGlassTintHex(appSettings.overlayLiquidPopupTintHex),
                             tintColor = parseGlassTintHex(appSettings.overlayGlassTintHex),
                         )
                     }
@@ -844,6 +853,7 @@ class MainActivity : AppCompatActivity() {
                     val appGlassEnabled = appGlassStyle != TtsPlayerGlassStyle.SOLID
                     val appLiquidGlass = appGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
                     val tabBackdropState = rememberQuietGlassBackdropState()
+                    var isLibraryMultiSelectActive by remember { mutableStateOf(false) }
 
                     Box(
                         modifier =
@@ -1232,7 +1242,6 @@ class MainActivity : AppCompatActivity() {
                                         latestBookmarkCounts = uiState.bookmarkCounts
                                     }
                                     val libraryTransitionHooks = bookStageController.buildLibraryTransitionHooks()
-                                    var isLibraryMultiSelectActive by remember { mutableStateOf(false) }
 
                                     if (!tabMode) {
                                         LibraryScreen(
@@ -3247,7 +3256,8 @@ class MainActivity : AppCompatActivity() {
                                 !isStageOnTop &&
                                 currentRoute == ROUTE_LIBRARY &&
                                 appSettings.showLibraryBottomBar &&
-                                appSettings.floatingLibraryBottomBar
+                                appSettings.floatingLibraryBottomBar &&
+                                (!isLibraryMultiSelectActive || activeTab != "library")
                             ) {
                                 tabBackdropState
                             } else {

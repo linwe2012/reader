@@ -121,6 +121,15 @@ class RoomAppDataBackupManagerTest {
                     overlayLiquidLargeDispersion = 0.04f,
                     overlayLiquidLargeHighlight = 0.78f,
                     overlayLiquidLargeCornerRadiusDp = 26f,
+                    overlayLiquidPopupBlurRadiusDp = 20f,
+                    overlayLiquidPopupTintStrength = 0.62f,
+                    overlayLiquidPopupDimLevel = 0.05f,
+                    overlayLiquidPopupRefractionHeightDp = 11f,
+                    overlayLiquidPopupRefraction = 0.36f,
+                    overlayLiquidPopupDispersion = 0.03f,
+                    overlayLiquidPopupHighlight = 0.82f,
+                    overlayLiquidPopupCornerRadiusDp = 28f,
+                    overlayLiquidPopupTintHex = "#FFFFFF",
                     overlayGlassTintHex = "#2A4D69",
                     ttsOverlayBlurEnabled = true,
                     ttsPlayerGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
@@ -293,6 +302,15 @@ class RoomAppDataBackupManagerTest {
             assertEquals(0.04f, restoredSettings.overlayLiquidLargeDispersion, 0.001f)
             assertEquals(0.78f, restoredSettings.overlayLiquidLargeHighlight, 0.001f)
             assertEquals(26f, restoredSettings.overlayLiquidLargeCornerRadiusDp, 0.001f)
+            assertEquals(20f, restoredSettings.overlayLiquidPopupBlurRadiusDp, 0.001f)
+            assertEquals(0.62f, restoredSettings.overlayLiquidPopupTintStrength, 0.001f)
+            assertEquals(0.05f, restoredSettings.overlayLiquidPopupDimLevel, 0.001f)
+            assertEquals(11f, restoredSettings.overlayLiquidPopupRefractionHeightDp, 0.001f)
+            assertEquals(0.36f, restoredSettings.overlayLiquidPopupRefraction, 0.001f)
+            assertEquals(0.03f, restoredSettings.overlayLiquidPopupDispersion, 0.001f)
+            assertEquals(0.82f, restoredSettings.overlayLiquidPopupHighlight, 0.001f)
+            assertEquals(28f, restoredSettings.overlayLiquidPopupCornerRadiusDp, 0.001f)
+            assertEquals("#FFFFFF", restoredSettings.overlayLiquidPopupTintHex)
             assertEquals("#2A4D69", restoredSettings.overlayGlassTintHex)
             assertTrue(restoredSettings.ttsOverlayBlurEnabled)
             assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, restoredSettings.ttsPlayerGlassStyle)

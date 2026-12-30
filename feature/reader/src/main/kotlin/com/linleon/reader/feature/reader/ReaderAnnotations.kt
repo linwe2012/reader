@@ -53,6 +53,7 @@ import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalSheet
 import com.linleon.reader.core.ui.components.QuietTextInput
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Bookmark
@@ -177,13 +178,15 @@ internal fun NoteEditorBottomSheet(
         chrome = chrome,
         role = QuietMaterialRole.LARGE_PANEL,
         shape = sheetShape,
+        showDragHandle = false,
     ) {
+        val chrome = chrome.adaptedForQuietGlass()
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp),
+                    .padding(top = 18.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (draft.selectedText.isNotBlank()) {

@@ -12,16 +12,22 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,6 +90,7 @@ internal data class ActiveQuietPopup(
     val styleConfig: QuietGlassStyleConfig,
     val minWidth: Dp,
     val maxWidth: Dp,
+    val bottomClearance: Dp = 0.dp,
     val onDismissRequest: () -> Unit,
     val content: @Composable ColumnScope.() -> Unit,
 )
@@ -115,7 +123,20 @@ internal data class ActiveQuietModal(
 @Stable
 class QuietPopupOverlayState {
     internal var activePopup by mutableStateOf<ActiveQuietPopup?>(null)
-    internal var activeModal by mutableStateOf<ActiveQuietModal?>(null)
+    internal val activeModals = mutableStateListOf<ActiveQuietModal>()
+
+    internal fun upsertModal(modal: ActiveQuietModal) {
+        val idx = activeModals.indexOfFirst { it.id == modal.id }
+        if (idx >= 0) {
+            activeModals[idx] = modal
+        } else {
+            activeModals.add(modal)
+        }
+    }
+
+    internal fun removeModal(id: Any) {
+        activeModals.removeAll { it.id == id }
+    }
 }
 
 /** Provides an in-window overlay host so [QuietPopupMenu] can refract live screen backdrops. */
@@ -132,16 +153,22 @@ fun QuietPopupOverlayHost(
     modifier: Modifier = Modifier,
 ) {
     val popup = state.activePopup
-    val modal = state.activeModal
-    if (popup == null && modal == null) return
+    val modals = state.activeModals
+    if (popup == null && modals.isEmpty()) return
     val density = LocalDensity.current
     if (popup != null) {
         var menuSize by remember(popup.id) { mutableStateOf(IntSize.Zero) }
         var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
         val marginPx = with(density) { 12.dp.toPx() }
         val gapPx = with(density) { 6.dp.toPx() }
+        val topInsetPx = WindowInsets.statusBars.getTop(density).toFloat()
+        val bottomInsetPx =
+            maxOf(
+                WindowInsets.navigationBars.getBottom(density).toFloat(),
+                with(density) { popup.bottomClearance.toPx() },
+            )
 
-        BackHandler(enabled = modal == null, onBack = popup.onDismissRequest)
+        BackHandler(enabled = modals.isEmpty(), onBack = popup.onDismissRequest)
         BoxWithConstraints(
             modifier =
                 modifier
@@ -154,11 +181,29 @@ fun QuietPopupOverlayHost(
         ) {
             val hostWidthPx = with(density) { maxWidth.toPx() }
             val hostHeightPx = with(density) { maxHeight.toPx() }
-            val hostMaxHeight = maxHeight
             val hasAnchor = !popup.anchorBoundsInRoot.isEmpty
             val localAnchor = popup.anchorBoundsInRoot.translate(-hostOriginInRoot.x, -hostOriginInRoot.y)
             val menuW = menuSize.width.toFloat().coerceAtLeast(with(density) { popup.minWidth.toPx() })
             val menuH = menuSize.height.toFloat()
+            val topLimitPx = topInsetPx + marginPx
+            val bottomLimitPx = (hostHeightPx - bottomInsetPx - marginPx).coerceAtLeast(topLimitPx)
+            val totalAvailablePx = (bottomLimitPx - topLimitPx).coerceAtLeast(with(density) { 120.dp.toPx() })
+            val spaceBelowPx = (bottomLimitPx - (localAnchor.bottom + gapPx)).coerceAtLeast(0f)
+            val spaceAbovePx = ((localAnchor.top - gapPx) - topLimitPx).coerceAtLeast(0f)
+            val openBelow =
+                when {
+                    menuH <= 1f -> true
+                    menuH <= spaceBelowPx -> true
+                    menuH <= spaceAbovePx -> false
+                    else -> spaceBelowPx >= spaceAbovePx
+                }
+            val constrainedMaxPx =
+                if (menuH > 1f && menuH > spaceBelowPx && menuH > spaceAbovePx) {
+                    maxOf(spaceBelowPx, spaceAbovePx).coerceAtLeast(with(density) { 120.dp.toPx() })
+                } else {
+                    totalAvailablePx
+                }
+            val effectiveMenuH = menuH.coerceAtMost(constrainedMaxPx)
 
             val preferredX =
                 (localAnchor.right - menuW).coerceIn(
@@ -166,13 +211,15 @@ fun QuietPopupOverlayHost(
                     (hostWidthPx - menuW - marginPx).coerceAtLeast(marginPx),
                 )
             val preferredY =
-                if (localAnchor.bottom + gapPx + menuH <= hostHeightPx - marginPx || menuH <= 1f) {
-                    (localAnchor.bottom + gapPx).coerceAtLeast(marginPx)
+                if (openBelow) {
+                    (localAnchor.bottom + gapPx)
+                        .coerceIn(topLimitPx, (bottomLimitPx - effectiveMenuH).coerceAtLeast(topLimitPx))
                 } else {
-                    (localAnchor.top - menuH - gapPx)
-                        .coerceIn(marginPx, (hostHeightPx - menuH - marginPx).coerceAtLeast(marginPx))
+                    (localAnchor.top - effectiveMenuH - gapPx)
+                        .coerceIn(topLimitPx, (bottomLimitPx - effectiveMenuH).coerceAtLeast(topLimitPx))
                 }
             val readyToShow = hasAnchor && menuSize != IntSize.Zero
+            val menuMaxHeightDp = with(density) { constrainedMaxPx.toDp() }
 
             CompositionLocalProvider(
                 LocalQuietGlassBackdrop provides popup.backdrop,
@@ -200,7 +247,7 @@ fun QuietPopupOverlayHost(
                         modifier =
                             Modifier
                                 .widthIn(min = popup.minWidth, max = popup.maxWidth)
-                                .heightIn(max = (hostMaxHeight - 96.dp).coerceAtLeast(240.dp)),
+                                .heightIn(max = menuMaxHeightDp),
                     ) {
                         Column(
                             modifier =
@@ -214,14 +261,19 @@ fun QuietPopupOverlayHost(
             }
         }
     }
-    if (modal != null) {
-        QuietModalOverlayLayer(modal = modal, modifier = modifier)
+    modals.forEachIndexed { index, modal ->
+        QuietModalOverlayLayer(
+            modal = modal,
+            isTopmost = index == modals.lastIndex,
+            modifier = modifier,
+        )
     }
 }
 
 @Composable
 private fun QuietModalOverlayLayer(
     modal: ActiveQuietModal,
+    isTopmost: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
@@ -234,7 +286,7 @@ private fun QuietModalOverlayLayer(
         }
     }
     val progress = enterProgress.value.coerceIn(0f, 1f)
-    BackHandler(enabled = true, onBack = modal.onDismissRequest)
+    BackHandler(enabled = isTopmost, onBack = modal.onDismissRequest)
     val alignment =
         if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
             Alignment.BottomCenter
@@ -306,7 +358,9 @@ private fun QuietModalOverlayLayer(
                             .fillMaxWidth()
                             .then(
                                 if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
-                                    Modifier.navigationBarsPadding()
+                                    Modifier.windowInsetsPadding(
+                                        WindowInsets.navigationBars.exclude(WindowInsets.ime),
+                                    )
                                 } else {
                                     Modifier
                                 },
@@ -351,6 +405,7 @@ fun QuietPopupMenu(
     val backdrop = LocalQuietGlassBackdrop.current
     val overlayState = LocalQuietPopupOverlay.current
     val styleConfig = LocalQuietGlassConfig.current
+    val bottomClearance = LocalFloatingBottomBarClearance.current
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
 
     val popupId = remember { Any() }
@@ -372,8 +427,18 @@ fun QuietPopupMenu(
                 },
     )
 
-    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null) {
-        LaunchedEffect(expanded, anchorBounds, chrome, backdrop, styleConfig, minWidth, maxWidth, content) {
+    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
+        LaunchedEffect(
+            expanded,
+            anchorBounds,
+            chrome,
+            backdrop,
+            styleConfig,
+            minWidth,
+            maxWidth,
+            bottomClearance,
+            content,
+        ) {
             if (expanded) {
                 overlayState.activePopup =
                     ActiveQuietPopup(
@@ -384,6 +449,7 @@ fun QuietPopupMenu(
                         styleConfig = styleConfig,
                         minWidth = minWidth,
                         maxWidth = maxWidth,
+                        bottomClearance = bottomClearance,
                         onDismissRequest = onDismissRequest,
                         content = content,
                     )
@@ -412,10 +478,11 @@ fun QuietPopupMenu(
                 isDark = chrome.isDark,
                 enabled = glassEnabled,
                 isLargeArea = true,
+                isPopup = true,
             ),
         tonalElevation = 0.dp,
         shadowElevation = if (isLiquid) 14.dp else 8.dp,
-        border = quietLiquidPopupBorder(chrome.isDark, chrome.border, glassEnabled, isLargeArea = true),
+        border = quietLiquidPopupBorder(chrome.isDark, chrome.border, glassEnabled, isLargeArea = true, isPopup = true),
         modifier =
             modifier
                 .widthIn(min = minWidth, max = maxWidth)

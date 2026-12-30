@@ -346,8 +346,8 @@ fun LibraryScreen(
     var deleteConfirmBooks by remember { mutableStateOf<List<Book>?>(null) }
     var deleteFromDiskConfirmBook by remember { mutableStateOf<Book?>(null) }
 
-    LaunchedEffect(selectionState.isActive) {
-        onMultiSelectChanged(selectionState.isActive)
+    LaunchedEffect(selectionState.isActive, contextMenuAnchor) {
+        onMultiSelectChanged(selectionState.isActive || contextMenuAnchor != null)
     }
     DisposableEffect(Unit) {
         onDispose { onMultiSelectChanged(false) }
@@ -405,20 +405,29 @@ fun LibraryScreen(
                     rootOriginInRoot = coords.boundsInRoot().topLeft
                 },
     ) {
+        val anyLibraryOverlayOpen =
+            showSortMenu ||
+                showOverflowMenu ||
+                collectionSheetBookIds != null ||
+                deleteConfirmBooks != null ||
+                deleteFromDiskConfirmBook != null ||
+                showCollectionsPickerDialog ||
+                showCreateCollectionDialog ||
+                state.showFolderScanDialog ||
+                state.showAppSettingsDialog
         Box(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
                     .captureQuietGlassBackdrop(
                         state = libraryPopupBackdrop,
-                        enabled = useClearGlassContextMenu && (showSortMenu || showOverflowMenu),
+                        enabled = useClearGlassContextMenu && anyLibraryOverlayOpen,
                         captureVitro = true,
                         captureFrosted = false,
                     ).captureQuietGlassLensBackdrop(
                         state = contextMenuLensBackdrop,
                         enabled = useClearGlassContextMenu && contextMenuAnchor != null,
-                    ),
+                    ).background(MaterialTheme.colorScheme.background),
         ) {
             val collectionPageIds =
                 remember(state.collections) {
@@ -1058,9 +1067,15 @@ fun LibraryScreen(
 
         val activeAnchor = contextMenuAnchor
         if (activeAnchor != null) {
+            val liveCollectionIds =
+                state.allBooks
+                    .firstOrNull { it.id == activeAnchor.book.id }
+                    ?.collectionIds
+                    ?: activeAnchor.book.collectionIds
             LibraryBookContextMenuOverlay(
                 anchor = activeAnchor,
                 collections = state.collections,
+                currentCollectionIds = liveCollectionIds,
                 rootOriginInRoot = rootOriginInRoot,
                 progress = contextMenuProgress,
                 onDismissComplete = { contextMenuAnchor = null },
@@ -1069,6 +1084,12 @@ fun LibraryScreen(
                         ?: callbacks.onOpenBookDetail(book)
                 },
                 onAddToCollection = { book -> collectionSheetBookIds = listOf(book.id.value) },
+                onToggleCollection = { book, collectionId, assign ->
+                    val latestBook = state.allBooks.firstOrNull { it.id == book.id } ?: book
+                    val next = computeBatchCollectionAssignment(latestBook.collectionIds, collectionId, assign)
+                    callbacks.onSetCollections(latestBook.id, next)
+                },
+                onCreateCollection = callbacks.onCreateCollection,
                 onSelectMultiple = { book ->
                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     selectionState = enterMultiSelectWith(book.id.value)
@@ -1080,147 +1101,166 @@ fun LibraryScreen(
         }
     }
 
-    val activeCollectionIds = collectionSheetBookIds
-    if (activeCollectionIds != null) {
-        val targetBooks =
-            remember(activeCollectionIds, state.allBooks) {
-                val idSet = activeCollectionIds.toSet()
-                resolveSelectedLibraryBooks(state, idSet)
+    val anyLibraryModalBackdrop =
+        if (
+            useClearGlassContextMenu &&
+            (
+                collectionSheetBookIds != null ||
+                    deleteConfirmBooks != null ||
+                    deleteFromDiskConfirmBook != null ||
+                    showCollectionsPickerDialog ||
+                    showCreateCollectionDialog ||
+                    state.showFolderScanDialog ||
+                    state.showAppSettingsDialog
+            )
+        ) {
+            libraryPopupBackdrop
+        } else {
+            null
+        }
+    CompositionLocalProvider(LocalQuietGlassBackdrop provides anyLibraryModalBackdrop) {
+        val activeCollectionIds = collectionSheetBookIds
+        if (activeCollectionIds != null) {
+            val targetBooks =
+                remember(activeCollectionIds, state.allBooks) {
+                    val idSet = activeCollectionIds.toSet()
+                    resolveSelectedLibraryBooks(state, idSet)
+                }
+            if (targetBooks.isNotEmpty()) {
+                LibraryCollectionBottomSheet(
+                    targetBooks = targetBooks,
+                    collections = state.collections,
+                    onToggleCollection = { collectionId, assign ->
+                        targetBooks.forEach { book ->
+                            val next = computeBatchCollectionAssignment(book.collectionIds, collectionId, assign)
+                            callbacks.onSetCollections(book.id, next)
+                        }
+                    },
+                    onCreateCollection = callbacks.onCreateCollection,
+                    onDismiss = { collectionSheetBookIds = null },
+                )
+            } else {
+                LaunchedEffect(activeCollectionIds) {
+                    collectionSheetBookIds = null
+                }
             }
-        if (targetBooks.isNotEmpty()) {
-            LibraryCollectionBottomSheet(
-                targetBooks = targetBooks,
-                collections = state.collections,
-                onToggleCollection = { collectionId, assign ->
-                    targetBooks.forEach { book ->
-                        val next = computeBatchCollectionAssignment(book.collectionIds, collectionId, assign)
-                        callbacks.onSetCollections(book.id, next)
+        }
+
+        val pendingDeleteBooks =
+            deleteConfirmBooks?.let { requested ->
+                remember(requested, state.allBooks) {
+                    resolveSelectedLibraryBooks(state, requested.mapTo(mutableSetOf()) { it.id.value })
+                }
+            }
+        if (pendingDeleteBooks != null && pendingDeleteBooks.isNotEmpty()) {
+            LibraryDeleteConfirmSheet(
+                targetBooks = pendingDeleteBooks,
+                onConfirm = {
+                    deleteConfirmBooks = null
+                    pendingDeleteBooks.forEach { book -> callbacks.onRemoveBook(book.id) }
+                    if (selectionState.isActive) {
+                        selectionState = LibrarySelectionState()
                     }
                 },
-                onCreateCollection = callbacks.onCreateCollection,
-                onDismiss = { collectionSheetBookIds = null },
+                onDismiss = { deleteConfirmBooks = null },
             )
-        } else {
-            LaunchedEffect(activeCollectionIds) {
-                collectionSheetBookIds = null
-            }
+        } else if (pendingDeleteBooks != null && !state.isLoading) {
+            LaunchedEffect(pendingDeleteBooks) { deleteConfirmBooks = null }
         }
-    }
 
-    val pendingDeleteBooks =
-        deleteConfirmBooks?.let { requested ->
-            remember(requested, state.allBooks) {
-                resolveSelectedLibraryBooks(state, requested.mapTo(mutableSetOf()) { it.id.value })
-            }
+        val pendingDiskDeleteBook = deleteFromDiskConfirmBook
+        if (pendingDiskDeleteBook != null) {
+            LibraryDeleteConfirmSheet(
+                targetBooks = listOf(pendingDiskDeleteBook),
+                deleteFromDisk = true,
+                onConfirm = {
+                    deleteFromDiskConfirmBook = null
+                    callbacks.onDeleteBookFromDisk(pendingDiskDeleteBook)
+                },
+                onDismiss = { deleteFromDiskConfirmBook = null },
+            )
         }
-    if (pendingDeleteBooks != null && pendingDeleteBooks.isNotEmpty()) {
-        LibraryDeleteConfirmSheet(
-            targetBooks = pendingDeleteBooks,
-            onConfirm = {
-                deleteConfirmBooks = null
-                pendingDeleteBooks.forEach { book -> callbacks.onRemoveBook(book.id) }
-                if (selectionState.isActive) {
-                    selectionState = LibrarySelectionState()
-                }
-            },
-            onDismiss = { deleteConfirmBooks = null },
-        )
-    } else if (pendingDeleteBooks != null && !state.isLoading) {
-        LaunchedEffect(pendingDeleteBooks) { deleteConfirmBooks = null }
-    }
 
-    val pendingDiskDeleteBook = deleteFromDiskConfirmBook
-    if (pendingDiskDeleteBook != null) {
-        LibraryDeleteConfirmSheet(
-            targetBooks = listOf(pendingDiskDeleteBook),
-            deleteFromDisk = true,
-            onConfirm = {
-                deleteFromDiskConfirmBook = null
-                callbacks.onDeleteBookFromDisk(pendingDiskDeleteBook)
-            },
-            onDismiss = { deleteFromDiskConfirmBook = null },
-        )
-    }
-
-    if (showCollectionsPickerDialog) {
-        QuietAlertDialog(
-            onDismissRequest = { showCollectionsPickerDialog = false },
-            title = { Text(stringResource(UiR.string.nav_collections)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ActionDialogRow(
-                        icon = Lucide.Library,
-                        label = stringResource(UiR.string.library_all_books),
-                        onClick = {
-                            callbacks.onCollectionSelected(null)
-                            showCollectionsPickerDialog = false
-                        },
-                    )
-                    for (collection in state.collections) {
+        if (showCollectionsPickerDialog) {
+            QuietAlertDialog(
+                onDismissRequest = { showCollectionsPickerDialog = false },
+                title = { Text(stringResource(UiR.string.nav_collections)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         ActionDialogRow(
-                            icon = Lucide.FolderOpen,
-                            label = collection.name,
+                            icon = Lucide.Library,
+                            label = stringResource(UiR.string.library_all_books),
                             onClick = {
-                                callbacks.onCollectionSelected(collection.id)
+                                callbacks.onCollectionSelected(null)
                                 showCollectionsPickerDialog = false
                             },
                         )
+                        for (collection in state.collections) {
+                            ActionDialogRow(
+                                icon = Lucide.FolderOpen,
+                                label = collection.name,
+                                onClick = {
+                                    callbacks.onCollectionSelected(collection.id)
+                                    showCollectionsPickerDialog = false
+                                },
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ActionDialogRow(
+                            icon = Lucide.Plus,
+                            label = stringResource(UiR.string.new_collection),
+                            onClick = {
+                                showCollectionsPickerDialog = false
+                                showCreateCollectionDialog = true
+                            },
+                        )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ActionDialogRow(
-                        icon = Lucide.Plus,
-                        label = stringResource(UiR.string.new_collection),
-                        onClick = {
-                            showCollectionsPickerDialog = false
-                            showCreateCollectionDialog = true
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCollectionsPickerDialog = false }) {
-                    Text(stringResource(UiR.string.action_close))
-                }
-            },
-        )
-    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showCollectionsPickerDialog = false }) {
+                        Text(stringResource(UiR.string.action_close))
+                    }
+                },
+            )
+        }
 
-    if (showCreateCollectionDialog) {
-        CreateCollectionDialog(
-            onDismiss = { showCreateCollectionDialog = false },
-            onCreate = { name ->
-                showCreateCollectionDialog = false
-                callbacks.onCreateCollection(name)
-            },
-        )
-    }
+        if (showCreateCollectionDialog) {
+            CreateCollectionDialog(
+                onDismiss = { showCreateCollectionDialog = false },
+                onCreate = { name ->
+                    showCreateCollectionDialog = false
+                    callbacks.onCreateCollection(name)
+                },
+            )
+        }
 
-    val activeFolder = state.activeFolderConfig
-    if (state.showFolderScanDialog && activeFolder != null) {
-        FolderScanDialog(
-            initialConfig = activeFolder,
-            savedConfigs = state.folderScanConfigs,
-            preview = state.folderScanPreview,
-            onSelectSaved = callbacks.onSelectFolderConfig,
-            onPreview = callbacks.onPreviewFolderScan,
-            onSaveAndScan = callbacks.onSaveAndScanFolder,
-            onDeleteConfig = callbacks.onDeleteFolderConfig,
-            onAddFolder = callbacks.onPickFolder,
-            onDismiss = callbacks.onDismissFolderDialog,
-        )
-    }
+        val activeFolder = state.activeFolderConfig
+        if (state.showFolderScanDialog && activeFolder != null) {
+            FolderScanDialog(
+                initialConfig = activeFolder,
+                savedConfigs = state.folderScanConfigs,
+                preview = state.folderScanPreview,
+                onSelectSaved = callbacks.onSelectFolderConfig,
+                onPreview = callbacks.onPreviewFolderScan,
+                onSaveAndScan = callbacks.onSaveAndScanFolder,
+                onDeleteConfig = callbacks.onDeleteFolderConfig,
+                onAddFolder = callbacks.onPickFolder,
+                onDismiss = callbacks.onDismissFolderDialog,
+            )
+        }
 
-    if (state.showAppSettingsDialog) {
-        AppSettingsDialog(
-            selectedLanguageTag = state.appLanguageTag,
-            updateState = state.updateState,
-            onSelectLanguage = callbacks.onSelectAppLanguage,
-            onToggleAutoCheckUpdates = callbacks.onToggleAutoCheckUpdates,
-            onToggleIncludeBetaUpdates = callbacks.onToggleIncludeBetaUpdates,
-            onCheckForUpdates = callbacks.onCheckForUpdates,
-            onOpenUpdateUrl = callbacks.onOpenUpdateUrl,
-            onDismiss = callbacks.onDismissAppSettings,
-        )
+        if (state.showAppSettingsDialog) {
+            AppSettingsDialog(
+                selectedLanguageTag = state.appLanguageTag,
+                updateState = state.updateState,
+                onSelectLanguage = callbacks.onSelectAppLanguage,
+                onToggleAutoCheckUpdates = callbacks.onToggleAutoCheckUpdates,
+                onToggleIncludeBetaUpdates = callbacks.onToggleIncludeBetaUpdates,
+                onCheckForUpdates = callbacks.onCheckForUpdates,
+                onOpenUpdateUrl = callbacks.onOpenUpdateUrl,
+                onDismiss = callbacks.onDismissAppSettings,
+            )
+        }
     }
 }
 
