@@ -1416,6 +1416,14 @@
     <string name="glass_studio_tab_regular">Verre standard</string>
     <string name="glass_studio_tab_active_lens">Lentille active</string>
     <string name="glass_studio_tab_large_area">Grande surface</string>
+    <string name="glass_studio_tab_popups">Pop-ups</string>
+    <string name="glass_studio_tint_strength">Intensité de teinte</string>
+    <string name="glass_studio_preview_light">Clair</string>
+    <string name="glass_studio_preview_dark">Sombre</string>
+    <string name="glass_studio_preview_popup_title">Convertir en UTF-8 ?</string>
+    <string name="glass_studio_preview_popup_sub">Un verre fortement teinté garde les dialogues lisibles sur des pages denses.</string>
+    <string name="glass_studio_preview_popup_cancel">Plus tard</string>
+    <string name="glass_studio_preview_popup_confirm">Confirmer</string>
     <string name="glass_studio_preview_large_title">Verre grande surface</string>
     <string name="glass_studio_preview_large_sub">Flou plus élevé pour les panneaux, tiroirs et zones riches en texte.</string>
     <string name="glass_studio_reset_mode">Réinitialiser</string>

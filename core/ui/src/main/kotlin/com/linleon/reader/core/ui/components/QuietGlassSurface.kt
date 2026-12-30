@@ -135,6 +135,18 @@ fun rememberQuietGlassRuntimePolicy(): QuietGlassRuntimePolicy {
     }
 }
 
+/** Glass tier selecting which Liquid Glass parameter set applies to a surface. */
+enum class QuietGlassTier {
+    /** Navigation bars, HUD bars, and compact cards. */
+    REGULAR,
+
+    /** Large sheets, drawers, and text-heavy panels. */
+    LARGE_AREA,
+
+    /** Pop-ups, menus, and centered dialogs using heavier Apple-style tint for legibility. */
+    POPUP,
+}
+
 /** Per-mode Frosted and Liquid Glass appearance configuration provided at the app root. */
 @Immutable
 data class QuietGlassStyleConfig(
@@ -162,6 +174,15 @@ data class QuietGlassStyleConfig(
     val liquidLargeDispersion: Float = 0.0f,
     val liquidLargeHighlight: Float = 0.65f,
     val liquidLargeCornerRadiusDp: Float = 24f,
+    val liquidPopupBlurRadiusDp: Float = 18f,
+    val liquidPopupTintStrength: Float = 0.58f,
+    val liquidPopupDimLevel: Float = 0.0f,
+    val liquidPopupRefractionHeightDp: Float = 10f,
+    val liquidPopupRefraction: Float = 0.30f,
+    val liquidPopupDispersion: Float = 0.0f,
+    val liquidPopupHighlight: Float = 0.75f,
+    val liquidPopupCornerRadiusDp: Float = 24f,
+    val popupTintColor: Color? = null,
     val tintColor: Color? = null,
 )
 
@@ -678,9 +699,12 @@ fun QuietGlassSurface(
     liquidGlass: Boolean = LocalQuietGlassLiquid.current,
     backdropDimAlpha: Float = 0f,
     isTextOverlay: Boolean = false,
+    tier: QuietGlassTier? = null,
     useThemeAppearance: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val effectiveTier =
+        tier ?: if (isTextOverlay) QuietGlassTier.LARGE_AREA else QuietGlassTier.REGULAR
     val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
     val backdrop = LocalQuietGlassBackdrop.current
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
@@ -742,53 +766,73 @@ fun QuietGlassSurface(
             val glassState = rememberGlassEffectState()
             val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(0.dp)
             val baseDim =
-                if (backdropDimAlpha > 0.001f) {
-                    backdropDimAlpha
-                } else if (isTextOverlay) {
-                    styleConfig.liquidLargeDimLevel
-                } else {
-                    styleConfig.liquidDimLevel
+                when {
+                    backdropDimAlpha > 0.001f -> backdropDimAlpha
+                    effectiveTier == QuietGlassTier.POPUP -> styleConfig.liquidPopupDimLevel
+                    effectiveTier == QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDimLevel
+                    else -> styleConfig.liquidDimLevel
                 }
             val effectiveDimAlpha = baseDim.coerceIn(0f, 0.85f) * alphaScale
             val clampedSheen = sheenStrength.coerceIn(0f, 1.8f)
             val baseBlurDp =
                 if (blurRadius == DEFAULT_GLASS_BLUR_RADIUS) {
-                    if (isTextOverlay) {
-                        styleConfig.liquidLargeBlurRadiusDp
-                    } else {
-                        styleConfig.liquidBlurRadiusDp
+                    when (effectiveTier) {
+                        QuietGlassTier.POPUP -> styleConfig.liquidPopupBlurRadiusDp
+                        QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeBlurRadiusDp
+                        QuietGlassTier.REGULAR -> styleConfig.liquidBlurRadiusDp
                     }
                 } else {
                     (blurRadius.value * 0.35f).coerceIn(0f, 40f)
                 }
-            val tintSource = styleConfig.tintColor ?: color
-            val rawTintAlpha =
-                if (lightAlpha == DEFAULT_LIGHT_GLASS_ALPHA && darkAlpha == DEFAULT_DARK_GLASS_ALPHA) {
-                    val transparency =
-                        if (isTextOverlay) styleConfig.liquidLargeTransparency else styleConfig.liquidTransparency
-                    (1f - transparency).coerceIn(0.05f, 0.92f)
-                } else {
-                    if (chrome.isDark) darkAlpha else lightAlpha
+            val tintSource =
+                when (effectiveTier) {
+                    QuietGlassTier.POPUP ->
+                        styleConfig.popupTintColor ?: if (chrome.isDark) Color(0xFF1C1F26) else Color.White
+                    else -> styleConfig.tintColor ?: color
                 }
             val glassTintAlpha =
-                if (isTextOverlay) {
-                    rawTintAlpha.coerceIn(0.12f, 0.90f) * alphaScale
-                } else {
-                    (rawTintAlpha * 0.66f).coerceIn(0.24f, 0.74f) * alphaScale
+                when {
+                    lightAlpha != DEFAULT_LIGHT_GLASS_ALPHA || darkAlpha != DEFAULT_DARK_GLASS_ALPHA -> {
+                        val raw = if (chrome.isDark) darkAlpha else lightAlpha
+                        if (isTextOverlay) {
+                            raw.coerceIn(0.12f, 0.90f) * alphaScale
+                        } else {
+                            (raw * 0.66f).coerceIn(0.24f, 0.74f) * alphaScale
+                        }
+                    }
+                    effectiveTier == QuietGlassTier.POPUP ->
+                        styleConfig.liquidPopupTintStrength.coerceIn(0f, 0.95f) * alphaScale
+                    effectiveTier == QuietGlassTier.LARGE_AREA ->
+                        (1f - styleConfig.liquidLargeTransparency).coerceIn(0.12f, 0.90f) * alphaScale
+                    else ->
+                        ((1f - styleConfig.liquidTransparency).coerceIn(0.05f, 0.92f) * 0.66f)
+                            .coerceIn(0.24f, 0.74f) * alphaScale
                 }
             val effectiveShadow = shadowElevation * alphaScale
             val refractionHeightDp =
-                (if (isTextOverlay) styleConfig.liquidLargeRefractionHeightDp else styleConfig.liquidRefractionHeightDp)
-                    .coerceIn(0f, 32f)
+                when (effectiveTier) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupRefractionHeightDp
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefractionHeightDp
+                    QuietGlassTier.REGULAR -> styleConfig.liquidRefractionHeightDp
+                }.coerceIn(0f, 32f)
             val refractionNorm =
-                (if (isTextOverlay) styleConfig.liquidLargeRefraction else styleConfig.liquidRefraction)
-                    .coerceIn(0f, 1f)
+                when (effectiveTier) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupRefraction
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefraction
+                    QuietGlassTier.REGULAR -> styleConfig.liquidRefraction
+                }.coerceIn(0f, 1f)
             val dispersionNorm =
-                (if (isTextOverlay) styleConfig.liquidLargeDispersion else styleConfig.liquidDispersion)
-                    .coerceIn(0f, 1f)
+                when (effectiveTier) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupDispersion
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDispersion
+                    QuietGlassTier.REGULAR -> styleConfig.liquidDispersion
+                }.coerceIn(0f, 1f)
             val highlightBase =
-                (if (isTextOverlay) styleConfig.liquidLargeHighlight else styleConfig.liquidHighlight)
-                    .coerceIn(0f, 1.5f)
+                when (effectiveTier) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupHighlight
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeHighlight
+                    QuietGlassTier.REGULAR -> styleConfig.liquidHighlight
+                }.coerceIn(0f, 1.5f)
             val reduceMotion = policy.reduceMotion
             val resolvedAppearance =
                 if (useThemeAppearance) {
@@ -831,6 +875,7 @@ fun QuietGlassSurface(
                 when {
                     effectiveDimAlpha >= 0.35f -> true
                     useThemeAppearance -> chrome.isDark
+                    effectiveTier == QuietGlassTier.POPUP && glassTintAlpha >= 0.42f -> tintSource.luminance() < 0.5f
                     else -> glassState.contentColor.luminance() > 0.5f
                 }
             var debouncedDarkBackdrop by remember(chrome.isDark) { mutableStateOf(chrome.isDark) }
@@ -869,25 +914,47 @@ fun QuietGlassSurface(
         }
     } else {
         val styleConfig = LocalQuietGlassConfig.current
+        val usePopupFallback = effectiveTier == QuietGlassTier.POPUP && liquidGlass
         val effectiveBlur =
-            if (blurRadius == DEFAULT_GLASS_BLUR_RADIUS) styleConfig.frostedBlurRadiusDp.dp else blurRadius
+            when {
+                blurRadius != DEFAULT_GLASS_BLUR_RADIUS -> blurRadius
+                usePopupFallback -> styleConfig.liquidPopupBlurRadiusDp.coerceAtLeast(8f).dp
+                else -> styleConfig.frostedBlurRadiusDp.dp
+            }
         val effectiveDim =
-            if (backdropDimAlpha > 0.001f) backdropDimAlpha else styleConfig.frostedDimLevel * 0.78f
+            when {
+                backdropDimAlpha > 0.001f -> backdropDimAlpha
+                usePopupFallback -> styleConfig.liquidPopupDimLevel
+                else -> styleConfig.frostedDimLevel * 0.78f
+            }
         val effectiveLightAlpha =
             if (lightAlpha == DEFAULT_LIGHT_GLASS_ALPHA) {
-                val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
-                if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+                if (usePopupFallback) {
+                    styleConfig.liquidPopupTintStrength.coerceIn(0.45f, 0.95f)
+                } else {
+                    val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
+                    if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+                }
             } else {
                 lightAlpha
             }
         val effectiveDarkAlpha =
             if (darkAlpha == DEFAULT_DARK_GLASS_ALPHA) {
-                val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
-                if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+                if (usePopupFallback) {
+                    styleConfig.liquidPopupTintStrength.coerceIn(0.45f, 0.95f)
+                } else {
+                    val base = (1f - styleConfig.frostedTransparency).coerceIn(0.15f, 0.95f)
+                    if (isTextOverlay) base.coerceAtLeast(0.82f) else base
+                }
             } else {
                 darkAlpha
             }
-        val effectiveTint = styleConfig.tintColor ?: color
+        val effectiveTint =
+            if (usePopupFallback) {
+                styleConfig.popupTintColor ?: if (chrome.isDark) Color(0xFF1C1F26) else Color.White
+            } else {
+                styleConfig.tintColor ?: color
+            }
         Box(
             modifier =
                 modifier.quietGlassBackground(
@@ -1046,6 +1113,7 @@ fun ApplyGlassWindowBlur(
     enabled: Boolean = LocalQuietGlassEnabled.current,
     blurRadius: Dp = Dp.Unspecified,
     isLargeArea: Boolean = true,
+    isPopup: Boolean = false,
 ) {
     if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val isLiquid = LocalQuietGlassLiquid.current
@@ -1054,7 +1122,12 @@ fun ApplyGlassWindowBlur(
         if (blurRadius != Dp.Unspecified) {
             blurRadius
         } else if (isLiquid) {
-            val rawDp = if (isLargeArea) styleConfig.liquidLargeBlurRadiusDp else styleConfig.liquidBlurRadiusDp
+            val rawDp =
+                when {
+                    isPopup -> styleConfig.liquidPopupBlurRadiusDp
+                    isLargeArea -> styleConfig.liquidLargeBlurRadiusDp
+                    else -> styleConfig.liquidBlurRadiusDp
+                }
             rawDp.coerceIn(8f, 36f).dp
         } else {
             styleConfig.frostedBlurRadiusDp.coerceIn(8f, 36f).dp
@@ -1087,12 +1160,18 @@ fun quietLiquidPopupContainerColor(
     isDark: Boolean,
     enabled: Boolean = LocalQuietGlassEnabled.current,
     isLargeArea: Boolean = true,
+    isPopup: Boolean = false,
 ): Color {
     if (!enabled) return baseColor
     if (!LocalQuietGlassLiquid.current) {
         return quietGlassContainerColor(baseColor = baseColor, isDark = isDark, enabled = true)
     }
     val styleConfig = LocalQuietGlassConfig.current
+    if (isPopup) {
+        val baseSurface = styleConfig.popupTintColor ?: if (isDark) Color(0xFF1C1F26) else Color.White
+        val alpha = (styleConfig.liquidPopupTintStrength + styleConfig.liquidPopupDimLevel * 0.2f).coerceIn(0.42f, 0.95f)
+        return baseSurface.copy(alpha = alpha)
+    }
     val transparency =
         if (isLargeArea) {
             styleConfig.liquidLargeTransparency.coerceIn(0f, 1f)
@@ -1122,16 +1201,17 @@ fun quietLiquidPopupBorder(
     fallback: Color,
     enabled: Boolean = LocalQuietGlassEnabled.current,
     isLargeArea: Boolean = true,
+    isPopup: Boolean = false,
 ): BorderStroke {
     if (!enabled || !LocalQuietGlassLiquid.current) {
         return BorderStroke(1.dp, quietGlassBorderColor(isDark = isDark, fallback = fallback, enabled = enabled))
     }
     val styleConfig = LocalQuietGlassConfig.current
     val highlight =
-        if (isLargeArea) {
-            styleConfig.liquidLargeHighlight.coerceIn(0.25f, 1.5f)
-        } else {
-            styleConfig.liquidHighlight.coerceIn(0.25f, 1.5f)
+        when {
+            isPopup -> styleConfig.liquidPopupHighlight.coerceIn(0.25f, 1.5f)
+            isLargeArea -> styleConfig.liquidLargeHighlight.coerceIn(0.25f, 1.5f)
+            else -> styleConfig.liquidHighlight.coerceIn(0.25f, 1.5f)
         }
     val strength = highlight * 1.15f
     val rimTop = (if (isDark) 0.34f else 0.78f) * strength

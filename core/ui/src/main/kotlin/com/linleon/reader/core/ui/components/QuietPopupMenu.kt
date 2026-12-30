@@ -478,10 +478,11 @@ fun QuietPopupMenu(
                 isDark = chrome.isDark,
                 enabled = glassEnabled,
                 isLargeArea = true,
+                isPopup = true,
             ),
         tonalElevation = 0.dp,
         shadowElevation = if (isLiquid) 14.dp else 8.dp,
-        border = quietLiquidPopupBorder(chrome.isDark, chrome.border, glassEnabled, isLargeArea = true),
+        border = quietLiquidPopupBorder(chrome.isDark, chrome.border, glassEnabled, isLargeArea = true, isPopup = true),
         modifier =
             modifier
                 .widthIn(min = minWidth, max = maxWidth)

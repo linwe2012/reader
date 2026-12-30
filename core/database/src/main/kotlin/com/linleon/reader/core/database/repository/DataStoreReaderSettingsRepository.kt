@@ -436,6 +436,37 @@ class DataStoreReaderSettingsRepository(
             overlayLiquidLargeCornerRadiusDp =
                 (prefs[KEY_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP] ?: defaults.overlayLiquidLargeCornerRadiusDp)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
+            overlayLiquidPopupBlurRadiusDp =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_BLUR_RADIUS_DP] ?: defaults.overlayLiquidPopupBlurRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_LARGE_BLUR_RADIUS_DP),
+            overlayLiquidPopupTintStrength =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_TINT_STRENGTH] ?: defaults.overlayLiquidPopupTintStrength)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH,
+                    ),
+            overlayLiquidPopupDimLevel =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_DIM_LEVEL] ?: defaults.overlayLiquidPopupDimLevel)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL, ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL),
+            overlayLiquidPopupRefractionHeightDp =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_REFRACTION_HEIGHT_DP] ?: defaults.overlayLiquidPopupRefractionHeightDp)
+                    .coerceIn(
+                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                        ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP,
+                    ),
+            overlayLiquidPopupRefraction =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_REFRACTION] ?: defaults.overlayLiquidPopupRefraction)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION, ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION),
+            overlayLiquidPopupDispersion =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_DISPERSION] ?: defaults.overlayLiquidPopupDispersion)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_DISPERSION, ReaderSettings.MAX_OVERLAY_LIQUID_DISPERSION),
+            overlayLiquidPopupHighlight =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_HIGHLIGHT] ?: defaults.overlayLiquidPopupHighlight)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_HIGHLIGHT, ReaderSettings.MAX_OVERLAY_LIQUID_HIGHLIGHT),
+            overlayLiquidPopupCornerRadiusDp =
+                (prefs[KEY_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP] ?: defaults.overlayLiquidPopupCornerRadiusDp)
+                    .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
+            overlayLiquidPopupTintHex = prefs[KEY_OVERLAY_LIQUID_POPUP_TINT_HEX]?.takeIf { it.isNotBlank() },
             overlayGlassTintHex = prefs[KEY_OVERLAY_GLASS_TINT_HEX]?.takeIf { it.isNotBlank() },
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
             ttsPlayerGlassStyle = resolvedTtsGlassStyle,
@@ -750,6 +781,15 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_OVERLAY_LIQUID_LARGE_DISPERSION] = settings.sanitizedOverlayLiquidLargeDispersion
         prefs[KEY_OVERLAY_LIQUID_LARGE_HIGHLIGHT] = settings.sanitizedOverlayLiquidLargeHighlight
         prefs[KEY_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP] = settings.sanitizedOverlayLiquidLargeCornerRadiusDp
+        prefs[KEY_OVERLAY_LIQUID_POPUP_BLUR_RADIUS_DP] = settings.sanitizedOverlayLiquidPopupBlurRadiusDp
+        prefs[KEY_OVERLAY_LIQUID_POPUP_TINT_STRENGTH] = settings.sanitizedOverlayLiquidPopupTintStrength
+        prefs[KEY_OVERLAY_LIQUID_POPUP_DIM_LEVEL] = settings.sanitizedOverlayLiquidPopupDimLevel
+        prefs[KEY_OVERLAY_LIQUID_POPUP_REFRACTION_HEIGHT_DP] = settings.sanitizedOverlayLiquidPopupRefractionHeightDp
+        prefs[KEY_OVERLAY_LIQUID_POPUP_REFRACTION] = settings.sanitizedOverlayLiquidPopupRefraction
+        prefs[KEY_OVERLAY_LIQUID_POPUP_DISPERSION] = settings.sanitizedOverlayLiquidPopupDispersion
+        prefs[KEY_OVERLAY_LIQUID_POPUP_HIGHLIGHT] = settings.sanitizedOverlayLiquidPopupHighlight
+        prefs[KEY_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP] = settings.sanitizedOverlayLiquidPopupCornerRadiusDp
+        prefs[KEY_OVERLAY_LIQUID_POPUP_TINT_HEX] = settings.overlayLiquidPopupTintHex.orEmpty()
         prefs[KEY_OVERLAY_GLASS_TINT_HEX] = settings.overlayGlassTintHex.orEmpty()
         prefs[KEY_TTS_OVERLAY_BLUR_ENABLED] = settings.ttsPlayerGlassStyle != TtsPlayerGlassStyle.SOLID
         prefs[KEY_TTS_PLAYER_GLASS_STYLE] = settings.ttsPlayerGlassStyle.name
@@ -967,6 +1007,15 @@ class DataStoreReaderSettingsRepository(
         private val KEY_OVERLAY_LIQUID_LARGE_DISPERSION = floatPreferencesKey("overlay_liquid_large_dispersion")
         private val KEY_OVERLAY_LIQUID_LARGE_HIGHLIGHT = floatPreferencesKey("overlay_liquid_large_highlight")
         private val KEY_OVERLAY_LIQUID_LARGE_CORNER_RADIUS_DP = floatPreferencesKey("overlay_liquid_large_corner_radius_dp")
+        private val KEY_OVERLAY_LIQUID_POPUP_BLUR_RADIUS_DP = floatPreferencesKey("overlay_liquid_popup_blur_radius_dp")
+        private val KEY_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = floatPreferencesKey("overlay_liquid_popup_tint_strength")
+        private val KEY_OVERLAY_LIQUID_POPUP_DIM_LEVEL = floatPreferencesKey("overlay_liquid_popup_dim_level")
+        private val KEY_OVERLAY_LIQUID_POPUP_REFRACTION_HEIGHT_DP = floatPreferencesKey("overlay_liquid_popup_refraction_height_dp")
+        private val KEY_OVERLAY_LIQUID_POPUP_REFRACTION = floatPreferencesKey("overlay_liquid_popup_refraction")
+        private val KEY_OVERLAY_LIQUID_POPUP_DISPERSION = floatPreferencesKey("overlay_liquid_popup_dispersion")
+        private val KEY_OVERLAY_LIQUID_POPUP_HIGHLIGHT = floatPreferencesKey("overlay_liquid_popup_highlight")
+        private val KEY_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP = floatPreferencesKey("overlay_liquid_popup_corner_radius_dp")
+        private val KEY_OVERLAY_LIQUID_POPUP_TINT_HEX = stringPreferencesKey("overlay_liquid_popup_tint_hex")
         private val KEY_OVERLAY_GLASS_TINT_HEX = stringPreferencesKey("overlay_glass_tint_hex")
         private val KEY_TTS_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("tts_overlay_blur_enabled")
         private val KEY_TTS_PLAYER_GLASS_STYLE = stringPreferencesKey("tts_player_glass_style")

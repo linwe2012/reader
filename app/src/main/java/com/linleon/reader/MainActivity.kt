@@ -433,6 +433,15 @@ class MainActivity : AppCompatActivity() {
                             liquidLargeDispersion = appSettings.sanitizedOverlayLiquidLargeDispersion,
                             liquidLargeHighlight = appSettings.sanitizedOverlayLiquidLargeHighlight,
                             liquidLargeCornerRadiusDp = appSettings.sanitizedOverlayLiquidLargeCornerRadiusDp,
+                            liquidPopupBlurRadiusDp = appSettings.sanitizedOverlayLiquidPopupBlurRadiusDp,
+                            liquidPopupTintStrength = appSettings.sanitizedOverlayLiquidPopupTintStrength,
+                            liquidPopupDimLevel = appSettings.sanitizedOverlayLiquidPopupDimLevel,
+                            liquidPopupRefractionHeightDp = appSettings.sanitizedOverlayLiquidPopupRefractionHeightDp,
+                            liquidPopupRefraction = appSettings.sanitizedOverlayLiquidPopupRefraction,
+                            liquidPopupDispersion = appSettings.sanitizedOverlayLiquidPopupDispersion,
+                            liquidPopupHighlight = appSettings.sanitizedOverlayLiquidPopupHighlight,
+                            liquidPopupCornerRadiusDp = appSettings.sanitizedOverlayLiquidPopupCornerRadiusDp,
+                            popupTintColor = parseGlassTintHex(appSettings.overlayLiquidPopupTintHex),
                             tintColor = parseGlassTintHex(appSettings.overlayGlassTintHex),
                         )
                     }
