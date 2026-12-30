@@ -1,5 +1,7 @@
 package com.linleon.reader.feature.reader.text
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
@@ -341,6 +343,97 @@ class TextBookReaderViewTest {
         assertEquals(1f, backward.alpha, 0f)
 
         assertEquals(1f, pageTurnLayerTransform(pageOffset = 1f, use3dFlip = false).alpha, 0f)
+    }
+
+    @Test
+    fun inlinePinchExpandsOnZoomInAndReturnsWhenFinalActionShrinks() {
+        assertTrue(shouldExpandInlinePinch(scale = 1.35f, lastPinchDelta = 0.02f))
+        assertTrue(shouldExpandInlinePinch(scale = 1.20f, lastPinchDelta = 0f))
+        assertFalse(shouldExpandInlinePinch(scale = 1.08f, lastPinchDelta = 0.02f))
+        assertFalse(shouldExpandInlinePinch(scale = 1.45f, lastPinchDelta = -0.02f))
+        assertFalse(shouldExpandInlinePinch(scale = 0.92f, lastPinchDelta = -0.03f))
+    }
+
+    @Test
+    fun imageViewerDismissesOnZoomOutAndUpOrDownDragAtFitScale() {
+        assertTrue(
+            shouldDismissImageViewer(
+                scale = 0.85f,
+                lastZoomDelta = -0.01f,
+                verticalDragPx = 0f,
+                verticalVelocityPxPerSec = 0f,
+                dismissDistancePx = 220f,
+            ),
+        )
+        assertTrue(
+            shouldDismissImageViewer(
+                scale = 1.0f,
+                lastZoomDelta = -0.02f,
+                verticalDragPx = 0f,
+                verticalVelocityPxPerSec = 0f,
+                dismissDistancePx = 220f,
+            ),
+        )
+        assertTrue(
+            shouldDismissImageViewer(
+                scale = 1.0f,
+                lastZoomDelta = 0f,
+                verticalDragPx = 240f,
+                verticalVelocityPxPerSec = 100f,
+                dismissDistancePx = 220f,
+            ),
+        )
+        assertTrue(
+            shouldDismissImageViewer(
+                scale = 1.0f,
+                lastZoomDelta = 0f,
+                verticalDragPx = -240f,
+                verticalVelocityPxPerSec = -100f,
+                dismissDistancePx = 220f,
+            ),
+        )
+        assertTrue(
+            shouldDismissImageViewer(
+                scale = 1.0f,
+                lastZoomDelta = 0f,
+                verticalDragPx = -90f,
+                verticalVelocityPxPerSec = -1_100f,
+                dismissDistancePx = 220f,
+            ),
+        )
+        assertFalse(
+            shouldDismissImageViewer(
+                scale = 1.0f,
+                lastZoomDelta = 0f,
+                verticalDragPx = 60f,
+                verticalVelocityPxPerSec = 200f,
+                dismissDistancePx = 220f,
+            ),
+        )
+        assertFalse(
+            shouldDismissImageViewer(
+                scale = 1.8f,
+                lastZoomDelta = -0.03f,
+                verticalDragPx = 300f,
+                verticalVelocityPxPerSec = 1_500f,
+                dismissDistancePx = 220f,
+            ),
+        )
+    }
+
+    @Test
+    fun inlinePinchTargetTransformCentersAndFitsImageToContainer() {
+        val target =
+            inlinePinchTargetTransform(
+                sourceRectInContainer = Rect(left = 60f, top = 500f, right = 1_020f, bottom = 1_100f),
+                containerSize = IntSize(width = 1_080, height = 2_400),
+                bitmapWidth = 1_600,
+                bitmapHeight = 1_000,
+            )
+
+        assertEquals(1.125f, target.scale, 0.001f)
+        assertEquals(0f, target.offset.x, 0.01f)
+        assertEquals(400f, target.offset.y, 0.01f)
     }
 
     private fun longLineSlices(): List<TextBlock> =
