@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.reader.text
 
+import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -48,10 +49,14 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -61,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Highlighter
 import com.composables.icons.lucide.Languages
@@ -112,7 +118,10 @@ internal fun ReaderSelectionHost(
         content()
         return
     }
+    val context = LocalContext.current
     val realClipboard = LocalClipboard.current
+    @Suppress("DEPRECATION")
+    val realClipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
     val latestOnVisible by rememberUpdatedState(onToolbarVisibleChanged)
     val latestOnDefine by rememberUpdatedState(onDefine)
@@ -128,26 +137,60 @@ internal fun ReaderSelectionHost(
         onDispose { captureHolder.clear() }
     }
 
+    fun extractText(clipEntry: ClipEntry?): String {
+        val item = clipEntry?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return ""
+        val raw = item.text ?: runCatching { item.coerceToText(context) }.getOrNull()
+        return raw?.toString().orEmpty().trim()
+    }
+
     val capturingClipboard =
-        remember(realClipboard, captureHolder) {
+        remember(realClipboard, captureHolder, context) {
             object : Clipboard by realClipboard {
                 override suspend fun setClipEntry(clipEntry: ClipEntry?) {
                     val cb = captureHolder.consumeIfFresh()
+                    Log.d(TAG, "setClipEntry called hasPending=${cb != null}")
                     if (cb != null) {
-                        val extracted =
-                            clipEntry
-                                ?.clipData
-                                ?.takeIf { it.itemCount > 0 }
-                                ?.getItemAt(0)
-                                ?.text
-                                ?.toString()
-                                .orEmpty()
-                                .trim()
+                        val extracted = extractText(clipEntry)
+                        Log.d(TAG, "setClipEntry extracted len=${extracted.length}")
                         if (extracted.isNotEmpty()) {
                             cb(extracted)
                         }
                     } else {
                         realClipboard.setClipEntry(clipEntry)
+                    }
+                }
+            }
+        }
+
+    @Suppress("DEPRECATION")
+    val capturingClipboardManager =
+        remember(realClipboardManager, captureHolder, context) {
+            object : ClipboardManager by realClipboardManager {
+                override fun setText(annotatedString: AnnotatedString) {
+                    val cb = captureHolder.consumeIfFresh()
+                    Log.d(TAG, "setText called hasPending=${cb != null}")
+                    if (cb != null) {
+                        val extracted = annotatedString.text.trim()
+                        Log.d(TAG, "setText extracted len=${extracted.length}")
+                        if (extracted.isNotEmpty()) {
+                            cb(extracted)
+                        }
+                    } else {
+                        realClipboardManager.setText(annotatedString)
+                    }
+                }
+
+                override fun setClip(clipEntry: ClipEntry?) {
+                    val cb = captureHolder.consumeIfFresh()
+                    Log.d(TAG, "setClip called hasPending=${cb != null}")
+                    if (cb != null) {
+                        val extracted = extractText(clipEntry)
+                        Log.d(TAG, "setClip extracted len=${extracted.length}")
+                        if (extracted.isNotEmpty()) {
+                            cb(extracted)
+                        }
+                    } else {
+                        realClipboardManager.setClip(clipEntry)
                     }
                 }
             }
@@ -176,8 +219,10 @@ internal fun ReaderSelectionHost(
         }
 
     val viewConfig = LocalViewConfiguration.current
+    @Suppress("DEPRECATION")
     CompositionLocalProvider(
         LocalClipboard provides capturingClipboard,
+        LocalClipboardManager provides capturingClipboardManager,
         LocalTextContextMenuToolbarProvider provides contextMenuProvider,
     ) {
         Box(
@@ -293,17 +338,20 @@ internal fun ReaderSelectionHost(
                         )
                     }
 
-                val copyItem =
-                    remember(menu) {
-                        menu.dataProvider
-                            .data()
-                            .components
-                            .filterIsInstance<TextContextMenuItem>()
-                            .firstOrNull { it.key == TextContextMenuKeys.CopyKey }
-                    }
+                fun findCopyItem(): TextContextMenuItem? {
+                    val items = menu.dataProvider.data().components.filterIsInstance<TextContextMenuItem>()
+                    return items.firstOrNull { it.key == TextContextMenuKeys.CopyKey }
+                        ?: items.firstOrNull {
+                            it.label.equals(context.getString(android.R.string.copy), ignoreCase = true) ||
+                                it.label.equals("Copy", ignoreCase = true)
+                        }
+                }
+
+                val copyItem = findCopyItem()
 
                 fun captureAndRun(action: (String) -> Unit) {
-                    val copy = copyItem
+                    val copy = findCopyItem()
+                    Log.d(TAG, "captureAndRun copyFound=${copy != null}")
                     if (copy != null) {
                         captureHolder.setPending(action)
                         copy.onClick(menu.session)
@@ -397,9 +445,14 @@ internal fun ReaderSelectionHost(
                     Box(
                         modifier =
                             Modifier
+                                .zIndex(10f)
                                 .offset { IntOffset(localX, localY) }
                                 .onSizeChanged { pillSize = it }
-                                .quietLiquidGlassLensBackdropPanel(
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                ).quietLiquidGlassLensBackdropPanel(
                                     backdrop = selectionBackdrop,
                                     shape = pillShape,
                                     surfaceColor = surfaceColor,
@@ -511,6 +564,7 @@ private class CaptureCallbackHolder {
 }
 
 private const val CAPTURE_CALLBACK_TTL_MS = 2_000L
+private const val TAG = "ReaderSelection"
 
 private data class ActiveSelectionMenu(
     val session: TextContextMenuSession,
