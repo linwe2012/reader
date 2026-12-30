@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +51,7 @@ import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.SlidersHorizontal
 import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.localizedShortLabel
@@ -481,11 +481,10 @@ private fun TapZoneLabelPill(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        DropdownMenu(
+        QuietPopupMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
-            containerColor = chrome.surface,
-            shape = RoundedCornerShape(14.dp),
+            chrome = chrome,
         ) {
             ReaderAction.entries.forEach { action ->
                 val selected = action == currentAction
