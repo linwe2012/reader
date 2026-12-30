@@ -817,7 +817,7 @@ class NativeBookIrSession private constructor(
         private const val WINDOW_SHIFT_STEP = 2
         private const val MAX_WINDOW_CHAPTERS = 7
         private const val IR_CHAPTER_CACHE_DIR = "ir_chapters"
-        private const val IR_CACHE_VERSION = 4
+        private const val IR_CACHE_VERSION = 5
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
 

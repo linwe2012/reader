@@ -118,6 +118,8 @@ data class IrInlineStyle(
     val flags: Int = 0,
     val colorArgb: Int = 0,
     val scaleX100: Int = 0,
+    val fontFamilyKind: IrFontFamilyKind = IrFontFamilyKind.INHERIT,
+    val fontFamilyName: String = "",
 ) {
     val isBold: Boolean get() = (flags and FLAG_BOLD) != 0
     val isItalic: Boolean get() = (flags and FLAG_ITALIC) != 0
@@ -127,7 +129,13 @@ data class IrInlineStyle(
     val isSup: Boolean get() = (flags and FLAG_SUP) != 0
     val isSub: Boolean get() = (flags and FLAG_SUB) != 0
     val isSmallCaps: Boolean get() = (flags and FLAG_SMALL_CAPS) != 0
-    val isPlain: Boolean get() = flags == 0 && colorArgb == 0 && (scaleX100 == 0 || scaleX100 == 100)
+    val isPlain: Boolean
+        get() =
+            flags == 0 &&
+                colorArgb == 0 &&
+                (scaleX100 == 0 || scaleX100 == 100) &&
+                fontFamilyKind == IrFontFamilyKind.INHERIT &&
+                fontFamilyName.isEmpty()
 
     companion object {
         const val FLAG_BOLD = 1 shl 0
@@ -833,11 +841,18 @@ object BookIrBinaryCodec {
         return String(bytes, poolStart + off.toInt(), len.toInt(), StandardCharsets.UTF_8)
     }
 
-    private fun readInlineStyle(buf: ByteBuffer): IrInlineStyle =
+    private fun readInlineStyle(
+        buf: ByteBuffer,
+        bytes: ByteArray,
+        poolStart: Int,
+        poolLen: Int,
+    ): IrInlineStyle =
         IrInlineStyle(
             flags = buf.short.toInt() and 0xFFFF,
             colorArgb = buf.int,
             scaleX100 = buf.short.toInt() and 0xFFFF,
+            fontFamilyKind = IrFontFamilyKind.fromCode(buf.get().toInt() and 0xFF),
+            fontFamilyName = readPoolString(buf, bytes, poolStart, poolLen),
         )
 
     private fun readBlockStyle(buf: ByteBuffer): IrBlockStyle =
@@ -885,13 +900,13 @@ object BookIrBinaryCodec {
                     0 ->
                         IrInline.Text(
                             text = readPoolString(buf, bytes, poolStart, poolLen),
-                            style = readInlineStyle(buf),
+                            style = readInlineStyle(buf, bytes, poolStart, poolLen),
                         )
                     1 ->
                         IrInline.Link(
                             text = readPoolString(buf, bytes, poolStart, poolLen),
                             href = readPoolString(buf, bytes, poolStart, poolLen),
-                            style = readInlineStyle(buf),
+                            style = readInlineStyle(buf, bytes, poolStart, poolLen),
                         )
                     2 ->
                         IrInline.Ruby(
@@ -915,7 +930,7 @@ object BookIrBinaryCodec {
                             chapterIndex = buf.int,
                             anchorId = readPoolString(buf, bytes, poolStart, poolLen),
                             isFootnote = (buf.get().toInt() and 0xFF) != 0,
-                            style = readInlineStyle(buf),
+                            style = readInlineStyle(buf, bytes, poolStart, poolLen),
                         )
                     else -> error("Unknown RBIR v4 inline tag: $tag")
                 }

@@ -3061,6 +3061,8 @@ private fun SingleBlockView(
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
+                    respectPublisherStyles = respectPublisherStyles,
+                    irEmbeddedFonts = irEmbeddedFonts,
                     trackHitTarget = trackAnyTarget,
                     onHitTargetUpdate = { plain, layout, origin, annotated ->
                         updateHitTarget(
@@ -3146,6 +3148,8 @@ private fun SingleBlockView(
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
+                    respectPublisherStyles = respectPublisherStyles,
+                    irEmbeddedFonts = irEmbeddedFonts,
                     trackHitTarget = trackAnyTarget,
                     onHitTargetUpdate = { plain, layout, origin, annotated ->
                         updateHitTarget(
@@ -3192,6 +3196,8 @@ private fun SingleBlockView(
                         activeTtsSentence = activeTtsSentence,
                         ttsHighlightBgColor = ttsHighlightBgColor,
                         irMathRenderer = irMathRenderer,
+                        respectPublisherStyles = respectPublisherStyles,
+                        irEmbeddedFonts = irEmbeddedFonts,
                         trackHitTarget = trackAnyTarget,
                         onHitTargetUpdate = { plain, layout, origin, annotated ->
                             updateHitTarget(
@@ -3241,6 +3247,8 @@ private fun SingleBlockView(
                     activeTtsSentence = activeTtsSentence,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
+                    respectPublisherStyles = respectPublisherStyles,
+                    irEmbeddedFonts = irEmbeddedFonts,
                     trackHitTarget = trackAnyTarget,
                     onHitTargetUpdate = { plain, layout, origin, annotated ->
                         updateHitTarget(
@@ -3507,6 +3515,8 @@ private fun SingleBlockView(
                                                     activeTtsSentence = null,
                                                     ttsHighlightBgColor = ttsHighlightBgColor,
                                                     irMathRenderer = irMathRenderer,
+                                                    respectPublisherStyles = respectPublisherStyles,
+                                                    irEmbeddedFonts = irEmbeddedFonts,
                                                     trackHitTarget = cellLinkKey.isNotEmpty() && linkHitTargets != null,
                                                     onHitTargetUpdate =
                                                         if (cellLinkKey.isNotEmpty() && linkHitTargets != null) {
@@ -3655,6 +3665,8 @@ private fun rememberInlineMathRender(
     accentColor: Color,
     codeBg: Color,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
+    respectPublisherStyles: Boolean = true,
+    irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
 ): InlineMathRenderResult {
     val mathSpans =
         remember(spans) {
@@ -3686,7 +3698,7 @@ private fun rememberInlineMathRender(
     if (bitmaps.isEmpty()) {
         return InlineMathRenderResult(baseAnnotated, emptyMap())
     }
-    return remember(text, spans, mathSpans, bitmaps, baseFontSizeSp, accentColor, codeBg, density) {
+    return remember(text, spans, mathSpans, bitmaps, baseFontSizeSp, accentColor, codeBg, density, respectPublisherStyles, irEmbeddedFonts) {
         val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size)
         val nonMathSpans = spans.filter { it.mathSource.isNullOrBlank() }
         val len = text.length
@@ -3708,7 +3720,7 @@ private fun rememberInlineMathRender(
                         val spanOutStart = outStart + (s0 - segStart)
                         val spanOutEnd = outStart + (s1 - segStart)
                         addStyle(
-                            irSpanToStyle(span, accentColor, codeBg),
+                            irSpanToStyle(span, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts),
                             start = spanOutStart,
                             end = spanOutEnd,
                         )
@@ -3754,10 +3766,12 @@ private fun rememberInlineMathRender(
     }
 }
 
-private fun irSpanToStyle(
+internal fun irSpanToStyle(
     span: IrTextSpan,
     accentColor: Color,
     codeBg: Color,
+    respectPublisherStyles: Boolean = true,
+    irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
 ): SpanStyle {
     val s = span.style
     val isLink = span.linkHref != null || (span.internalChapterIndex ?: -1) >= 0
@@ -3787,11 +3801,19 @@ private fun irSpanToStyle(
             s.scaleX100 in 50..250 && s.scaleX100 != 100 -> (s.scaleX100 / 100f).em
             else -> TextUnit.Unspecified
         }
+    val inlineFontFamily =
+        when {
+            respectPublisherStyles &&
+                (s.fontFamilyKind != IrFontFamilyKind.INHERIT || s.fontFamilyName.isNotBlank()) ->
+                resolvePublisherFontFamily(s.fontFamilyKind, s.fontFamilyName, irEmbeddedFonts)
+            s.isCode -> FontFamily.Monospace
+            else -> null
+        }
     return SpanStyle(
         fontWeight = if (s.isBold) FontWeight.Bold else null,
         fontStyle = if (s.isItalic) FontStyle.Italic else null,
         textDecoration = decoration,
-        fontFamily = if (s.isCode) FontFamily.Monospace else null,
+        fontFamily = inlineFontFamily,
         background = if (s.isCode) codeBg else Color.Unspecified,
         color = color,
         baselineShift = baseline,
@@ -3804,6 +3826,8 @@ private fun applyIrSpans(
     spans: List<IrTextSpan>,
     accentColor: Color,
     codeBg: Color,
+    respectPublisherStyles: Boolean = true,
+    irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
 ): AnnotatedString =
     buildAnnotatedString {
         append(text)
@@ -3812,45 +3836,8 @@ private fun applyIrSpans(
             val start = span.start.coerceIn(0, len)
             val end = span.end.coerceIn(start, len)
             if (start >= end) continue
-            val s = span.style
-            val isLink = span.linkHref != null || (span.internalChapterIndex ?: -1) >= 0
-            val decoration =
-                when {
-                    (s.isUnderline || isLink) && s.isStrike ->
-                        TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
-                    s.isUnderline || isLink -> TextDecoration.Underline
-                    s.isStrike -> TextDecoration.LineThrough
-                    else -> null
-                }
-            val color =
-                when {
-                    s.colorArgb != 0 -> Color(s.colorArgb)
-                    isLink -> accentColor
-                    else -> Color.Unspecified
-                }
-            val baseline =
-                when {
-                    s.isSup -> BaselineShift.Superscript
-                    s.isSub -> BaselineShift.Subscript
-                    else -> null
-                }
-            val fontSize =
-                when {
-                    s.isSup || s.isSub -> 0.72.em
-                    s.scaleX100 in 50..250 && s.scaleX100 != 100 -> (s.scaleX100 / 100f).em
-                    else -> TextUnit.Unspecified
-                }
             addStyle(
-                SpanStyle(
-                    fontWeight = if (s.isBold) FontWeight.Bold else null,
-                    fontStyle = if (s.isItalic) FontStyle.Italic else null,
-                    textDecoration = decoration,
-                    fontFamily = if (s.isCode) FontFamily.Monospace else null,
-                    background = if (s.isCode) codeBg else Color.Unspecified,
-                    color = color,
-                    baselineShift = baseline,
-                    fontSize = fontSize,
-                ),
+                irSpanToStyle(span, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts),
                 start = start,
                 end = end,
             )
@@ -4557,6 +4544,8 @@ private fun RichInlineText(
     activeTtsSentence: TtsSentence?,
     ttsHighlightBgColor: Color,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
+    respectPublisherStyles: Boolean = true,
+    irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     trackHitTarget: Boolean,
     onHitTargetUpdate: ((plainText: String, layout: TextLayoutResult?, origin: Offset?, annotated: AnnotatedString) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -4566,9 +4555,10 @@ private fun RichInlineText(
             ChineseScriptConverter.convert(text, chineseScriptMode)
         }
     val baseAnnotated =
-        remember(displayText, spans, allowMarkdownFallback, accentColor, codeBg) {
+        remember(displayText, spans, allowMarkdownFallback, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts) {
             when {
-                spans.isNotEmpty() -> applyIrSpans(displayText, spans, accentColor, codeBg)
+                spans.isNotEmpty() ->
+                    applyIrSpans(displayText, spans, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts)
                 allowMarkdownFallback -> parseInlineMarkdown(displayText, accentColor).annotated
                 else -> AnnotatedString(displayText)
             }
@@ -4587,6 +4577,8 @@ private fun RichInlineText(
             accentColor = accentColor,
             codeBg = codeBg,
             irMathRenderer = irMathRenderer,
+            respectPublisherStyles = respectPublisherStyles,
+            irEmbeddedFonts = irEmbeddedFonts,
         )
     val ttsRange =
         remember(decorated.text, lineIndex, activeTtsSentence) {

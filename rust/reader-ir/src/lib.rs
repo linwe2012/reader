@@ -193,13 +193,17 @@ impl TextAlign {
 }
 
 /// Bitflag inline style attributes shared across all renderers (Compose, GPUI, etc.).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InlineStyle {
     pub flags: u16,
     /// Optional ARGB color override (0 = inherit body text color).
     pub color_argb: u32,
     /// Optional font scale * 100 (0 or 100 = inherit 1.0x).
     pub scale_x100: u16,
+    /// Optional generic CSS font-family classification for inline runs (e.g. `<span>`).
+    pub font_family_kind: FontFamilyKind,
+    /// Optional primary named CSS font family (e.g. `"DK Eyewitness Travelfont"`), empty if none.
+    pub font_family_name: String,
 }
 
 impl InlineStyle {
@@ -213,7 +217,11 @@ impl InlineStyle {
     pub const SMALL_CAPS: u16 = 1 << 7;
 
     pub fn is_plain(&self) -> bool {
-        self.flags == 0 && self.color_argb == 0 && (self.scale_x100 == 0 || self.scale_x100 == 100)
+        self.flags == 0
+            && self.color_argb == 0
+            && (self.scale_x100 == 0 || self.scale_x100 == 100)
+            && self.font_family_kind == FontFamilyKind::Inherit
+            && self.font_family_name.is_empty()
     }
 
     pub fn with_flag(mut self, flag: u16) -> Self {

@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.reader.text
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -181,5 +182,48 @@ class IrViewportFidelityTest {
         assertTrue(NativeBookIrSession.isValidSfntFont(otf))
         assertFalse(NativeBookIrSession.isValidSfntFont(woff))
         assertFalse(NativeBookIrSession.isValidSfntFont(byteArrayOf(1, 2, 3)))
+    }
+
+    @Test
+    fun inlineSpanResolvesEmbeddedCustomFontWhenRespectingPublisherStyles() {
+        val iconFont = FontFamily.Cursive
+        val embedded = mapOf("dk eyewitness travelfont" to iconFont)
+        val (text, spans) =
+            flattenIrInlines(
+                listOf(
+                    IrInline.Text(
+                        text = "n",
+                        style = IrInlineStyle(fontFamilyName = "DK Eyewitness Travelfont"),
+                    ),
+                    IrInline.Text(
+                        text = " Double-tap image to read the labels",
+                        style = IrInlineStyle(),
+                    ),
+                ),
+            )
+        assertEquals("n Double-tap image to read the labels", text)
+        assertEquals(1, spans.size)
+        assertEquals(0, spans[0].start)
+        assertEquals(1, spans[0].end)
+
+        val respected =
+            irSpanToStyle(
+                span = spans[0],
+                accentColor = Color.Blue,
+                codeBg = Color.LightGray,
+                respectPublisherStyles = true,
+                irEmbeddedFonts = embedded,
+            )
+        assertEquals(iconFont, respected.fontFamily)
+
+        val ignored =
+            irSpanToStyle(
+                span = spans[0],
+                accentColor = Color.Blue,
+                codeBg = Color.LightGray,
+                respectPublisherStyles = false,
+                irEmbeddedFonts = embedded,
+            )
+        assertEquals(null, ignored.fontFamily)
     }
 }

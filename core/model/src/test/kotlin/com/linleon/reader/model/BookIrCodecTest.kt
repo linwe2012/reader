@@ -98,6 +98,8 @@ class BookIrCodecTest {
         val (hText, hSpans) = flattenIrInlines(heading.inlines)
         assertEquals("Opening", hText)
         assertTrue(hSpans[0].style.isBold)
+        assertEquals(IrFontFamilyKind.SANS_SERIF, hSpans[0].style.fontFamilyKind)
+        assertEquals("DK Eyewitness Travelfont", hSpans[0].style.fontFamilyName)
 
         val p = ch.blocks[1] as IrBlock.Paragraph
         assertEquals(IrWritingDirection.RTL, p.style.direction)
@@ -213,10 +215,16 @@ class BookIrCodecTest {
         val rows = ByteWriter()
         val blocks = ByteWriter()
 
-        // Inline 0: "Opening" (bold)
+        // Inline 0: "Opening" (bold + custom inline font)
         inlines.writeU8(0)
         inlines.writeStrRef(pool.intern("Opening"))
-        inlines.writeStyle(IrInlineStyle.FLAG_BOLD, 0, 100)
+        inlines.writeStyle(
+            IrInlineStyle.FLAG_BOLD,
+            0,
+            100,
+            IrFontFamilyKind.SANS_SERIF.code,
+            pool.intern("DK Eyewitness Travelfont"),
+        )
         // Inline 1: "Claim"
         inlines.writeU8(0)
         inlines.writeStrRef(pool.intern("Claim"))
@@ -490,10 +498,14 @@ class BookIrCodecTest {
             flags: Int,
             colorArgb: Int,
             scaleX100: Int,
+            fontFamilyKind: Int = IrFontFamilyKind.INHERIT.code,
+            fontFamilyNameRef: Pair<Int, Int> = 0 to 0,
         ) {
             writeU16(flags)
             writeU32(colorArgb)
             writeU16(scaleX100)
+            writeU8(fontFamilyKind)
+            writeStrRef(fontFamilyNameRef)
         }
 
         fun writeBlockStyle(

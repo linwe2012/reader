@@ -120,7 +120,7 @@ impl MdBuilder {
     }
 
     fn cur_style(&self) -> InlineStyle {
-        *self.style_stack.last().unwrap_or(&InlineStyle::default())
+        self.style_stack.last().cloned().unwrap_or_default()
     }
 
     fn push_inline(&mut self, inline: Inline) {

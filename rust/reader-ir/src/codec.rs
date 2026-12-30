@@ -1203,13 +1203,13 @@ fn append_flat_inlines(
             Inline::Text { text, style } => {
                 out.push(0);
                 write_str_ref(out, pool.intern(text));
-                write_inline_style(out, *style);
+                write_inline_style(out, pool, style);
             }
             Inline::Link { text, href, style } => {
                 out.push(1);
                 write_str_ref(out, pool.intern(text));
                 write_str_ref(out, pool.intern(href));
-                write_inline_style(out, *style);
+                write_inline_style(out, pool, style);
             }
             Inline::Ruby { base, annotation } => {
                 out.push(2);
@@ -1241,7 +1241,7 @@ fn append_flat_inlines(
                 write_i32(out, *chapter_index);
                 write_str_ref(out, pool.intern(anchor_id));
                 out.push(u8::from(*is_footnote));
-                write_inline_style(out, *style);
+                write_inline_style(out, pool, style);
             }
         }
     }
@@ -1264,12 +1264,12 @@ fn decode_flat_inlines_and_tables(
         let item = match tag {
             0 => Inline::Text {
                 text: read_pool_str(&mut r, pool)?,
-                style: read_inline_style(&mut r)?,
+                style: read_inline_style(&mut r, pool)?,
             },
             1 => Inline::Link {
                 text: read_pool_str(&mut r, pool)?,
                 href: read_pool_str(&mut r, pool)?,
-                style: read_inline_style(&mut r)?,
+                style: read_inline_style(&mut r, pool)?,
             },
             2 => Inline::Ruby {
                 base: read_pool_str(&mut r, pool)?,
@@ -1289,7 +1289,7 @@ fn decode_flat_inlines_and_tables(
                 chapter_index: r.read_i32()?,
                 anchor_id: read_pool_str(&mut r, pool)?,
                 is_footnote: r.read_u8()? != 0,
-                style: read_inline_style(&mut r)?,
+                style: read_inline_style(&mut r, pool)?,
             },
             other => return Err(format!("Unknown RBIR v4 inline tag: {other}")),
         };
@@ -1847,17 +1847,21 @@ fn write_str_ref(out: &mut Vec<u8>, span: (u32, u32)) {
     write_u32(out, span.1);
 }
 
-fn write_inline_style(out: &mut Vec<u8>, style: InlineStyle) {
+fn write_inline_style(out: &mut Vec<u8>, pool: &mut StringPoolBuilder, style: &InlineStyle) {
     write_u16(out, style.flags);
     write_u32(out, style.color_argb);
     write_u16(out, style.scale_x100);
+    out.push(style.font_family_kind as u8);
+    write_str_ref(out, pool.intern(&style.font_family_name));
 }
 
-fn read_inline_style(r: &mut Reader<'_>) -> Result<InlineStyle, String> {
+fn read_inline_style(r: &mut Reader<'_>, pool: &[u8]) -> Result<InlineStyle, String> {
     Ok(InlineStyle {
         flags: r.read_u16()?,
         color_argb: r.read_u32()?,
         scale_x100: r.read_u16()?,
+        font_family_kind: FontFamilyKind::from_u8(r.read_u8()?),
+        font_family_name: read_pool_str(r, pool)?,
     })
 }
 

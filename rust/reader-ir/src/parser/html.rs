@@ -1390,7 +1390,7 @@ pub fn parse_html_to_chapter_with_layout(
                             push_inline_text(
                                 target,
                                 text,
-                                *style_stack.last().unwrap(),
+                                style_stack.last().unwrap().clone(),
                                 link_stack.last().and_then(|l| l.as_ref()),
                             );
                         }
@@ -2359,7 +2359,7 @@ pub fn parse_html_to_chapter_with_layout(
                         cur_id = id.clone();
                     }
                     if !is_self_closing {
-                        let next = style_stack.last().unwrap().with_flag(InlineStyle::BOLD);
+                        let next = style_stack.last().unwrap().clone().with_flag(InlineStyle::BOLD);
                         style_stack.push(next);
                         pushed_inline_style = true;
                     }
@@ -2826,7 +2826,7 @@ pub fn parse_html_to_chapter_with_layout(
                 "b" | "strong" | "i" | "em" | "cite" | "u" | "ins" | "s" | "del" | "strike"
                 | "code" | "tt" | "kbd" | "sup" | "sub" | "span" | "small" | "font" => {
                     if !is_self_closing {
-                        let mut next = *style_stack.last().unwrap();
+                        let mut next = style_stack.last().unwrap().clone();
                         match tag_name.as_str() {
                             "b" | "strong" => next.flags |= InlineStyle::BOLD,
                             "i" | "em" | "cite" => next.flags |= InlineStyle::ITALIC,
@@ -2864,6 +2864,14 @@ pub fn parse_html_to_chapter_with_layout(
                                     next.flags |= InlineStyle::STRIKE;
                                 }
                             }
+                        }
+                        if el_style.font_family_explicit
+                            && (el_style.font_family_kind != crate::FontFamilyKind::Inherit
+                                || el_style.font_family_name.is_some())
+                        {
+                            next.font_family_kind = el_style.font_family_kind;
+                            next.font_family_name =
+                                el_style.font_family_name.clone().unwrap_or_default();
                         }
                         style_stack.push(next);
                         pushed_inline_style = true;
@@ -2924,7 +2932,7 @@ pub fn parse_html_to_chapter_with_layout(
                     push_inline_text(
                         &mut cur_cell_inlines,
                         &collapsed,
-                        *style_stack.last().unwrap(),
+                        style_stack.last().unwrap().clone(),
                         link_stack.last().and_then(|l| l.as_ref()),
                     );
                 }
@@ -2933,7 +2941,7 @@ pub fn parse_html_to_chapter_with_layout(
             push_inline_text(
                 &mut cur_inlines,
                 &collapsed,
-                *style_stack.last().unwrap(),
+                style_stack.last().unwrap().clone(),
                 link_stack.last().and_then(|l| l.as_ref()),
             );
         }
@@ -3190,5 +3198,56 @@ fn trim_inlines(inlines: &mut Vec<Inline>) {
             }
             _ => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod inline_font_tests {
+    use super::*;
+    use crate::codec::{decode_chapter_with_layout, encode_chapter_with_layout};
+    use crate::{layout_features, Block, Inline};
+
+    #[test]
+    fn span_custom_font_family_propagates_to_inline_style_and_round_trips() {
+        let css = r#"
+            @font-face {
+                font-family: "DK Eyewitness Travelfont";
+                src: url(../fonts/DK_Eyewitness_Travelfont.otf);
+            }
+            span.TravelFont {
+                font-family: "DK Eyewitness Travelfont";
+            }
+        "#;
+        let html = r#"<html><body><p class="CaptionText"><span class="TravelFont">n</span> Double-tap image to read the labels</p></body></html>"#;
+        let mut order = 0u32;
+        let sheet = crate::parser::css::parse_stylesheet(css, &mut order);
+        let layout_ctx = HtmlLayoutContext {
+            feature_mask: layout_features::ALL,
+            linked_stylesheets: &sheet.rules,
+            saw_remote_stylesheet: false,
+            link_ctx: HtmlLinkContext::default(),
+        };
+        let (chapter, layout) = parse_html_to_chapter_with_layout(
+            html,
+            0,
+            "xhtml/ch.xhtml",
+            "",
+            RendererCapabilities::default(),
+            &layout_ctx,
+        );
+        let Block::Paragraph { inlines, .. } = &chapter.blocks[0] else {
+            panic!("expected paragraph block");
+        };
+        assert_eq!(inlines.len(), 2);
+        let Inline::Text { text, style } = &inlines[0] else {
+            panic!("expected first inline to be Text");
+        };
+        assert_eq!(text, "n");
+        assert_eq!(style.font_family_name, "DK Eyewitness Travelfont");
+        assert!(!style.is_plain());
+
+        let encoded = encode_chapter_with_layout(&chapter, layout.as_ref());
+        let (decoded, _) = decode_chapter_with_layout(&encoded, layout_features::ALL).unwrap();
+        assert_eq!(decoded, chapter);
     }
 }
