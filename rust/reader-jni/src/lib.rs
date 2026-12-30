@@ -8,15 +8,19 @@ use jni::sys::{jboolean, jfloat, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
 use reader_ir_core::codec::{encode_chapter_with_layout, encode_manifest};
 use reader_ir_core::render::{render_math_to_rgba_blob, render_svg_to_rgba_blob};
-use reader_ir_core::search::{search_fields, BookSearchIndex, SearchMode, SearchQuery};
+use reader_ir_core::search::{
+    search_fields, BookSearchIndex, SearchCursor, SearchHit, SearchMode, SearchQuery,
+};
 use reader_ir_core::{BookFormatKind, MathFormat, OpenedBook, RendererCapabilities};
 
 struct BookEntry {
     book: OpenedBook,
     search_index: BookSearchIndex,
+    active_search: Option<(i64, SearchCursor)>,
 }
 
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+static NEXT_SEARCH_ID: AtomicI64 = AtomicI64::new(1);
 static BOOKS: OnceLock<Mutex<HashMap<i64, Arc<Mutex<BookEntry>>>>> = OnceLock::new();
 static LAST_ERROR: OnceLock<Mutex<String>> = OnceLock::new();
 
@@ -72,6 +76,7 @@ fn open_book_internal(
                     Arc::new(Mutex::new(BookEntry {
                         book,
                         search_index: BookSearchIndex::new(),
+                        active_search: None,
                     })),
                 );
                 handle
@@ -339,6 +344,109 @@ fn push_json_escaped(out: &mut String, s: &str) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_search_query(
+    query_str: String,
+    mode: jint,
+    case_sensitive: jboolean,
+    whole_word: jboolean,
+    scope_mask: jint,
+    include_fields: jint,
+    chapter_start: jint,
+    chapter_end: jint,
+    max_results: jint,
+    snippet_radius: jint,
+    chars_per_page: jint,
+) -> SearchQuery {
+    SearchQuery {
+        query: query_str,
+        mode: SearchMode::from_u8(mode.clamp(0, 255) as u8),
+        case_sensitive: case_sensitive == JNI_TRUE,
+        whole_word: whole_word == JNI_TRUE,
+        scope_mask: scope_mask.max(0) as u32,
+        include_fields: include_fields.max(0) as u32,
+        chapter_start: if chapter_start >= 0 {
+            Some(chapter_start as u32)
+        } else {
+            None
+        },
+        chapter_end: if chapter_end >= 0 {
+            Some(chapter_end as u32)
+        } else {
+            None
+        },
+        max_results: max_results.max(0) as usize,
+        snippet_radius: snippet_radius.max(0) as usize,
+        chars_per_page: if chars_per_page > 0 {
+            chars_per_page as u32
+        } else {
+            SearchQuery::DEFAULT_CHARS_PER_PAGE
+        },
+    }
+}
+
+fn serialize_search_hits_json(out: &mut String, hits: &[SearchHit], fields: u32) {
+    use std::fmt::Write;
+    let want_ch = (fields & search_fields::CHAPTER_TITLE) != 0;
+    let want_sec = (fields & search_fields::SECTION_HEADING) != 0;
+    let want_snip = (fields & search_fields::SNIPPET) != 0;
+    let want_kind = (fields & search_fields::BLOCK_KIND) != 0;
+    let want_page = (fields & search_fields::PAGE_ESTIMATE) != 0;
+
+    for (idx, hit) in hits.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        let _ = write!(
+            out,
+            "{{\"ch\":{},\"slot\":{},\"slots\":{},\"off\":{},\"len\":{}",
+            hit.chapter_index,
+            hit.slot_index,
+            hit.slot_count,
+            hit.char_offset_utf16,
+            hit.match_len_utf16
+        );
+        if want_ch {
+            out.push_str(",\"chTitle\":\"");
+            push_json_escaped(out, &hit.chapter_title);
+            out.push('"');
+        }
+        if want_sec {
+            out.push_str(",\"sec\":\"");
+            push_json_escaped(out, &hit.section_heading);
+            out.push('"');
+        }
+        if want_snip {
+            out.push_str(",\"snip\":\"");
+            push_json_escaped(out, &hit.snippet);
+            let _ = write!(
+                out,
+                "\",\"mStart\":{},\"mEnd\":{}",
+                hit.match_start_utf16, hit.match_end_utf16
+            );
+        }
+        if want_kind {
+            let _ = write!(out, ",\"kind\":\"{}\"", hit.block_kind.as_str());
+        }
+        if want_page {
+            let _ = write!(
+                out,
+                ",\"page\":{},\"prog\":{:.6}",
+                hit.virtual_page, hit.progression
+            );
+        }
+        out.push('}');
+    }
+}
+
+fn error_json(err: &str) -> String {
+    let mut json = String::with_capacity(err.len() + 16);
+    json.push_str("{\"error\":\"");
+    push_json_escaped(&mut json, err);
+    json.push_str("\"}");
+    json
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeSearchBook<
     'local,
@@ -372,36 +480,28 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             return env.new_string("").unwrap_or_default();
         }
     };
-    let fields = include_fields.max(0) as u32;
-    let req = SearchQuery {
-        query: query_str,
-        mode: SearchMode::from_u8(mode.clamp(0, 255) as u8),
-        case_sensitive: case_sensitive == JNI_TRUE,
-        whole_word: whole_word == JNI_TRUE,
-        scope_mask: scope_mask.max(0) as u32,
-        include_fields: fields,
-        chapter_start: if chapter_start >= 0 {
-            Some(chapter_start as u32)
-        } else {
-            None
-        },
-        chapter_end: if chapter_end >= 0 {
-            Some(chapter_end as u32)
-        } else {
-            None
-        },
-        max_results: max_results.max(0) as usize,
-        snippet_radius: snippet_radius.max(0) as usize,
-        chars_per_page: if chars_per_page > 0 {
-            chars_per_page as u32
-        } else {
-            SearchQuery::DEFAULT_CHARS_PER_PAGE
-        },
-    };
+    let req = build_search_query(
+        query_str,
+        mode,
+        case_sensitive,
+        whole_word,
+        scope_mask,
+        include_fields,
+        chapter_start,
+        chapter_end,
+        max_results,
+        snippet_radius,
+        chars_per_page,
+    );
+    let fields = req.include_fields;
 
     let result = match book_arc.lock() {
         Ok(mut entry) => {
-            let BookEntry { book, search_index } = &mut *entry;
+            let BookEntry {
+                book,
+                search_index,
+                ..
+            } = &mut *entry;
             book.search_with_index(&req, search_index)
         }
         Err(_) => Err("Book lock poisoned".to_string()),
@@ -410,72 +510,219 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
     match result {
         Ok(res) => {
             use std::fmt::Write;
-            let want_ch = (fields & search_fields::CHAPTER_TITLE) != 0;
-            let want_sec = (fields & search_fields::SECTION_HEADING) != 0;
-            let want_snip = (fields & search_fields::SNIPPET) != 0;
-            let want_kind = (fields & search_fields::BLOCK_KIND) != 0;
-            let want_page = (fields & search_fields::PAGE_ESTIMATE) != 0;
-
             let mut json = String::with_capacity(res.hits.len() * 160 + 96);
             let _ = write!(
                 json,
                 "{{\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"hits\":[",
                 res.has_more, res.total_virtual_pages, res.chapters_searched
             );
-            for (idx, hit) in res.hits.iter().enumerate() {
-                if idx > 0 {
-                    json.push(',');
-                }
-                let _ = write!(
-                    json,
-                    "{{\"ch\":{},\"slot\":{},\"slots\":{},\"off\":{},\"len\":{}",
-                    hit.chapter_index,
-                    hit.slot_index,
-                    hit.slot_count,
-                    hit.char_offset_utf16,
-                    hit.match_len_utf16
-                );
-                if want_ch {
-                    json.push_str(",\"chTitle\":\"");
-                    push_json_escaped(&mut json, &hit.chapter_title);
-                    json.push('"');
-                }
-                if want_sec {
-                    json.push_str(",\"sec\":\"");
-                    push_json_escaped(&mut json, &hit.section_heading);
-                    json.push('"');
-                }
-                if want_snip {
-                    json.push_str(",\"snip\":\"");
-                    push_json_escaped(&mut json, &hit.snippet);
-                    let _ = write!(
-                        json,
-                        "\",\"mStart\":{},\"mEnd\":{}",
-                        hit.match_start_utf16, hit.match_end_utf16
-                    );
-                }
-                if want_kind {
-                    let _ = write!(json, ",\"kind\":\"{}\"", hit.block_kind.as_str());
-                }
-                if want_page {
-                    let _ = write!(
-                        json,
-                        ",\"page\":{},\"prog\":{:.6}",
-                        hit.virtual_page, hit.progression
-                    );
-                }
-                json.push('}');
-            }
+            serialize_search_hits_json(&mut json, &res.hits, fields);
             json.push_str("]}");
             env.new_string(json).unwrap_or_default()
         }
         Err(err) => {
             set_last_error(&err);
-            let mut json = String::with_capacity(err.len() + 16);
-            json.push_str("{\"error\":\"");
-            push_json_escaped(&mut json, &err);
-            json.push_str("\"}");
+            env.new_string(error_json(&err)).unwrap_or_default()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeStartSearch<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    query: JString<'local>,
+    mode: jint,
+    case_sensitive: jboolean,
+    whole_word: jboolean,
+    scope_mask: jint,
+    include_fields: jint,
+    chapter_start: jint,
+    chapter_end: jint,
+    batch_size: jint,
+    snippet_radius: jint,
+    chars_per_page: jint,
+) -> JString<'local> {
+    let query_str: String = match env.get_string(&query) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            set_last_error(format!("Invalid search query string: {e}"));
+            return env.new_string("").unwrap_or_default();
+        }
+    };
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string("").unwrap_or_default();
+        }
+    };
+    let req = build_search_query(
+        query_str,
+        mode,
+        case_sensitive,
+        whole_word,
+        scope_mask,
+        include_fields,
+        chapter_start,
+        chapter_end,
+        0,
+        snippet_radius,
+        chars_per_page,
+    );
+    let fields = req.include_fields;
+    let batch_len = batch_size.max(1) as usize;
+
+    let result = match book_arc.lock() {
+        Ok(mut entry) => {
+            entry.active_search = None;
+            let BookEntry {
+                book,
+                search_index,
+                active_search,
+            } = &mut *entry;
+            match book.start_search_cursor(&req) {
+                Ok(Some(mut cursor)) => {
+                    let batch = cursor.next_batch(book, search_index, batch_len);
+                    let search_id = NEXT_SEARCH_ID.fetch_add(1, Ordering::Relaxed);
+                    let returned_id = if batch.is_complete {
+                        0
+                    } else {
+                        *active_search = Some((search_id, cursor));
+                        search_id
+                    };
+                    Ok((returned_id, batch))
+                }
+                Ok(None) => Ok((
+                    0,
+                    reader_ir_core::search::SearchBatchResult {
+                        hits: Vec::new(),
+                        total_found: 0,
+                        is_complete: true,
+                        has_more: false,
+                        total_virtual_pages: 0,
+                        chapters_searched: 0,
+                    },
+                )),
+                Err(e) => Err(e),
+            }
+        }
+        Err(_) => Err("Book lock poisoned".to_string()),
+    };
+
+    match result {
+        Ok((search_id, batch)) => {
+            use std::fmt::Write;
+            let mut json = String::with_capacity(batch.hits.len() * 160 + 128);
+            let _ = write!(
+                json,
+                "{{\"searchId\":{},\"totalFound\":{},\"isComplete\":{},\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"hits\":[",
+                search_id,
+                batch.total_found,
+                batch.is_complete,
+                batch.has_more,
+                batch.total_virtual_pages,
+                batch.chapters_searched
+            );
+            serialize_search_hits_json(&mut json, &batch.hits, fields);
+            json.push_str("]}");
             env.new_string(json).unwrap_or_default()
+        }
+        Err(err) => {
+            set_last_error(&err);
+            env.new_string(error_json(&err)).unwrap_or_default()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeFetchNextSearchBatch<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    search_id: jlong,
+    batch_size: jint,
+) -> JString<'local> {
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string("").unwrap_or_default();
+        }
+    };
+    let batch_len = batch_size.max(1) as usize;
+    let result = match book_arc.lock() {
+        Ok(mut entry) => {
+            let BookEntry {
+                book,
+                search_index,
+                active_search,
+            } = &mut *entry;
+            let matches_id = active_search
+                .as_ref()
+                .map(|(id, _)| *id == search_id)
+                .unwrap_or(false);
+            if !matches_id {
+                Ok((0u32, None))
+            } else if let Some((_, mut cursor)) = active_search.take() {
+                let fields = cursor.include_fields();
+                let batch = cursor.next_batch(book, search_index, batch_len);
+                if !batch.is_complete {
+                    *active_search = Some((search_id, cursor));
+                }
+                Ok((fields, Some(batch)))
+            } else {
+                Ok((0u32, None))
+            }
+        }
+        Err(_) => Err("Book lock poisoned".to_string()),
+    };
+
+    match result {
+        Ok((fields, Some(batch))) => {
+            use std::fmt::Write;
+            let mut json = String::with_capacity(batch.hits.len() * 160 + 128);
+            let returned_id = if batch.is_complete { 0 } else { search_id };
+            let _ = write!(
+                json,
+                "{{\"searchId\":{},\"totalFound\":{},\"isComplete\":{},\"hasMore\":{},\"totalVirtualPages\":{},\"chaptersSearched\":{},\"hits\":[",
+                returned_id,
+                batch.total_found,
+                batch.is_complete,
+                batch.has_more,
+                batch.total_virtual_pages,
+                batch.chapters_searched
+            );
+            serialize_search_hits_json(&mut json, &batch.hits, fields);
+            json.push_str("]}");
+            env.new_string(json).unwrap_or_default()
+        }
+        Ok((_, None)) => env
+            .new_string(
+                "{\"searchId\":0,\"totalFound\":0,\"isComplete\":true,\"hasMore\":false,\"totalVirtualPages\":0,\"chaptersSearched\":0,\"hits\":[]}",
+            )
+            .unwrap_or_default(),
+        Err(err) => {
+            set_last_error(&err);
+            env.new_string(error_json(&err)).unwrap_or_default()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeClearSearch(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if let Ok(book_arc) = get_book(handle) {
+        if let Ok(mut entry) = book_arc.lock() {
+            entry.active_search = None;
         }
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +73,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -107,6 +109,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -210,6 +213,7 @@ import com.linleon.reader.feature.reader.comic.ComicBookReaderView
 import com.linleon.reader.feature.reader.comic.ComicDirectionTogglePill
 import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
+import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
@@ -314,6 +318,11 @@ data class ReaderScreenCallbacks(
     val onTtsTapSentence: (lineIndex: Int?, href: String?, sentenceText: String) -> Unit = { _, _, _ -> },
     val onSearchQueryChanged: (String) -> Unit = {},
     val onClearSearch: () -> Unit = {},
+    val onToggleSearchRegex: () -> Unit = {},
+    val onToggleSearchCaseSensitive: () -> Unit = {},
+    val onToggleSearchWholeWord: () -> Unit = {},
+    val onSetSearchScopeMask: (Int) -> Unit = {},
+    val onLoadMoreSearchResults: () -> Unit = {},
     val onSwitchRenderEngineMode: (BookRenderEngineMode) -> Unit = {},
     val onToggleIrNativeMath: () -> Unit = {},
     val onLoadIrImage: (suspend (String) -> android.graphics.Bitmap?)? = null,
@@ -1651,11 +1660,34 @@ fun ReaderScreen(
                     searchMatches = state.searchMatches,
                     isSearching = state.isSearching,
                     searchHasMore = state.searchHasMore,
+                    searchIsLoadingMore = state.searchIsLoadingMore,
+                    searchRegexEnabled = state.searchRegexEnabled,
+                    searchCaseSensitive = state.searchCaseSensitive,
+                    searchWholeWord = state.searchWholeWord,
+                    searchScopeMask = state.searchScopeMask,
+                    searchErrorMessage = state.searchErrorMessage,
                     activeSearchIdx = activeSearchIdx,
                     onSearchQueryChange = { q ->
                         activeSearchIdx = 0
                         callbacks.onSearchQueryChanged(q)
                     },
+                    onToggleSearchRegex = {
+                        activeSearchIdx = 0
+                        callbacks.onToggleSearchRegex()
+                    },
+                    onToggleSearchCaseSensitive = {
+                        activeSearchIdx = 0
+                        callbacks.onToggleSearchCaseSensitive()
+                    },
+                    onToggleSearchWholeWord = {
+                        activeSearchIdx = 0
+                        callbacks.onToggleSearchWholeWord()
+                    },
+                    onSetSearchScopeMask = { mask ->
+                        activeSearchIdx = 0
+                        callbacks.onSetSearchScopeMask(mask)
+                    },
+                    onLoadMoreSearchResults = callbacks.onLoadMoreSearchResults,
                     onCloseSearch = {
                         searchExpanded = false
                         activeSearchIdx = 0
@@ -2517,6 +2549,32 @@ fun ReaderScreen(
     }
 }
 
+@Composable
+private fun SearchOptionPill(
+    label: String,
+    selected: Boolean,
+    chrome: QuietChromeTokens,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) chrome.accentSoft else chrome.groupBg)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) chrome.accent else chrome.inkMuted,
+            maxLines = 1,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuietReaderTopOverlayBar(
@@ -2553,8 +2611,19 @@ private fun QuietReaderTopOverlayBar(
     searchMatches: List<TextSearchMatch> = emptyList(),
     isSearching: Boolean = false,
     searchHasMore: Boolean = false,
+    searchIsLoadingMore: Boolean = false,
+    searchRegexEnabled: Boolean = false,
+    searchCaseSensitive: Boolean = false,
+    searchWholeWord: Boolean = false,
+    searchScopeMask: Int = IrSearchScope.ALL_TEXT,
+    searchErrorMessage: String? = null,
     activeSearchIdx: Int = 0,
     onSearchQueryChange: (String) -> Unit = {},
+    onToggleSearchRegex: () -> Unit = {},
+    onToggleSearchCaseSensitive: () -> Unit = {},
+    onToggleSearchWholeWord: () -> Unit = {},
+    onSetSearchScopeMask: (Int) -> Unit = {},
+    onLoadMoreSearchResults: () -> Unit = {},
     onCloseSearch: () -> Unit = {},
     onStepSearch: (Int) -> Unit = {},
     onSelectSearchMatch: (Int, TextSearchMatch) -> Unit = { _, _ -> },
@@ -2599,6 +2668,12 @@ private fun QuietReaderTopOverlayBar(
             } else if (searchExpanded) {
                 val focusRequester = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
+                var showSearchOptions by rememberSaveable { mutableStateOf(false) }
+                val hasActiveSearchOptions =
+                    searchRegexEnabled ||
+                        searchCaseSensitive ||
+                        searchWholeWord ||
+                        searchScopeMask != IrSearchScope.ALL_TEXT
                 LaunchedEffect(Unit) {
                     runCatching { focusRequester.requestFocus() }
                     keyboardController?.show()
@@ -2676,6 +2751,18 @@ private fun QuietReaderTopOverlayBar(
                                 )
                             }
                         }
+                        if (isUsingNativeIrEngine) {
+                            IconButton(
+                                onClick = { showSearchOptions = !showSearchOptions },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    Lucide.SlidersHorizontal,
+                                    contentDescription = stringResource(UiR.string.reader_search_options_cd),
+                                    tint = if (showSearchOptions || hasActiveSearchOptions) chrome.accent else chrome.inkMuted,
+                                )
+                            }
+                        }
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
                                 Icon(
@@ -2686,13 +2773,71 @@ private fun QuietReaderTopOverlayBar(
                             }
                         }
                     }
-                    if (ReaderTextSearch.isQueryReady(searchQuery)) {
+                    AnimatedVisibility(visible = isUsingNativeIrEngine && showSearchOptions) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SearchOptionPill(
+                                label = stringResource(UiR.string.reader_search_opt_regex),
+                                selected = searchRegexEnabled,
+                                chrome = chrome,
+                                onClick = onToggleSearchRegex,
+                            )
+                            SearchOptionPill(
+                                label = stringResource(UiR.string.reader_search_opt_case),
+                                selected = searchCaseSensitive,
+                                chrome = chrome,
+                                onClick = onToggleSearchCaseSensitive,
+                            )
+                            SearchOptionPill(
+                                label = stringResource(UiR.string.reader_search_opt_whole_word),
+                                selected = searchWholeWord,
+                                chrome = chrome,
+                                onClick = onToggleSearchWholeWord,
+                            )
+                            SearchOptionPill(
+                                label = stringResource(UiR.string.reader_search_scope_all_text),
+                                selected = searchScopeMask == IrSearchScope.ALL_TEXT,
+                                chrome = chrome,
+                                onClick = { onSetSearchScopeMask(IrSearchScope.ALL_TEXT) },
+                            )
+                            SearchOptionPill(
+                                label = stringResource(UiR.string.reader_search_scope_titles),
+                                selected = searchScopeMask == IrSearchScope.TITLES_ONLY,
+                                chrome = chrome,
+                                onClick = { onSetSearchScopeMask(IrSearchScope.TITLES_ONLY) },
+                            )
+                            SearchOptionPill(
+                                label = stringResource(UiR.string.reader_search_scope_all_captions),
+                                selected = searchScopeMask == IrSearchScope.ALL,
+                                chrome = chrome,
+                                onClick = { onSetSearchScopeMask(IrSearchScope.ALL) },
+                            )
+                        }
+                    }
+                    val queryReady =
+                        (searchRegexEnabled && searchQuery.trim().isNotEmpty()) ||
+                            ReaderTextSearch.isQueryReady(searchQuery)
+                    if (queryReady) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (ReaderTextSearch.isQueryReady(searchQuery)) {
-                                if (isSearching && searchMatches.isEmpty()) {
+                            if (queryReady) {
+                                if (searchErrorMessage != null) {
+                                    Text(
+                                        text = searchErrorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                    )
+                                } else if (isSearching && searchMatches.isEmpty()) {
                                     Column(
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2709,7 +2854,23 @@ private fun QuietReaderTopOverlayBar(
                                         )
                                     }
                                 } else if (searchMatches.isNotEmpty()) {
+                                    val searchListState = rememberLazyListState()
+                                    LaunchedEffect(searchListState, searchMatches.size, searchHasMore, searchIsLoadingMore) {
+                                        snapshotFlow {
+                                            searchListState.layoutInfo.visibleItemsInfo
+                                                .lastOrNull()
+                                                ?.index ?: -1
+                                        }.collect { lastVisible ->
+                                            if (searchHasMore &&
+                                                !searchIsLoadingMore &&
+                                                lastVisible >= searchMatches.lastIndex - 10
+                                            ) {
+                                                onLoadMoreSearchResults()
+                                            }
+                                        }
+                                    }
                                     LazyColumn(
+                                        state = searchListState,
                                         modifier = Modifier.fillMaxWidth().height(210.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
@@ -2780,6 +2941,25 @@ private fun QuietReaderTopOverlayBar(
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                            }
+                                        }
+                                        if (searchIsLoadingMore) {
+                                            item(key = "search_loading_more") {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    LinearProgressIndicator(
+                                                        color = chrome.accent,
+                                                        trackColor = chrome.groupBg,
+                                                        modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(UiR.string.reader_search_loading_more),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = chrome.inkMuted,
+                                                    )
+                                                }
                                             }
                                         }
                                     }

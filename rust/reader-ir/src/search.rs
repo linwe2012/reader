@@ -237,6 +237,303 @@ pub struct SearchResult {
     pub chapters_searched: u32,
 }
 
+/// Incremental batch response returned by [`SearchCursor::next_batch`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchBatchResult {
+    /// Newly discovered hits in this batch (up to `batch_size`).
+    pub hits: Vec<SearchHit>,
+    /// Cumulative number of hits emitted by this cursor so far.
+    pub total_found: usize,
+    /// True once the entire requested chapter range has been scanned.
+    pub is_complete: bool,
+    /// True if at least one more match exists beyond the hits emitted so far.
+    pub has_more: bool,
+    /// Total deterministic virtual pages across the book (when `PAGE_ESTIMATE` is requested, else `0`).
+    pub total_virtual_pages: u32,
+    /// Cumulative number of chapters scanned by this cursor so far.
+    pub chapters_searched: u32,
+}
+
+/// Stateful streaming search cursor that yields hits in bounded batches without
+/// rescanning earlier chapters or slots.
+pub struct SearchCursor {
+    regex: Regex,
+    query: SearchQuery,
+    scope_mask: u32,
+    manifest: BookManifest,
+    virtual_starts: Vec<u64>,
+    total_virtual_lines: u64,
+    char_starts: Vec<u64>,
+    total_virtual_pages: u32,
+    end_ch: usize,
+    next_ch: usize,
+    next_slot_pos: usize,
+    next_byte_offset: usize,
+    total_found: usize,
+    chapters_searched: u32,
+    chapter_counted: bool,
+    finished: bool,
+}
+
+impl SearchCursor {
+    /// Constructs a new streaming cursor over `manifest` for `query`.
+    /// Returns `Ok(None)` when the query is blank or the chapter range is empty.
+    pub fn new(manifest: BookManifest, query: SearchQuery) -> Result<Option<Self>, String> {
+        let Some(regex) = compile_query_regex(&query)? else {
+            return Ok(None);
+        };
+        let chapter_count = manifest.chapters.len();
+        if chapter_count == 0 {
+            return Ok(None);
+        }
+        let start_ch = (query.chapter_start.unwrap_or(0) as usize).min(chapter_count - 1);
+        let end_ch = (query
+            .chapter_end
+            .unwrap_or((chapter_count - 1) as u32) as usize)
+            .min(chapter_count - 1);
+        if start_ch > end_ch {
+            return Ok(None);
+        }
+        let scope_mask = if query.scope_mask == 0 {
+            search_scope::ALL_TEXT
+        } else {
+            query.scope_mask
+        };
+        let (virtual_starts, total_virtual_lines, char_starts, total_c) =
+            compute_chapter_weights(&manifest);
+        let cpp = query.chars_per_page.max(1);
+        let total_virtual_pages = if (query.include_fields & search_fields::PAGE_ESTIMATE) != 0 {
+            ((total_c.saturating_sub(1) / cpp as u64) + 1).min(u32::MAX as u64) as u32
+        } else {
+            0
+        };
+        Ok(Some(Self {
+            regex,
+            query,
+            scope_mask,
+            manifest,
+            virtual_starts,
+            total_virtual_lines,
+            char_starts,
+            total_virtual_pages,
+            end_ch,
+            next_ch: start_ch,
+            next_slot_pos: 0,
+            next_byte_offset: 0,
+            total_found: 0,
+            chapters_searched: 0,
+            chapter_counted: false,
+            finished: false,
+        }))
+    }
+
+    pub fn include_fields(&self) -> u32 {
+        self.query.include_fields
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    /// Fetches up to `batch_size` additional hits, peeking one match ahead so
+    /// `has_more` and `is_complete` are always exact.
+    pub fn next_batch_with_loader<F>(
+        &mut self,
+        index: &mut BookSearchIndex,
+        batch_size: usize,
+        mut load_chapter: F,
+    ) -> SearchBatchResult
+    where
+        F: FnMut(u32) -> Result<ChapterIr, String>,
+    {
+        if self.finished || batch_size == 0 {
+            return SearchBatchResult {
+                hits: Vec::new(),
+                total_found: self.total_found,
+                is_complete: self.finished,
+                has_more: !self.finished,
+                total_virtual_pages: self.total_virtual_pages,
+                chapters_searched: self.chapters_searched,
+            };
+        }
+
+        let include = self.query.include_fields;
+        let want_chapter_title = (include & search_fields::CHAPTER_TITLE) != 0;
+        let want_section = (include & search_fields::SECTION_HEADING) != 0;
+        let want_snippet = (include & search_fields::SNIPPET) != 0;
+        let want_kind = (include & search_fields::BLOCK_KIND) != 0;
+        let want_page = (include & search_fields::PAGE_ESTIMATE) != 0;
+        let denom = self.total_virtual_lines.saturating_sub(1).max(1) as f64;
+        let cpp = self.query.chars_per_page.max(1) as u64;
+        let mut hits = Vec::with_capacity(batch_size.min(64));
+
+        while self.next_ch <= self.end_ch {
+            let ch_idx = self.next_ch;
+            let key = ch_idx as u32;
+            if !index.chapters.contains_key(&key) {
+                let ref_index = self.manifest.chapters[ch_idx].index;
+                match load_chapter(ref_index) {
+                    Ok(chapter) => {
+                        index.get_or_build_from_chapter(&self.manifest, ch_idx, &chapter);
+                    }
+                    Err(_) => {
+                        self.next_ch += 1;
+                        self.next_slot_pos = 0;
+                        self.next_byte_offset = 0;
+                        self.chapter_counted = false;
+                        continue;
+                    }
+                }
+            }
+            let Some(indexed) = index.chapters.get(&key) else {
+                self.next_ch += 1;
+                self.next_slot_pos = 0;
+                self.next_byte_offset = 0;
+                self.chapter_counted = false;
+                continue;
+            };
+            if !self.chapter_counted {
+                self.chapters_searched += 1;
+                self.chapter_counted = true;
+            }
+
+            let v_start = self.virtual_starts[ch_idx];
+            let v_end = self
+                .virtual_starts
+                .get(ch_idx + 1)
+                .copied()
+                .unwrap_or(self.total_virtual_lines);
+            let v_span = v_end.saturating_sub(v_start).max(1);
+            let c_start = self.char_starts[ch_idx];
+            let slot_count = indexed.slot_count.max(1);
+
+            while self.next_slot_pos < indexed.slots.len() {
+                let slot = &indexed.slots[self.next_slot_pos];
+                if (slot.kind.scope_bit() & self.scope_mask) == 0 {
+                    self.next_slot_pos += 1;
+                    self.next_byte_offset = 0;
+                    continue;
+                }
+                while self.next_byte_offset <= slot.text.len() {
+                    let Some(m) = self.regex.find_at(&slot.text, self.next_byte_offset) else {
+                        break;
+                    };
+                    let m_start = m.start();
+                    let m_end = m.end();
+                    if m_end == m_start {
+                        if m_start >= slot.text.len() {
+                            break;
+                        }
+                        let next_char_len = slot.text[m_start..]
+                            .chars()
+                            .next()
+                            .map(|c| c.len_utf8())
+                            .unwrap_or(1);
+                        self.next_byte_offset = m_start + next_char_len;
+                        continue;
+                    }
+
+                    // Peek-stop on the (batch_size + 1)-th match without consuming it so
+                    // `has_more` is exact even when total hits is a multiple of `batch_size`.
+                    if hits.len() >= batch_size {
+                        self.next_byte_offset = m_start;
+                        return SearchBatchResult {
+                            hits,
+                            total_found: self.total_found,
+                            is_complete: false,
+                            has_more: true,
+                            total_virtual_pages: self.total_virtual_pages,
+                            chapters_searched: self.chapters_searched,
+                        };
+                    }
+
+                    let char_offset_utf16 = utf16_len(&slot.text[..m_start]);
+                    let match_len_utf16 = utf16_len(&slot.text[m_start..m_end]);
+                    let (snippet, match_start_utf16, match_end_utf16) = if want_snippet {
+                        build_snippet(&slot.text, m_start, m_end, self.query.snippet_radius)
+                    } else {
+                        (String::new(), 0, 0)
+                    };
+                    let (virtual_page, progression) = if want_page {
+                        let v_line =
+                            v_start + ((slot.slot_index as u64) * v_span) / (slot_count as u64);
+                        let prog = (v_line as f64 / denom).clamp(0.0, 1.0);
+                        let char_in_slot = slot.text[..m_start].chars().count() as u64;
+                        let global_char = c_start + slot.chapter_char_offset as u64 + char_in_slot;
+                        let v_page = ((global_char / cpp) + 1).min(u32::MAX as u64) as u32;
+                        (v_page, prog)
+                    } else {
+                        (0, 0.0)
+                    };
+
+                    hits.push(SearchHit {
+                        chapter_index: key,
+                        slot_index: slot.slot_index,
+                        slot_count,
+                        char_offset_utf16,
+                        match_len_utf16,
+                        chapter_title: if want_chapter_title {
+                            indexed.chapter_title.clone()
+                        } else {
+                            String::new()
+                        },
+                        section_heading: if want_section {
+                            slot.section_heading.clone()
+                        } else {
+                            String::new()
+                        },
+                        snippet,
+                        match_start_utf16,
+                        match_end_utf16,
+                        block_kind: if want_kind {
+                            slot.kind
+                        } else {
+                            SearchBlockKind::Unknown
+                        },
+                        virtual_page,
+                        progression,
+                    });
+                    self.total_found += 1;
+                    self.next_byte_offset = m_end;
+                }
+                self.next_slot_pos += 1;
+                self.next_byte_offset = 0;
+            }
+
+            self.next_ch += 1;
+            self.next_slot_pos = 0;
+            self.next_byte_offset = 0;
+            self.chapter_counted = false;
+        }
+
+        self.finished = true;
+        SearchBatchResult {
+            hits,
+            total_found: self.total_found,
+            is_complete: true,
+            has_more: false,
+            total_virtual_pages: self.total_virtual_pages,
+            chapters_searched: self.chapters_searched,
+        }
+    }
+
+    /// Convenience wrapper that loads uncached chapters from an [`OpenedBook`].
+    #[cfg(any(
+        feature = "epub",
+        feature = "mobi",
+        feature = "markdown",
+        feature = "txt"
+    ))]
+    pub fn next_batch(
+        &mut self,
+        book: &mut OpenedBook,
+        index: &mut BookSearchIndex,
+        batch_size: usize,
+    ) -> SearchBatchResult {
+        self.next_batch_with_loader(index, batch_size, |ch_ref| book.load_chapter(ch_ref))
+    }
+}
+
 /// Compact per-chapter searchable representation cached lazily by [`BookSearchIndex`].
 #[derive(Debug, Clone)]
 struct IndexedSlot {
@@ -828,6 +1125,11 @@ pub fn search_chapter(
     feature = "txt"
 ))]
 impl OpenedBook {
+    /// Starts a stateful streaming search cursor for incremental batch fetching.
+    pub fn start_search_cursor(&self, query: &SearchQuery) -> Result<Option<SearchCursor>, String> {
+        SearchCursor::new(self.manifest().clone(), query.clone())
+    }
+
     /// Searches this book using an ephemeral per-call scan.
     pub fn search(&mut self, query: &SearchQuery) -> Result<SearchResult, String> {
         let mut index = BookSearchIndex::new();
@@ -1113,5 +1415,55 @@ mod tests {
         let res = search_chapter(&manifest, &ch0, &q).expect("limited search");
         assert_eq!(res.hits.len(), 2);
         assert!(res.has_more);
+    }
+
+    #[test]
+    fn cursor_batches_incrementally_and_reports_exact_completion() {
+        let manifest = sample_manifest();
+        let ch0 = sample_chapter_0();
+
+        // 4 hits in ALL_TEXT on chapter 0 (exact multiple of batch size 2)
+        let mut q_exact = SearchQuery::literal("strength");
+        q_exact.chapter_end = Some(0);
+        let mut cursor = SearchCursor::new(manifest.clone(), q_exact)
+            .expect("valid query")
+            .expect("non-empty cursor");
+        let mut index = BookSearchIndex::new();
+
+        let b1 = cursor.next_batch_with_loader(&mut index, 2, |_| Ok(ch0.clone()));
+        assert_eq!(b1.hits.len(), 2);
+        assert_eq!(b1.total_found, 2);
+        assert!(b1.has_more);
+        assert!(!b1.is_complete);
+
+        let b2 = cursor.next_batch_with_loader(&mut index, 2, |_| Ok(ch0.clone()));
+        assert_eq!(b2.hits.len(), 2);
+        assert_eq!(b2.total_found, 4);
+        assert!(!b2.has_more);
+        assert!(b2.is_complete);
+
+        // 5 hits in ALL on chapter 0 (non-multiple of batch size 2: 2 + 2 + 1)
+        let mut q_all = SearchQuery::literal("strength");
+        q_all.chapter_end = Some(0);
+        q_all.scope_mask = search_scope::ALL;
+        let mut cursor2 = SearchCursor::new(manifest, q_all)
+            .expect("valid all query")
+            .expect("non-empty cursor");
+
+        let c1 = cursor2.next_batch_with_loader(&mut index, 2, |_| Ok(ch0.clone()));
+        assert_eq!(c1.hits.len(), 2);
+        assert!(c1.has_more);
+        assert!(!c1.is_complete);
+
+        let c2 = cursor2.next_batch_with_loader(&mut index, 2, |_| Ok(ch0.clone()));
+        assert_eq!(c2.hits.len(), 2);
+        assert!(c2.has_more);
+        assert!(!c2.is_complete);
+
+        let c3 = cursor2.next_batch_with_loader(&mut index, 2, |_| Ok(ch0.clone()));
+        assert_eq!(c3.hits.len(), 1);
+        assert_eq!(c3.total_found, 5);
+        assert!(!c3.has_more);
+        assert!(c3.is_complete);
     }
 }

@@ -7,6 +7,10 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
+import com.linleon.reader.feature.reader.ir.IrSearchFields
+import com.linleon.reader.feature.reader.ir.IrSearchMode
+import com.linleon.reader.feature.reader.ir.IrSearchQuery
+import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
 import com.linleon.reader.feature.reader.ir.NativeBookIrSession
 import com.linleon.reader.feature.reader.ir.NativeIrOpenOutcome
@@ -132,6 +136,12 @@ data class ReaderUiState(
     val searchMatches: List<TextSearchMatch> = emptyList(),
     val isSearching: Boolean = false,
     val searchHasMore: Boolean = false,
+    val searchIsLoadingMore: Boolean = false,
+    val searchRegexEnabled: Boolean = false,
+    val searchCaseSensitive: Boolean = false,
+    val searchWholeWord: Boolean = false,
+    val searchScopeMask: Int = IrSearchScope.ALL_TEXT,
+    val searchErrorMessage: String? = null,
     val isUsingNativeIrEngine: Boolean = false,
     val irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     val activeRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
@@ -143,8 +153,10 @@ data class ReaderUiState(
         copy(
             searchQuery = query,
             searchMatches = emptyList(),
-            isSearching = ReaderTextSearch.isQueryReady(query),
+            isSearching = (searchRegexEnabled && query.trim().isNotEmpty()) || ReaderTextSearch.isQueryReady(query),
             searchHasMore = false,
+            searchIsLoadingMore = false,
+            searchErrorMessage = null,
         )
 
     val isCurrentPositionBookmarked: Boolean
@@ -277,6 +289,8 @@ class ReaderViewModel(
     private var readingTimerJob: Job? = null
     private var windowJob: Job? = null
     private var searchJob: Job? = null
+    private var loadMoreSearchJob: Job? = null
+    private var activeSearchCursorId: Long = 0L
     private var activeTextSession: IndexedTextBookSession? = null
     private var activeNativeIrSession: NativeBookIrSession? = null
     private var embeddedFontsJob: Job? = null
@@ -2410,17 +2424,132 @@ class ReaderViewModel(
         }
     }
 
+    private fun isSearchQueryReady(
+        query: String,
+        regexEnabled: Boolean,
+    ): Boolean = (regexEnabled && query.trim().isNotEmpty()) || ReaderTextSearch.isQueryReady(query)
+
+    fun toggleSearchRegex() {
+        _uiState.update { it.copy(searchRegexEnabled = !it.searchRegexEnabled) }
+        val q = _uiState.value.searchQuery
+        if (q.isNotBlank()) onSearchQueryChanged(q)
+    }
+
+    fun toggleSearchCaseSensitive() {
+        _uiState.update { it.copy(searchCaseSensitive = !it.searchCaseSensitive) }
+        val q = _uiState.value.searchQuery
+        if (q.isNotBlank()) onSearchQueryChanged(q)
+    }
+
+    fun toggleSearchWholeWord() {
+        _uiState.update { it.copy(searchWholeWord = !it.searchWholeWord) }
+        val q = _uiState.value.searchQuery
+        if (q.isNotBlank()) onSearchQueryChanged(q)
+    }
+
+    fun setSearchScopeMask(scopeMask: Int) {
+        if (_uiState.value.searchScopeMask == scopeMask) return
+        _uiState.update { it.copy(searchScopeMask = scopeMask) }
+        val q = _uiState.value.searchQuery
+        if (q.isNotBlank()) onSearchQueryChanged(q)
+    }
+
     fun onSearchQueryChanged(query: String) {
         val needle = query.trim()
         searchJob?.cancel()
+        loadMoreSearchJob?.cancel()
+        loadMoreSearchJob = null
+        activeSearchCursorId = 0L
         _uiState.update { it.withSearchQuery(query) }
-        if (!ReaderTextSearch.isQueryReady(needle)) return
+        val stateSnap = _uiState.value
+        if (!isSearchQueryReady(needle, stateSnap.searchRegexEnabled)) {
+            activeNativeIrSession?.clearSearchCursor()
+            return
+        }
         searchJob =
             viewModelScope.launch {
                 delay(SEARCH_DEBOUNCE_MS)
                 val limitPlusOne = MAX_SEARCH_RESULTS + 1
                 val session = activeTextSession
                 val irSession = activeNativeIrSession
+                if (irSession != null) {
+                    val req =
+                        IrSearchQuery(
+                            query = needle,
+                            mode = if (stateSnap.searchRegexEnabled) IrSearchMode.REGEX else IrSearchMode.LITERAL,
+                            caseSensitive = stateSnap.searchCaseSensitive,
+                            wholeWord = stateSnap.searchWholeWord,
+                            scopeMask = stateSnap.searchScopeMask,
+                            includeFields = IrSearchFields.DEFAULT_UI,
+                        )
+                    val firstBatch =
+                        withContext(Dispatchers.IO) {
+                            irSession.startSearchCursor(req, SEARCH_BATCH_SIZE)
+                        }
+                    if (!isActive) return@launch
+                    if (firstBatch.errorMessage != null) {
+                        _uiState.update { cur ->
+                            if (cur.searchQuery.trim() != needle) {
+                                cur
+                            } else {
+                                cur.copy(
+                                    searchMatches = emptyList(),
+                                    isSearching = false,
+                                    searchHasMore = false,
+                                    searchIsLoadingMore = false,
+                                    searchErrorMessage = firstBatch.errorMessage,
+                                )
+                            }
+                        }
+                        return@launch
+                    }
+                    val accumulated = firstBatch.hits.map { it.toTextBookSearchHit().toSearchMatch() }.toMutableList()
+                    var cursorId = if (firstBatch.hasMore) firstBatch.searchId else 0L
+                    var hasMore = firstBatch.hasMore
+                    activeSearchCursorId = cursorId
+                    _uiState.update { cur ->
+                        if (cur.searchQuery.trim() != needle) {
+                            cur
+                        } else {
+                            cur.copy(
+                                searchMatches = accumulated.toList(),
+                                isSearching = false,
+                                searchHasMore = hasMore,
+                                searchIsLoadingMore = false,
+                                searchErrorMessage = null,
+                            )
+                        }
+                    }
+                    var batches = 1
+                    while (isActive && hasMore && cursorId != 0L && batches < INITIAL_PREFETCH_BATCHES) {
+                        val nextBatch =
+                            withContext(Dispatchers.IO) {
+                                irSession.fetchNextSearchBatch(cursorId, SEARCH_BATCH_SIZE)
+                            }
+                        if (!isActive) return@launch
+                        if (nextBatch.hits.isNotEmpty()) {
+                            accumulated.addAll(nextBatch.hits.map { it.toTextBookSearchHit().toSearchMatch() })
+                        }
+                        hasMore = nextBatch.hasMore && !nextBatch.isComplete
+                        if (!hasMore) {
+                            cursorId = 0L
+                            activeSearchCursorId = 0L
+                        }
+                        _uiState.update { cur ->
+                            if (cur.searchQuery.trim() != needle) {
+                                cur
+                            } else {
+                                cur.copy(
+                                    searchMatches = accumulated.toList(),
+                                    isSearching = false,
+                                    searchHasMore = hasMore,
+                                )
+                            }
+                        }
+                        batches++
+                    }
+                    return@launch
+                }
                 val analyzed = _uiState.value.analyzedTextBook
                 val opened = _openedPublication.value
                 val rawMatches: List<TextSearchMatch> =
@@ -2428,16 +2557,6 @@ class ReaderViewModel(
                         session != null -> {
                             withContext(Dispatchers.IO) {
                                 session
-                                    .searchAll(
-                                        query = needle,
-                                        maxResults = limitPlusOne,
-                                        isCancelled = { !isActive },
-                                    ).map { it.toSearchMatch() }
-                            }
-                        }
-                        irSession != null -> {
-                            withContext(Dispatchers.IO) {
-                                irSession
                                     .searchAll(
                                         query = needle,
                                         maxResults = limitPlusOne,
@@ -2504,9 +2623,43 @@ class ReaderViewModel(
             }
     }
 
+    fun loadMoreSearchResults() {
+        val irSession = activeNativeIrSession ?: return
+        val cursorId = activeSearchCursorId
+        if (cursorId == 0L) return
+        val curState = _uiState.value
+        if (!curState.searchHasMore || curState.searchIsLoadingMore) return
+        if (loadMoreSearchJob?.isActive == true) return
+        _uiState.update { it.copy(searchIsLoadingMore = true) }
+        loadMoreSearchJob =
+            viewModelScope.launch {
+                val batch =
+                    withContext(Dispatchers.IO) {
+                        irSession.fetchNextSearchBatch(cursorId, SEARCH_BATCH_SIZE)
+                    }
+                if (!isActive || activeSearchCursorId != cursorId) return@launch
+                val newHits = batch.hits.map { it.toTextBookSearchHit().toSearchMatch() }
+                val hasMore = batch.hasMore && !batch.isComplete
+                if (!hasMore) {
+                    activeSearchCursorId = 0L
+                }
+                _uiState.update { cur ->
+                    cur.copy(
+                        searchMatches = if (newHits.isNotEmpty()) cur.searchMatches + newHits else cur.searchMatches,
+                        searchHasMore = hasMore,
+                        searchIsLoadingMore = false,
+                    )
+                }
+            }
+    }
+
     fun clearBookSearch() {
         searchJob?.cancel()
         searchJob = null
+        loadMoreSearchJob?.cancel()
+        loadMoreSearchJob = null
+        activeSearchCursorId = 0L
+        activeNativeIrSession?.clearSearchCursor()
         _uiState.update { it.withSearchQuery("") }
     }
 
@@ -2562,10 +2715,13 @@ class ReaderViewModel(
         keepAwakeJob?.cancel()
         windowJob?.cancel()
         searchJob?.cancel()
+        loadMoreSearchJob?.cancel()
+        activeSearchCursorId = 0L
         embeddedFontsJob?.cancel()
         flushProgressNow()
         activeTextSession?.close()
         activeTextSession = null
+        activeNativeIrSession?.clearSearchCursor()
         activeNativeIrSession?.close()
         activeNativeIrSession = null
         _openedPublication.value = null
@@ -2727,6 +2883,8 @@ class ReaderViewModel(
         private const val DEFAULT_DEBOUNCE_MS = 500L
         private const val SEARCH_DEBOUNCE_MS = 180L
         private const val MAX_SEARCH_RESULTS = 200
+        private const val SEARCH_BATCH_SIZE = 50
+        private const val INITIAL_PREFETCH_BATCHES = 4
         private const val BOOKMARK_MATCH_TOLERANCE = 0.015
         private const val GHOST_BOOKMARK_SCROLL_LINES = 5
         private const val LINE_HREF_PREFIX = "line:"

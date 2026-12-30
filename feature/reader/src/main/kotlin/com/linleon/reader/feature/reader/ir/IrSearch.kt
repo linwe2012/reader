@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader.ir
 
 import com.linleon.reader.model.TextBookSearchHit
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Matching mode for the Rust IR native search engine. */
@@ -40,7 +41,7 @@ object IrSearchFields {
     const val ALL: Int = CHAPTER_TITLE or SECTION_HEADING or SNIPPET or BLOCK_KIND or PAGE_ESTIMATE
 }
 
-/** Customizable search request passed to [NativeBookIrSession.search]. */
+/** Customizable search request passed to [NativeBookIrSession.search] or [NativeBookIrSession.startSearchCursor]. */
 data class IrSearchQuery(
     val query: String,
     val mode: IrSearchMode = IrSearchMode.LITERAL,
@@ -123,6 +124,67 @@ data class IrSearchResponse(
     val errorMessage: String? = null,
 )
 
+/** Incremental batch response from [NativeBookIrSession.startSearchCursor] and [NativeBookIrSession.fetchNextSearchBatch]. */
+data class IrSearchBatchResponse(
+    val searchId: Long = 0L,
+    val hits: List<IrSearchHit> = emptyList(),
+    val totalFound: Int = 0,
+    val isComplete: Boolean = true,
+    val hasMore: Boolean = false,
+    val totalVirtualPages: Int = 0,
+    val chaptersSearched: Int = 0,
+    val errorMessage: String? = null,
+)
+
+private fun parseNativeHits(
+    arr: JSONArray?,
+    chapterStartLine: (Int) -> Int,
+    chapterEndLineExclusive: (Int) -> Int,
+    totalVirtualLines: Int,
+): List<IrSearchHit> {
+    if (arr == null) return emptyList()
+    val denom = (totalVirtualLines - 1).coerceAtLeast(1).toDouble()
+    return buildList(arr.length()) {
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val chIdx = obj.optInt("ch", 0)
+            val slot = obj.optInt("slot", 0)
+            val slots = obj.optInt("slots", 1).coerceAtLeast(1)
+            val startLine = chapterStartLine(chIdx)
+            val endLine = chapterEndLineExclusive(chIdx)
+            val span = (endLine - startLine).coerceAtLeast(1)
+            val line =
+                (startLine + ((slot.toLong() * span) / slots).toInt())
+                    .coerceIn(startLine, (endLine - 1).coerceAtLeast(startLine))
+            val progression =
+                if (obj.has("prog")) {
+                    obj.optDouble("prog", line.toDouble() / denom).coerceIn(0.0, 1.0)
+                } else {
+                    (line.toDouble() / denom).coerceIn(0.0, 1.0)
+                }
+            val hasSnippet = obj.has("snip")
+            add(
+                IrSearchHit(
+                    chapterIndex = chIdx,
+                    slotIndex = slot,
+                    slotCount = slots,
+                    lineIndex = line,
+                    progression = progression,
+                    charOffsetInLine = obj.optInt("off", 0),
+                    matchLength = obj.optInt("len", 0),
+                    chapterTitle = obj.optString("chTitle", ""),
+                    sectionHeading = obj.optString("sec", ""),
+                    snippet = obj.optString("snip", ""),
+                    matchStartInSnippet = if (hasSnippet) obj.optInt("mStart", -1) else -1,
+                    matchEndInSnippet = if (hasSnippet) obj.optInt("mEnd", -1) else -1,
+                    blockKind = obj.optString("kind", ""),
+                    virtualPage = obj.optInt("page", 0),
+                ),
+            )
+        }
+    }
+}
+
 internal fun parseNativeSearchResponse(
     json: String,
     chapterStartLine: (Int) -> Int,
@@ -136,62 +198,54 @@ internal fun parseNativeSearchResponse(
         if (err != null) {
             return@runCatching IrSearchResponse(errorMessage = err)
         }
-        val hasMore = root.optBoolean("hasMore", false)
-        val totalVirtualPages = root.optInt("totalVirtualPages", 0)
-        val chaptersSearched = root.optInt("chaptersSearched", 0)
-        val arr = root.optJSONArray("hits")
-        val denom = (totalVirtualLines - 1).coerceAtLeast(1).toDouble()
         val hits =
-            if (arr == null) {
-                emptyList()
-            } else {
-                buildList(arr.length()) {
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val chIdx = obj.optInt("ch", 0)
-                        val slot = obj.optInt("slot", 0)
-                        val slots = obj.optInt("slots", 1).coerceAtLeast(1)
-                        val startLine = chapterStartLine(chIdx)
-                        val endLine = chapterEndLineExclusive(chIdx)
-                        val span = (endLine - startLine).coerceAtLeast(1)
-                        val line =
-                            (startLine + ((slot.toLong() * span) / slots).toInt())
-                                .coerceIn(startLine, (endLine - 1).coerceAtLeast(startLine))
-                        val progression =
-                            if (obj.has("prog")) {
-                                obj.optDouble("prog", line.toDouble() / denom).coerceIn(0.0, 1.0)
-                            } else {
-                                (line.toDouble() / denom).coerceIn(0.0, 1.0)
-                            }
-                        val hasSnippet = obj.has("snip")
-                        add(
-                            IrSearchHit(
-                                chapterIndex = chIdx,
-                                slotIndex = slot,
-                                slotCount = slots,
-                                lineIndex = line,
-                                progression = progression,
-                                charOffsetInLine = obj.optInt("off", 0),
-                                matchLength = obj.optInt("len", 0),
-                                chapterTitle = obj.optString("chTitle", ""),
-                                sectionHeading = obj.optString("sec", ""),
-                                snippet = obj.optString("snip", ""),
-                                matchStartInSnippet = if (hasSnippet) obj.optInt("mStart", -1) else -1,
-                                matchEndInSnippet = if (hasSnippet) obj.optInt("mEnd", -1) else -1,
-                                blockKind = obj.optString("kind", ""),
-                                virtualPage = obj.optInt("page", 0),
-                            ),
-                        )
-                    }
-                }
-            }
+            parseNativeHits(
+                arr = root.optJSONArray("hits"),
+                chapterStartLine = chapterStartLine,
+                chapterEndLineExclusive = chapterEndLineExclusive,
+                totalVirtualLines = totalVirtualLines,
+            )
         IrSearchResponse(
             hits = hits,
-            hasMore = hasMore,
-            totalVirtualPages = totalVirtualPages,
-            chaptersSearched = chaptersSearched,
+            hasMore = root.optBoolean("hasMore", false),
+            totalVirtualPages = root.optInt("totalVirtualPages", 0),
+            chaptersSearched = root.optInt("chaptersSearched", 0),
         )
     }.getOrElse { err ->
         IrSearchResponse(errorMessage = err.message ?: "Failed to parse search response")
+    }
+}
+
+internal fun parseNativeSearchBatchResponse(
+    json: String,
+    chapterStartLine: (Int) -> Int,
+    chapterEndLineExclusive: (Int) -> Int,
+    totalVirtualLines: Int,
+): IrSearchBatchResponse {
+    if (json.isBlank()) return IrSearchBatchResponse()
+    return runCatching {
+        val root = JSONObject(json)
+        val err = root.optString("error", "").takeIf { it.isNotBlank() }
+        if (err != null) {
+            return@runCatching IrSearchBatchResponse(errorMessage = err)
+        }
+        val hits =
+            parseNativeHits(
+                arr = root.optJSONArray("hits"),
+                chapterStartLine = chapterStartLine,
+                chapterEndLineExclusive = chapterEndLineExclusive,
+                totalVirtualLines = totalVirtualLines,
+            )
+        IrSearchBatchResponse(
+            searchId = root.optLong("searchId", 0L),
+            hits = hits,
+            totalFound = root.optInt("totalFound", hits.size),
+            isComplete = root.optBoolean("isComplete", true),
+            hasMore = root.optBoolean("hasMore", false),
+            totalVirtualPages = root.optInt("totalVirtualPages", 0),
+            chaptersSearched = root.optInt("chaptersSearched", 0),
+        )
+    }.getOrElse { err ->
+        IrSearchBatchResponse(errorMessage = err.message ?: "Failed to parse search batch response")
     }
 }

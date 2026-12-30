@@ -62,6 +62,32 @@ object NativeBookIrBridge {
     ): String?
 
     @JvmStatic
+    external fun nativeStartSearch(
+        handle: Long,
+        query: String,
+        mode: Int,
+        caseSensitive: Boolean,
+        wholeWord: Boolean,
+        scopeMask: Int,
+        includeFields: Int,
+        chapterStart: Int,
+        chapterEnd: Int,
+        batchSize: Int,
+        snippetRadius: Int,
+        charsPerPage: Int,
+    ): String?
+
+    @JvmStatic
+    external fun nativeFetchNextSearchBatch(
+        handle: Long,
+        searchId: Long,
+        batchSize: Int,
+    ): String?
+
+    @JvmStatic
+    external fun nativeClearSearch(handle: Long)
+
+    @JvmStatic
     external fun nativeRenderSvg(
         svgXml: String,
         maxWidthPx: Int,

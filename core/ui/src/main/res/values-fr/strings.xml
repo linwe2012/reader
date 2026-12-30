@@ -608,6 +608,14 @@
     <string name="reader_search_return_origin">Revenir avant la recherche</string>
     <string name="reader_search_return_origin_pct">Avant recherche · %1$d%%</string>
     <string name="reader_search_dismiss_return">Masquer le raccourci de retour</string>
+    <string name="reader_search_options_cd">Options de recherche</string>
+    <string name="reader_search_opt_regex">Regex</string>
+    <string name="reader_search_opt_case">Casse</string>
+    <string name="reader_search_opt_whole_word">Mot entier</string>
+    <string name="reader_search_scope_all_text">Tout le texte</string>
+    <string name="reader_search_scope_titles">Titres</string>
+    <string name="reader_search_scope_all_captions">Tout + légendes</string>
+    <string name="reader_search_loading_more">Chargement de plus de résultats…</string>
     <string name="reader_jump_back_pct">Retour · %1$d%%</string>
     <string name="reader_jump_back_page">Retour · p. %1$d</string>
     <string name="reader_jump_back_dismiss">Masquer la pastille de retour</string>

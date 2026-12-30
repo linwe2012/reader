@@ -540,6 +540,86 @@ class NativeBookIrSession private constructor(
         )
     }
 
+    /**
+     * Starts a stateful streaming search cursor in the Rust engine and returns the first
+     * batch of hits (default 50). Subsequent batches are fetched via [fetchNextSearchBatch].
+     */
+    fun startSearchCursor(
+        query: IrSearchQuery,
+        batchSize: Int = DEFAULT_SEARCH_BATCH_SIZE,
+    ): IrSearchBatchResponse {
+        val trimmed = query.query.trim()
+        if (trimmed.isEmpty() || batchSize <= 0 || closed) return IrSearchBatchResponse()
+        if (handle == 0L || !NativeBookIrBridge.isAvailable) {
+            return IrSearchBatchResponse(errorMessage = "Native IR search unavailable")
+        }
+        val json =
+            synchronized(this) {
+                if (closed || handle == 0L) {
+                    null
+                } else {
+                    NativeBookIrBridge.nativeStartSearch(
+                        handle = handle,
+                        query = trimmed,
+                        mode = query.mode.code,
+                        caseSensitive = query.caseSensitive,
+                        wholeWord = query.wholeWord,
+                        scopeMask = query.scopeMask,
+                        includeFields = query.includeFields,
+                        chapterStart = query.chapterStart ?: -1,
+                        chapterEnd = query.chapterEnd ?: -1,
+                        batchSize = batchSize,
+                        snippetRadius = query.snippetRadius,
+                        charsPerPage = query.charsPerPage,
+                    )
+                }
+            } ?: return IrSearchBatchResponse()
+        return parseNativeSearchBatchResponse(
+            json = json,
+            chapterStartLine = ::chapterStartLine,
+            chapterEndLineExclusive = ::chapterEndLineExclusive,
+            totalVirtualLines = totalVirtualLines,
+        )
+    }
+
+    /** Fetches the next [batchSize] hits from an active Rust search cursor. */
+    fun fetchNextSearchBatch(
+        searchId: Long,
+        batchSize: Int = DEFAULT_SEARCH_BATCH_SIZE,
+    ): IrSearchBatchResponse {
+        if (searchId == 0L || batchSize <= 0 || closed || handle == 0L || !NativeBookIrBridge.isAvailable) {
+            return IrSearchBatchResponse()
+        }
+        val json =
+            synchronized(this) {
+                if (closed || handle == 0L) {
+                    null
+                } else {
+                    NativeBookIrBridge.nativeFetchNextSearchBatch(
+                        handle = handle,
+                        searchId = searchId,
+                        batchSize = batchSize,
+                    )
+                }
+            } ?: return IrSearchBatchResponse()
+        return parseNativeSearchBatchResponse(
+            json = json,
+            chapterStartLine = ::chapterStartLine,
+            chapterEndLineExclusive = ::chapterEndLineExclusive,
+            totalVirtualLines = totalVirtualLines,
+        )
+    }
+
+    /** Releases any active streaming search cursor on the native side. */
+    fun clearSearchCursor() {
+        if (closed || handle == 0L || !NativeBookIrBridge.isAvailable) return
+        synchronized(this) {
+            if (!closed && handle != 0L) {
+                NativeBookIrBridge.nativeClearSearch(handle)
+            }
+        }
+    }
+
     /** Searches across all chapters via the Rust IR engine (with Kotlin fallback if JNI is unavailable). */
     fun searchAll(
         query: String,
@@ -878,6 +958,7 @@ class NativeBookIrSession private constructor(
         private const val IR_CACHE_VERSION = 5
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
+        const val DEFAULT_SEARCH_BATCH_SIZE = 50
 
         internal fun isLayoutMatchingChapter(
             ext: IrChapterLayoutExt,

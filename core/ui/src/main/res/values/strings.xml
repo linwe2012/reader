@@ -618,6 +618,14 @@
     <string name="reader_search_return_origin">Return to before search</string>
     <string name="reader_search_return_origin_pct">Before search · %1$d%%</string>
     <string name="reader_search_dismiss_return">Dismiss return shortcut</string>
+    <string name="reader_search_options_cd">Search options</string>
+    <string name="reader_search_opt_regex">Regex</string>
+    <string name="reader_search_opt_case">Case</string>
+    <string name="reader_search_opt_whole_word">Whole word</string>
+    <string name="reader_search_scope_all_text">All text</string>
+    <string name="reader_search_scope_titles">Titles</string>
+    <string name="reader_search_scope_all_captions">All + captions</string>
+    <string name="reader_search_loading_more">Loading more results…</string>
     <string name="reader_jump_back_pct">Back · %1$d%%</string>
     <string name="reader_jump_back_page">Back · p. %1$d</string>
     <string name="reader_jump_back_dismiss">Dismiss return pill</string>

@@ -602,6 +602,14 @@
     <string name="reader_search_return_origin">検索前の位置に戻る</string>
     <string name="reader_search_return_origin_pct">検索前 · %1$d%%</string>
     <string name="reader_search_dismiss_return">戻るショートカットを閉じる</string>
+    <string name="reader_search_options_cd">検索オプション</string>
+    <string name="reader_search_opt_regex">正規表現</string>
+    <string name="reader_search_opt_case">大文字・小文字</string>
+    <string name="reader_search_opt_whole_word">単語全体</string>
+    <string name="reader_search_scope_all_text">本文すべて</string>
+    <string name="reader_search_scope_titles">見出しのみ</string>
+    <string name="reader_search_scope_all_captions">キャプション含む</string>
+    <string name="reader_search_loading_more">さらに読み込み中…</string>
     <string name="reader_jump_back_pct">戻る · %1$d%%</string>
     <string name="reader_jump_back_page">戻る · %1$d頁</string>
     <string name="reader_jump_back_dismiss">戻るボタンを閉じる</string>

@@ -608,6 +608,14 @@
     <string name="reader_search_return_origin">回到搜索前位置</string>
     <string name="reader_search_return_origin_pct">搜索前 · %1$d%%</string>
     <string name="reader_search_dismiss_return">关闭返回提示</string>
+    <string name="reader_search_options_cd">搜索选项</string>
+    <string name="reader_search_opt_regex">正则</string>
+    <string name="reader_search_opt_case">区分大小写</string>
+    <string name="reader_search_opt_whole_word">全词匹配</string>
+    <string name="reader_search_scope_all_text">全文</string>
+    <string name="reader_search_scope_titles">仅标题</string>
+    <string name="reader_search_scope_all_captions">全部含图注</string>
+    <string name="reader_search_loading_more">正在加载更多结果…</string>
     <string name="reader_jump_back_pct">返回 · %1$d%%</string>
     <string name="reader_jump_back_page">返回 · 第%1$d页</string>
     <string name="reader_jump_back_dismiss">关闭返回按钮</string>
