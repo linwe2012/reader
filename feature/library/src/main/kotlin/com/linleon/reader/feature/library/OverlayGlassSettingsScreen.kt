@@ -479,6 +479,14 @@ fun OverlayGlassSettingsScreen(
                                             },
                                             chrome = chrome,
                                         )
+                                        if (previewConfig.shouldNavBarUseAdaptiveAppearance()) {
+                                            Text(
+                                                text = stringResource(UiR.string.glass_studio_adaptive_nav_hint),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = chrome.accent,
+                                                modifier = Modifier.padding(top = 2.dp),
+                                            )
+                                        }
                                         QuietHairlineDivider(chrome)
                                         GlassSliderRow(
                                             label = stringResource(UiR.string.glass_studio_bezel_width),

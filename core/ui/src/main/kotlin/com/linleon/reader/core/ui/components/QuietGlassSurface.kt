@@ -203,7 +203,15 @@ data class QuietGlassStyleConfig(
             popupTintColor != null -> popupTintColor
             else -> if (isDark) Color(0xFF1C1F26) else Color.White
         }
+
+    fun shouldNavBarUseAdaptiveAppearance(): Boolean {
+        val tintStrength = (1f - liquidTransparency).coerceIn(0f, 0.95f)
+        return tintStrength <= ADAPTIVE_GLASS_TINT_THRESHOLD
+    }
 }
+
+/** Regular glass tint strength threshold at or below which the floating nav bar enables live backdrop-adaptive color. */
+const val ADAPTIVE_GLASS_TINT_THRESHOLD = 0.25f
 
 /** Active Frosted / Liquid Glass parameters for in-window overlays and floating navigation bars. */
 val LocalQuietGlassConfig = compositionLocalOf { QuietGlassStyleConfig() }

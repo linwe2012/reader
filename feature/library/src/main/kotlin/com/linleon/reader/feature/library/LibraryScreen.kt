@@ -3005,6 +3005,7 @@ fun LibraryBottomBar(
                                     enabled = useTopLens && (isLensActive || lensExpand > 0.01f),
                                 ),
                     ) {
+                        val useThemeNavAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
                         QuietGlassSurface(
                             chrome = chrome,
                             shape = CircleShape,
@@ -3012,7 +3013,7 @@ fun LibraryBottomBar(
                             contentColor = chrome.ink,
                             border = BorderStroke(0.5.dp, chrome.borderSubtle),
                             shadowElevation = 14.dp,
-                            useThemeAppearance = true,
+                            useThemeAppearance = useThemeNavAppearance,
                             modifier = Modifier.matchParentSize(),
                         ) {
                             val currentInk = LocalQuietGlassContentColor.current
