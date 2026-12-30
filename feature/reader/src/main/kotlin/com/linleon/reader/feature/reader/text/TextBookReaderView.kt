@@ -69,11 +69,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -171,10 +171,10 @@ import com.linleon.reader.feature.reader.LiveGuideBand
 import com.linleon.reader.feature.reader.ReaderLiveGuideGeometry
 import com.linleon.reader.feature.reader.TextInlineAnnotation
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
+import com.linleon.reader.feature.reader.pageturn.LocalOnPageMediaLoaded
 import com.linleon.reader.feature.reader.pageturn.PagePaperStyleConfig
 import com.linleon.reader.feature.reader.pageturn.PageTurnController
 import com.linleon.reader.feature.reader.pageturn.PageTurnDirection
-import com.linleon.reader.feature.reader.pageturn.LocalOnPageMediaLoaded
 import com.linleon.reader.feature.reader.pageturn.PageTurnStage
 import com.linleon.reader.feature.reader.rememberBatteryPercent
 import com.linleon.reader.feature.reader.rememberFormattedClock

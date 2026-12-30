@@ -1369,6 +1369,7 @@ private fun GlassStudioLivePreview(
                     onSources = { previewTab = "sources" },
                     onSettings = { previewTab = "settings" },
                     applyNavigationBarsPadding = false,
+                    chrome = chrome,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }

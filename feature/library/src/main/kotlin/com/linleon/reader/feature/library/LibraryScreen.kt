@@ -181,6 +181,7 @@ import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
@@ -2818,6 +2819,7 @@ fun LibraryBottomBar(
     activeKey: String = "library",
     floatingPill: Boolean = false,
     applyNavigationBarsPadding: Boolean = true,
+    chrome: QuietChromeTokens? = null,
     onScan: () -> Unit = {},
     onToolbox: () -> Unit = {},
     onStats: () -> Unit = {},
@@ -2852,9 +2854,10 @@ fun LibraryBottomBar(
             }
         }
     val selectedIndex = tabs.indexOfFirst { it.key == activeKey }.coerceAtLeast(0)
+    val barChrome = chrome ?: rememberMaterialQuietChrome()
 
     if (floatingPill) {
-        val chrome = rememberMaterialQuietChrome()
+        val chrome = barChrome
         val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
         val density = LocalDensity.current
         Box(
@@ -2974,7 +2977,7 @@ fun LibraryBottomBar(
                 var resolvedAdaptiveInk by remember { mutableStateOf<Color?>(null) }
                 val isBackdropDark = resolvedAdaptiveInk?.let { it.luminance() > 0.5f } ?: chrome.isDark
                 val selectedColor = resolveAdaptiveGlassAccent(chrome.accent, resolvedAdaptiveInk, chrome.isDark)
-                val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.86f) ?: MaterialTheme.colorScheme.onSurfaceVariant
+                val unselectedColor = resolvedAdaptiveInk?.copy(alpha = 0.86f) ?: chrome.inkMuted
                 val glassEnabled = LocalQuietGlassEnabled.current
                 val liquidGlass = LocalQuietGlassLiquid.current
                 val useTopLens = glassEnabled && liquidGlass && glassPolicy.allowLiveRefraction
@@ -3145,13 +3148,13 @@ fun LibraryBottomBar(
         }
     } else {
         Surface(
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            color = barChrome.surface,
+            contentColor = barChrome.ink,
             tonalElevation = 0.dp,
             modifier = modifier.fillMaxWidth(),
         ) {
             Column(modifier = if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = barChrome.border)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -3162,8 +3165,8 @@ fun LibraryBottomBar(
                             icon = tab.icon,
                             label = tab.label,
                             selected = tab.key == activeKey,
-                            selectedColor = MaterialTheme.colorScheme.primary,
-                            unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedColor = barChrome.accent,
+                            unselectedColor = barChrome.inkMuted,
                             floatingPill = false,
                             onClick = tab.onClick,
                             modifier = Modifier.weight(1f),
