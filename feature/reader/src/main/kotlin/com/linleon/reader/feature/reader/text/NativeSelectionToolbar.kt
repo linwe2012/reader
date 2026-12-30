@@ -1,6 +1,5 @@
 package com.linleon.reader.feature.reader.text
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -256,8 +255,7 @@ internal fun ReaderSelectionHost(
                         .onGloballyPositioned { coords ->
                             hostSize = coords.size
                             hostOriginInWindow = coords.positionInWindow()
-                        }.captureQuietGlassLensBackdrop(selectionBackdrop, enabled = useInWindowLiquid && activeMenu != null)
-                        .background(surfaceColor),
+                        }.captureQuietGlassLensBackdrop(selectionBackdrop, enabled = useInWindowLiquid && activeMenu != null),
             ) {
                 SelectionContainer {
                     content()
