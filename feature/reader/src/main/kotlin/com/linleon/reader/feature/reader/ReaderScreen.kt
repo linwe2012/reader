@@ -126,7 +126,6 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -184,9 +183,6 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
 import com.linleon.reader.core.ui.components.QuietGlassSurface
-import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
-import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
-import com.linleon.reader.feature.reader.text.ImageViewerCloseButton
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenuItem
@@ -197,9 +193,11 @@ import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
+import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.quietGlassContainerColor
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
+import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -214,6 +212,7 @@ import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.feature.reader.text.HeadingRulesSheet
+import com.linleon.reader.feature.reader.text.ImageViewerCloseButton
 import com.linleon.reader.feature.reader.text.TextBookReaderView
 import com.linleon.reader.feature.reader.text.TextPageRange
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
@@ -240,7 +239,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
-import android.graphics.Canvas as AndroidCanvas
 import com.linleon.reader.core.ui.R as UiR
 
 private enum class ReaderDrawerTab { CHAPTERS, STYLE, LIGHTING, VOICE }
@@ -1094,10 +1092,24 @@ fun ReaderScreen(
     ) {
         val screenHeight = maxHeight
         val backdropState = rememberQuietGlassBackdropState()
-        val readerGlassStyle = state.settings.effectiveReaderOverlayGlassStyle
+        // Compatibility mode hosts a hardware WebView/PDF inside AndroidView, which does not
+        // composite cleanly with Vitro's Liquid Glass backdrop shaders. Disable Liquid Glass
+        // in compatibility mode so overlays fall back to clean solid surfaces.
+        val isAndroidViewReader = !isNativeTextRender && !isComicBook && openedPublication != null
+        val readerGlassStyle =
+            if (isAndroidViewReader && state.settings.effectiveReaderOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS) {
+                TtsPlayerGlassStyle.SOLID
+            } else {
+                state.settings.effectiveReaderOverlayGlassStyle
+            }
         val readerGlassEnabled = readerGlassStyle != TtsPlayerGlassStyle.SOLID
         val readerLiquidGlass = readerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
-        val ttsGlassStyle = state.settings.effectiveTtsPlayerGlassStyle
+        val ttsGlassStyle =
+            if (isAndroidViewReader && state.settings.effectiveTtsPlayerGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS) {
+                TtsPlayerGlassStyle.SOLID
+            } else {
+                state.settings.effectiveTtsPlayerGlassStyle
+            }
         val ttsGlassEnabled = ttsGlassStyle != TtsPlayerGlassStyle.SOLID
         val ttsLiquidGlass = ttsGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
         val effectiveTtsDimLevel =
@@ -1143,71 +1155,23 @@ fun ReaderScreen(
                 (state.showOverlay && activeDrawerTab == ReaderDrawerTab.VOICE) ||
                 activePopover == ReaderDrawerTab.VOICE
         val captureVitroBackdrop =
-            (readerLiquidGlass && isReaderGlassOverlayVisible) ||
-                (ttsLiquidGlass && isTtsGlassSurfaceVisible)
+            !isAndroidViewReader &&
+                (
+                    (readerLiquidGlass && isReaderGlassOverlayVisible) ||
+                        (ttsLiquidGlass && isTtsGlassSurfaceVisible)
+                )
         val captureFrostedBackdrop =
-            (readerGlassEnabled && !readerLiquidGlass && isReaderGlassOverlayVisible) ||
-                (ttsGlassEnabled && !ttsLiquidGlass && isTtsGlassSurfaceVisible)
+            !isAndroidViewReader &&
+                (
+                    (readerGlassEnabled && !readerLiquidGlass && isReaderGlassOverlayVisible) ||
+                        (ttsGlassEnabled && !ttsLiquidGlass && isTtsGlassSurfaceVisible)
+                )
         val shouldCaptureGlassBackdrop = captureVitroBackdrop || captureFrostedBackdrop
-        val isAndroidViewReader = !isNativeTextRender && !isComicBook && openedPublication != null
-        var compatGlassBackdropBitmap by remember(effectiveBookId) { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(
-            isAndroidViewReader,
-            shouldCaptureGlassBackdrop,
-            state.currentLocator,
-            effectiveSettings,
-            palette.backgroundHex,
-            isTtsPlayerActive,
-        ) {
-            if (!isAndroidViewReader || !shouldCaptureGlassBackdrop) {
-                compatGlassBackdropBitmap = null
-                return@LaunchedEffect
-            }
-            if (compatGlassBackdropBitmap != null) {
-                delay(120L)
-            }
-            val webView = navigatorController.findActiveWebView()
-            if (webView != null) {
-                captureCompatWebViewBackdrop(webView, palette.backgroundColor.toArgb())?.let {
-                    compatGlassBackdropBitmap = it
-                }
-            }
-        }
         CompositionLocalProvider(
             LocalQuietGlassEnabled provides readerGlassEnabled,
             LocalQuietGlassLiquid provides readerLiquidGlass,
-            LocalQuietGlassBackdrop provides backdropState,
+            LocalQuietGlassBackdrop provides if (isAndroidViewReader) null else backdropState,
         ) {
-            // Compatibility mode hosts a hardware WebView/PDF inside AndroidView. Wrapping an
-            // AndroidView WebView DrawFunctor inside Vitro's glassBackdrop GraphicsLayer causes
-            // HWUI/Chromium desync and full-screen flashing when HUD overlays sample it.
-            // Instead, capture a static sibling snapshot behind ReaderNavigatorHost so Liquid Glass
-            // refracts the current page cleanly while the live WebView stays outside glassBackdrop.
-            if (isAndroidViewReader && shouldCaptureGlassBackdrop) {
-                CompositionLocalProvider(LocalQuietGlassBackdrop provides null) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .captureQuietGlassBackdrop(
-                                    state = backdropState,
-                                    enabled = true,
-                                    captureVitro = captureVitroBackdrop,
-                                    captureFrosted = captureFrostedBackdrop,
-                                ).background(palette.backgroundColor),
-                    ) {
-                        val compatBmp = compatGlassBackdropBitmap
-                        if (compatBmp != null && !compatBmp.isRecycled) {
-                            Image(
-                                bitmap = compatBmp.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.FillBounds,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                }
-            }
             CompositionLocalProvider(LocalQuietGlassBackdrop provides null) {
                 Box(
                     modifier =
@@ -1215,7 +1179,7 @@ fun ReaderScreen(
                             .fillMaxSize()
                             .captureQuietGlassBackdrop(
                                 state = backdropState,
-                                enabled = shouldCaptureGlassBackdrop && !isAndroidViewReader,
+                                enabled = shouldCaptureGlassBackdrop,
                                 captureVitro = captureVitroBackdrop,
                                 captureFrosted = captureFrostedBackdrop,
                             ).background(palette.backgroundColor),
@@ -5016,26 +4980,6 @@ private const val CHAPTER_LOCATE_SCROLL_OFFSET = 2
 private const val TTS_PLAY_ICON_LUMINANCE_THRESHOLD = 0.45f
 private val TTS_DARK_PLAY_ICON = Color(0xFF1A1714)
 private val HudSlideEasing = CubicBezierEasing(0.22f, 0.85f, 0.30f, 1.0f)
-private const val COMPAT_BACKDROP_DOWNSCALE = 2
-
-private fun captureCompatWebViewBackdrop(
-    view: android.view.View,
-    backgroundArgb: Int,
-): Bitmap? {
-    val width = view.width
-    val height = view.height
-    if (width <= 0 || height <= 0) return null
-    val targetW = (width / COMPAT_BACKDROP_DOWNSCALE).coerceAtLeast(1)
-    val targetH = (height / COMPAT_BACKDROP_DOWNSCALE).coerceAtLeast(1)
-    return runCatching {
-        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-        val canvas = AndroidCanvas(bmp)
-        canvas.drawColor(backgroundArgb)
-        canvas.scale(targetW.toFloat() / width.toFloat(), targetH.toFloat() / height.toFloat())
-        view.draw(canvas)
-        bmp
-    }.getOrNull()
-}
 
 internal fun TextReaderNavigatorController.goToSearchMatch(match: TextSearchMatch) {
     goToAnchor(match.lineIndex, match.charOffsetInLine)
