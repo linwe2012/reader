@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,11 +47,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.SlidersHorizontal
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
+import com.linleon.reader.core.ui.localizedLabel
 import com.linleon.reader.core.ui.localizedShortLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderAction
@@ -85,35 +89,49 @@ private fun ReaderGestureConfig.hasDistinctRows(): Boolean {
     return !(leftUniform && centerUniform && rightUniform)
 }
 
+private fun displayCellToTapGridCell(
+    row: Int,
+    col: Int,
+    mirrorHorizontal: Boolean,
+): TapGridCell {
+    val resolvedCol = if (mirrorHorizontal) 2 - col else col
+    return when (row) {
+        0 ->
+            when (resolvedCol) {
+                0 -> TapGridCell.TOP_LEFT
+                1 -> TapGridCell.TOP_CENTER
+                else -> TapGridCell.TOP_RIGHT
+            }
+        1 ->
+            when (resolvedCol) {
+                0 -> TapGridCell.MIDDLE_LEFT
+                1 -> TapGridCell.MIDDLE_CENTER
+                else -> TapGridCell.MIDDLE_RIGHT
+            }
+        else ->
+            when (resolvedCol) {
+                0 -> TapGridCell.BOTTOM_LEFT
+                1 -> TapGridCell.BOTTOM_CENTER
+                else -> TapGridCell.BOTTOM_RIGHT
+            }
+    }
+}
+
+private fun displayColumnToTapGridCells(
+    col: Int,
+    mirrorHorizontal: Boolean,
+): List<TapGridCell> =
+    listOf(
+        displayCellToTapGridCell(0, col, mirrorHorizontal),
+        displayCellToTapGridCell(1, col, mirrorHorizontal),
+        displayCellToTapGridCell(2, col, mirrorHorizontal),
+    )
+
 private fun ReaderGestureConfig.actionForDisplayCell(
     row: Int,
     col: Int,
     mirrorHorizontal: Boolean,
-): ReaderAction {
-    val resolvedCol = if (mirrorHorizontal) 2 - col else col
-    val cell =
-        when (row) {
-            0 ->
-                when (resolvedCol) {
-                    0 -> TapGridCell.TOP_LEFT
-                    1 -> TapGridCell.TOP_CENTER
-                    else -> TapGridCell.TOP_RIGHT
-                }
-            1 ->
-                when (resolvedCol) {
-                    0 -> TapGridCell.MIDDLE_LEFT
-                    1 -> TapGridCell.MIDDLE_CENTER
-                    else -> TapGridCell.MIDDLE_RIGHT
-                }
-            else ->
-                when (resolvedCol) {
-                    0 -> TapGridCell.BOTTOM_LEFT
-                    1 -> TapGridCell.BOTTOM_CENTER
-                    else -> TapGridCell.BOTTOM_RIGHT
-                }
-        }
-    return tapGrid[cell] ?: ReaderAction.NONE
-}
+): ReaderAction = tapGrid[displayCellToTapGridCell(row, col, mirrorHorizontal)] ?: ReaderAction.NONE
 
 private fun tapZoneTintColor(
     action: ReaderAction,
@@ -148,6 +166,7 @@ internal fun ReaderLiveTapZoneOverlay(
     topObstructionPx: Float,
     bottomObstructionPx: Float,
     onUpdateSplits: (left: Float, right: Float, top: Float, bottom: Float) -> Unit,
+    onUpdateCellsAction: (cells: List<TapGridCell>, action: ReaderAction) -> Unit = { _, _ -> },
     onDragStarted: () -> Unit,
     onDragEnded: () -> Unit,
     modifier: Modifier = Modifier,
@@ -335,36 +354,42 @@ internal fun ReaderLiveTapZoneOverlay(
             }
         }
 
-        // Zone action labels
+        // Zone action labels (tap any pill to assign its page action live)
         val colCenters = floatArrayOf(leftX * 0.5f, (leftX + rightX) * 0.5f, (rightX + widthPx) * 0.5f)
         if (showHorizontalSplits) {
             val rowCenters = floatArrayOf(topY * 0.5f, (topY + bottomY) * 0.5f, (bottomY + heightPx) * 0.5f)
             for (r in 0..2) {
                 for (c in 0..2) {
                     val action = safeConfig.actionForDisplayCell(r, c, mirrorHorizontal)
-                    if (action != ReaderAction.NONE) {
-                        TapZoneLabelPill(
-                            text = action.localizedShortLabel(),
-                            chrome = chrome,
-                            isPrimary = action != ReaderAction.TOGGLE_MENU,
-                            centerX = colCenters[c],
-                            centerY = rowCenters[r],
-                        )
-                    }
+                    val targetCells = listOf(displayCellToTapGridCell(r, c, mirrorHorizontal))
+                    TapZoneLabelPill(
+                        currentAction = action,
+                        chrome = chrome,
+                        isPrimary = action != ReaderAction.TOGGLE_MENU && action != ReaderAction.NONE,
+                        centerX = colCenters[c],
+                        centerY = rowCenters[r],
+                        onSelectAction = { next ->
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onUpdateCellsAction(targetCells, next)
+                        },
+                    )
                 }
             }
         } else {
             for (c in 0..2) {
                 val action = safeConfig.actionForDisplayCell(1, c, mirrorHorizontal)
-                if (action != ReaderAction.NONE) {
-                    TapZoneLabelPill(
-                        text = action.localizedShortLabel(),
-                        chrome = chrome,
-                        isPrimary = action != ReaderAction.TOGGLE_MENU,
-                        centerX = colCenters[c],
-                        centerY = visibleCenterY,
-                    )
-                }
+                val targetCells = displayColumnToTapGridCells(c, mirrorHorizontal)
+                TapZoneLabelPill(
+                    currentAction = action,
+                    chrome = chrome,
+                    isPrimary = action != ReaderAction.TOGGLE_MENU && action != ReaderAction.NONE,
+                    centerX = colCenters[c],
+                    centerY = visibleCenterY,
+                    onSelectAction = { next ->
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onUpdateCellsAction(targetCells, next)
+                    },
+                )
             }
         }
 
@@ -410,20 +435,22 @@ internal fun ReaderLiveTapZoneOverlay(
 
 @Composable
 private fun TapZoneLabelPill(
-    text: String,
+    currentAction: ReaderAction,
     chrome: QuietChromeTokens,
     isPrimary: Boolean,
     centerX: Float,
     centerY: Float,
+    onSelectAction: (ReaderAction) -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     val density = LocalDensity.current
-    val halfW = with(density) { 44.dp.toPx() }
-    val halfH = with(density) { 14.dp.toPx() }
+    val halfW = with(density) { 46.dp.toPx() }
+    val halfH = with(density) { 15.dp.toPx() }
     Box(
         modifier =
             Modifier
                 .offset { IntOffset((centerX - halfW).roundToInt(), (centerY - halfH).roundToInt()) }
-                .size(width = 88.dp, height = 28.dp),
+                .size(width = 92.dp, height = 30.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -431,22 +458,65 @@ private fun TapZoneLabelPill(
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(
-                        if (isPrimary) chrome.surface.copy(alpha = 0.84f) else chrome.surface.copy(alpha = 0.72f),
+                        if (isPrimary) chrome.surface.copy(alpha = 0.88f) else chrome.surface.copy(alpha = 0.74f),
                     ).border(
-                        width = 0.8.dp,
-                        color = if (isPrimary) chrome.accent.copy(alpha = 0.42f) else chrome.border,
+                        width = if (menuExpanded) 1.4.dp else 0.9.dp,
+                        color =
+                            when {
+                                menuExpanded -> chrome.accent
+                                isPrimary -> chrome.accent.copy(alpha = 0.48f)
+                                else -> chrome.border
+                            },
                         shape = RoundedCornerShape(999.dp),
-                    ).padding(horizontal = 10.dp, vertical = 4.dp),
+                    ).clickable { menuExpanded = true }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = text,
+                text = currentAction.localizedShortLabel(),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (isPrimary) chrome.ink else chrome.inkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = chrome.surface,
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            ReaderAction.entries.forEach { action ->
+                val selected = action == currentAction
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = action.localizedLabel(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) chrome.accent else chrome.ink,
+                        )
+                    },
+                    trailingIcon =
+                        if (selected) {
+                            {
+                                Icon(
+                                    imageVector = Lucide.Check,
+                                    contentDescription = null,
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        menuExpanded = false
+                        onSelectAction(action)
+                    },
+                )
+            }
         }
     }
 }

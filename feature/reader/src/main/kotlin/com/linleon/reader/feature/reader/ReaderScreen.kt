@@ -1712,44 +1712,61 @@ fun ReaderScreen(
                             }
                         }
                     }
-
-                    AnimatedVisibility(
-                        visible = showLiveTapZoneOverlay,
-                        enter = fadeIn(animationSpec = tween(180)),
-                        exit = fadeOut(animationSpec = tween(160)),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        ReaderLiveTapZoneOverlay(
-                            config = activeTapZoneConfig,
-                            chrome = chrome,
-                            isRtl = isComicBook && comicRtl,
-                            topObstructionPx = topOverlayHeightPx,
-                            bottomObstructionPx = if (isTapZoneAdjusting) 0f else bottomDrawerHeightPx,
-                            onUpdateSplits = { left, right, top, bottom ->
-                                callbacks.onUpdateSettings { current ->
-                                    val next =
-                                        current.gestureConfig
-                                            .sanitized()
-                                            .withSplits(left = left, right = right, top = top, bottom = bottom)
-                                    current.copy(gestureConfig = next)
-                                }
-                            },
-                            onDragStarted = {
-                                if (!isTapZoneAdjusting) {
-                                    tapZoneOpenedFromPopover = activePopover == ReaderDrawerTab.STYLE
-                                    isTapZoneAdjusting = true
-                                    if (activePopover == ReaderDrawerTab.STYLE) {
-                                        activePopover = null
-                                    }
-                                    if (drawerDetent != DrawerDetent.COLLAPSED) {
-                                        drawerDetent = DrawerDetent.COLLAPSED
-                                    }
-                                }
-                            },
-                            onDragEnded = {},
-                        )
-                    }
                 }
+            }
+
+            // Live draggable & tap-to-assign tap-zone overlay drawn above the reading canvas
+            // (for all book formats, even while TTS is active or the footer bar is hidden).
+            AnimatedVisibility(
+                visible = showLiveTapZoneOverlay,
+                enter = fadeIn(animationSpec = tween(180)),
+                exit = fadeOut(animationSpec = tween(160)),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                ReaderLiveTapZoneOverlay(
+                    config = activeTapZoneConfig,
+                    chrome = chrome,
+                    isRtl = isComicBook && comicRtl,
+                    topObstructionPx = topOverlayHeightPx,
+                    bottomObstructionPx =
+                        if (isTapZoneAdjusting) {
+                            0f
+                        } else {
+                            bottomDrawerHeightPx +
+                                if (isTtsPlayerActive) with(LocalDensity.current) { 76.dp.toPx() } else 0f
+                        },
+                    onUpdateSplits = { left, right, top, bottom ->
+                        callbacks.onUpdateSettings { current ->
+                            val next =
+                                current.gestureConfig
+                                    .sanitized()
+                                    .withSplits(left = left, right = right, top = top, bottom = bottom)
+                            current.copy(gestureConfig = next)
+                        }
+                    },
+                    onUpdateCellsAction = { cells, action ->
+                        callbacks.onUpdateSettings { current ->
+                            val next =
+                                cells.fold(current.gestureConfig.sanitized()) { acc, cell ->
+                                    acc.withCellAction(cell, action)
+                                }
+                            current.copy(gestureConfig = next)
+                        }
+                    },
+                    onDragStarted = {
+                        if (!isTapZoneAdjusting) {
+                            tapZoneOpenedFromPopover = activePopover == ReaderDrawerTab.STYLE
+                            isTapZoneAdjusting = true
+                            if (activePopover == ReaderDrawerTab.STYLE) {
+                                activePopover = null
+                            }
+                            if (drawerDetent != DrawerDetent.COLLAPSED) {
+                                drawerDetent = DrawerDetent.COLLAPSED
+                            }
+                        }
+                    },
+                    onDragEnded = {},
+                )
             }
 
             // Kindle-style top-right bookmark ribbon (solid when bookmarked, empty outline for 5-line scroll undo)
