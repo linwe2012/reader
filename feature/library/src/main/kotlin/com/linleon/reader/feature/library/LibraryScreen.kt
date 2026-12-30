@@ -92,6 +92,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -104,6 +107,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -123,6 +129,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
+import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Clock
@@ -412,6 +420,115 @@ fun LibraryScreen(
                         enabled = useClearGlassContextMenu && contextMenuAnchor != null,
                     ),
         ) {
+            val collectionPageIds =
+                remember(state.collections) {
+                    listOf<String?>(null) + state.collections.map { it.id }
+                }
+            val selectedPageIndex =
+                remember(collectionPageIds, state.query.selectedCollectionId) {
+                    collectionPageIds.indexOf(state.query.selectedCollectionId).coerceAtLeast(0)
+                }
+            val pagerState =
+                rememberPagerState(
+                    initialPage = selectedPageIndex,
+                    pageCount = { collectionPageIds.size },
+                )
+            val latestSelectedId by rememberUpdatedState(state.query.selectedCollectionId)
+            val latestCollectionPageIds by rememberUpdatedState(collectionPageIds)
+            val latestOnCollectionSelected by rememberUpdatedState(callbacks.onCollectionSelected)
+            var hasSyncedInitialPage by remember { mutableStateOf(false) }
+
+            LaunchedEffect(selectedPageIndex, collectionPageIds.size) {
+                if (pagerState.currentPage != selectedPageIndex) {
+                    if (!hasSyncedInitialPage || transitionHooks.activeBookId != null) {
+                        pagerState.scrollToPage(selectedPageIndex)
+                    } else {
+                        pagerState.animateScrollToPage(selectedPageIndex)
+                    }
+                }
+                if (collectionPageIds.size > 1 || !state.isLoading) {
+                    hasSyncedInitialPage = true
+                }
+            }
+
+            LaunchedEffect(pagerState) {
+                snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
+                    .collect { (inProgress, page) ->
+                        if (!inProgress && hasSyncedInitialPage) {
+                            val targetId = latestCollectionPageIds.getOrNull(page)
+                            if (targetId != latestSelectedId) {
+                                latestOnCollectionSelected(targetId)
+                            }
+                        }
+                    }
+            }
+
+            val headerDensity = LocalDensity.current
+            var isHeaderCollapsed by remember { mutableStateOf(false) }
+            val forceHeaderExpanded =
+                selectionState.isActive || showSearch || state.isLoading || state.books.isEmpty()
+            LaunchedEffect(forceHeaderExpanded) {
+                if (forceHeaderExpanded) {
+                    isHeaderCollapsed = false
+                }
+            }
+            val latestForceExpanded by rememberUpdatedState(forceHeaderExpanded)
+            val headerScrollConnection =
+                remember(headerDensity) {
+                    val collapseThresholdPx = with(headerDensity) { 32.dp.toPx() }
+                    val expandThresholdPx = with(headerDensity) { 22.dp.toPx() }
+                    var downAccum = 0f
+                    var upAccum = 0f
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource,
+                        ): Offset {
+                            if (latestForceExpanded) {
+                                downAccum = 0f
+                                upAccum = 0f
+                                isHeaderCollapsed = false
+                                return Offset.Zero
+                            }
+                            val dy = consumed.y
+                            when {
+                                dy < -0.5f -> {
+                                    upAccum = 0f
+                                    downAccum += -dy
+                                    if (downAccum >= collapseThresholdPx && !isHeaderCollapsed) {
+                                        isHeaderCollapsed = true
+                                        downAccum = 0f
+                                    }
+                                }
+                                dy > 0.5f -> {
+                                    downAccum = 0f
+                                    upAccum += dy
+                                    if (upAccum >= expandThresholdPx && isHeaderCollapsed) {
+                                        isHeaderCollapsed = false
+                                        upAccum = 0f
+                                    }
+                                }
+                                available.y > 4f && isHeaderCollapsed -> {
+                                    downAccum = 0f
+                                    upAccum = 0f
+                                    isHeaderCollapsed = false
+                                }
+                            }
+                            return Offset.Zero
+                        }
+                    }
+                }
+            val headerCollapseProgress by animateFloatAsState(
+                targetValue = if (isHeaderCollapsed && !forceHeaderExpanded) 1f else 0f,
+                animationSpec =
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                label = "library_header_collapse",
+            )
+
             Scaffold(
                 modifier =
                     Modifier
@@ -446,188 +563,340 @@ fun LibraryScreen(
                         },
                 snackbarHost = { QuietSnackbarHost(snackbarHostState) },
                 topBar = {
-                    ReaderTopBar(
-                        title = stringResource(UiR.string.library_title),
-                        actions = {
-                            IconButton(onClick = callbacks.onOpenSearch) {
-                                Icon(
-                                    imageVector = Lucide.Search,
-                                    contentDescription = stringResource(UiR.string.library_search_cd),
+                    val headerBg = MaterialTheme.colorScheme.background
+                    val topRowHeight = 56.dp
+                    val chipsRowHeight = 48.dp
+                    val headerHeight = lerpDp(topRowHeight + chipsRowHeight, chipsRowHeight, headerCollapseProgress)
+                    val titleAlpha = (1f - headerCollapseProgress * 1.45f).coerceIn(0f, 1f)
+                    val foldAlpha = (1f - headerCollapseProgress * 1.55f).coerceIn(0f, 1f)
+                    val foldScale = 1f - 0.42f * headerCollapseProgress
+                    val slotPx = with(headerDensity) { 48.dp.toPx() }
+                    val actionTopOffsetPx = with(headerDensity) { lerpDp(4.dp, 0.dp, headerCollapseProgress).toPx() }
+                    val titleLiftPx = with(headerDensity) { 22.dp.toPx() }
+                    val viewModeIcon =
+                        when (state.viewMode) {
+                            LibraryViewMode.GRID -> Lucide.List
+                            LibraryViewMode.LIST -> Lucide.Library
+                            LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
+                        }
+                    val overflowState =
+                        computeLibraryOverflowMenuState(
+                            isTabMode = isTabMode,
+                            showBottomBar = state.readerSettings.showLibraryBottomBar,
+                            barItems = state.readerSettings.libraryBarItems,
+                        )
+                    val showPlusIcon = overflowState.showPlusIcon && !isHeaderCollapsed
+                    val chrome = rememberMaterialQuietChrome()
+
+                    Surface(
+                        color = headerBg,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                                    .height(headerHeight)
+                                    .clipToBounds(),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopStart)
+                                        .height(topRowHeight)
+                                        .padding(start = 16.dp, end = 196.dp)
+                                        .graphicsLayer {
+                                            alpha = titleAlpha
+                                            translationY = -headerCollapseProgress * titleLiftPx
+                                            val s = 1f - 0.08f * headerCollapseProgress
+                                            scaleX = s
+                                            scaleY = s
+                                        },
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.library_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            IconButton(onClick = callbacks.onToggleViewMode) {
-                                Icon(
-                                    imageVector =
-                                        when (state.viewMode) {
-                                            LibraryViewMode.GRID -> Lucide.List
-                                            LibraryViewMode.LIST -> Lucide.Library
-                                            LibraryViewMode.SPINE_SHELF -> Lucide.LayoutGrid
-                                        },
-                                    contentDescription = stringResource(UiR.string.library_switch_layout_cd),
+
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth()
+                                        .height(chipsRowHeight),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                CollectionChipsBar(
+                                    collections = state.collections,
+                                    selectedId = state.query.selectedCollectionId,
+                                    pagerPositionProvider = {
+                                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                                    },
+                                    targetPageProvider = { pagerState.targetPage },
+                                    onSelect = callbacks.onCollectionSelected,
+                                    onCreateClick = { showCreateCollectionDialog = true },
+                                    trailingReserve = lerpDp(0.dp, 100.dp, headerCollapseProgress),
+                                    fadeEndFraction = headerCollapseProgress,
+                                    backgroundColor = headerBg,
                                 )
                             }
-                            Box {
-                                IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(
-                                        Lucide.ArrowUpDown,
-                                        contentDescription = stringResource(UiR.string.library_sort_books_cd),
-                                    )
-                                }
-                                CompositionLocalProvider(
-                                    LocalQuietGlassBackdrop provides
-                                        if (useClearGlassContextMenu) libraryPopupBackdrop else null,
+
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = callbacks.onOpenSearch,
+                                    modifier =
+                                        Modifier
+                                            .zIndex(1f)
+                                            .graphicsLayer {
+                                                translationX = headerCollapseProgress * slotPx * 2f
+                                                translationY = actionTopOffsetPx
+                                            },
                                 ) {
-                                    SortDropdownMenu(
-                                        expanded = showSortMenu,
-                                        current = state.query.sortOrder,
-                                        onDismiss = { showSortMenu = false },
-                                        onSelect = {
-                                            showSortMenu = false
-                                            callbacks.onSortOrderChanged(it)
-                                        },
-                                    )
-                                }
-                            }
-                            Box {
-                                val overflowState =
-                                    computeLibraryOverflowMenuState(
-                                        isTabMode = isTabMode,
-                                        showBottomBar = state.readerSettings.showLibraryBottomBar,
-                                        barItems = state.readerSettings.libraryBarItems,
-                                    )
-                                val showPlusIcon = overflowState.showPlusIcon
-                                IconButton(onClick = { showOverflowMenu = true }) {
                                     Icon(
-                                        imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
-                                        contentDescription =
-                                            stringResource(
-                                                if (showPlusIcon) {
-                                                    UiR.string.library_add_book_or_folder_cd
-                                                } else {
-                                                    UiR.string.library_more_actions_cd
-                                                },
-                                            ),
+                                        imageVector = Lucide.Search,
+                                        contentDescription = stringResource(UiR.string.library_search_cd),
                                     )
                                 }
-                                val chrome = rememberMaterialQuietChrome()
-                                CompositionLocalProvider(
-                                    LocalQuietGlassBackdrop provides
-                                        if (useClearGlassContextMenu) libraryPopupBackdrop else null,
+                                IconButton(
+                                    onClick = callbacks.onToggleViewMode,
+                                    enabled = headerCollapseProgress < 0.5f,
+                                    modifier =
+                                        Modifier
+                                            .zIndex(0f)
+                                            .graphicsLayer {
+                                                translationX = headerCollapseProgress * slotPx * 2f
+                                                translationY = actionTopOffsetPx
+                                                scaleX = foldScale
+                                                scaleY = foldScale
+                                                alpha = foldAlpha
+                                            },
                                 ) {
-                                    QuietPopupMenu(
-                                        expanded = showOverflowMenu,
-                                        onDismissRequest = { showOverflowMenu = false },
-                                        chrome = chrome,
+                                    Icon(
+                                        imageVector = viewModeIcon,
+                                        contentDescription = stringResource(UiR.string.library_switch_layout_cd),
+                                    )
+                                }
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .zIndex(0f)
+                                            .graphicsLayer {
+                                                translationX = headerCollapseProgress * slotPx
+                                                translationY = actionTopOffsetPx
+                                                scaleX = foldScale
+                                                scaleY = foldScale
+                                                alpha = foldAlpha
+                                            },
+                                ) {
+                                    IconButton(
+                                        onClick = { showSortMenu = true },
+                                        enabled = headerCollapseProgress < 0.5f,
                                     ) {
-                                        QuietPopupMenuItem(
-                                            text = stringResource(UiR.string.library_file_scan),
-                                            icon = Lucide.FolderOpen,
-                                            chrome = chrome,
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onOpenFileScan()
-                                            },
+                                        Icon(
+                                            Lucide.ArrowUpDown,
+                                            contentDescription = stringResource(UiR.string.library_sort_books_cd),
                                         )
-                                        QuietPopupMenuItem(
-                                            text = stringResource(UiR.string.import_book),
-                                            icon = Lucide.FilePlus,
-                                            chrome = chrome,
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onPickFile()
-                                            },
-                                        )
-                                        QuietPopupMenuItem(
-                                            text = stringResource(UiR.string.import_folder),
-                                            icon = Lucide.FolderPlus,
-                                            chrome = chrome,
-                                            onClick = {
-                                                showOverflowMenu = false
-                                                callbacks.onPickFolder()
-                                            },
-                                        )
-                                        if (overflowState.showCollections) {
-                                            QuietPopupMenuItem(
-                                                text = stringResource(UiR.string.nav_collections),
-                                                icon = Lucide.FolderOpen,
-                                                chrome = chrome,
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    showCollectionsPickerDialog = true
-                                                },
-                                            )
-                                        }
-                                        if (overflowState.showSources) {
-                                            QuietPopupMenuItem(
-                                                text = stringResource(UiR.string.remote_sources),
-                                                icon = Lucide.Cloud,
-                                                chrome = chrome,
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    callbacks.onOpenSources()
-                                                },
-                                            )
-                                        }
-                                        if (overflowState.showToolbox) {
-                                            QuietPopupMenuItem(
-                                                text = stringResource(UiR.string.nav_toolbox),
-                                                icon = Lucide.ToolCase,
-                                                chrome = chrome,
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    callbacks.onOpenToolbox()
-                                                },
-                                            )
-                                        }
-                                        if (overflowState.showNotes) {
-                                            QuietPopupMenuItem(
-                                                text = stringResource(UiR.string.notes_title),
-                                                icon = Lucide.Pencil,
-                                                chrome = chrome,
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    callbacks.onOpenNotes()
-                                                },
-                                            )
-                                        }
-                                        if (overflowState.showStats) {
-                                            QuietPopupMenuItem(
-                                                text = stringResource(UiR.string.stats_title),
-                                                icon = Lucide.Clock,
-                                                chrome = chrome,
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    callbacks.onOpenStats()
-                                                },
-                                            )
-                                        }
-                                        if (overflowState.showNewCollection) {
-                                            QuietPopupMenuItem(
-                                                text = stringResource(UiR.string.new_collection),
-                                                icon = Lucide.Plus,
-                                                chrome = chrome,
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    showCreateCollectionDialog = true
-                                                },
-                                            )
-                                        }
-                                        if (overflowState.showSettings) {
-                                            QuietPopupMenuItem(
-                                                text = stringResource(UiR.string.settings_and_updates),
-                                                icon = Lucide.Settings,
-                                                chrome = chrome,
-                                                onClick = {
-                                                    showOverflowMenu = false
-                                                    callbacks.onOpenAppSettings()
+                                    }
+                                    if (!isHeaderCollapsed) {
+                                        CompositionLocalProvider(
+                                            LocalQuietGlassBackdrop provides
+                                                if (useClearGlassContextMenu) libraryPopupBackdrop else null,
+                                        ) {
+                                            SortDropdownMenu(
+                                                expanded = showSortMenu,
+                                                current = state.query.sortOrder,
+                                                onDismiss = { showSortMenu = false },
+                                                onSelect = {
+                                                    showSortMenu = false
+                                                    callbacks.onSortOrderChanged(it)
                                                 },
                                             )
                                         }
                                     }
                                 }
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .zIndex(2f)
+                                            .graphicsLayer {
+                                                translationY = actionTopOffsetPx
+                                            },
+                                ) {
+                                    IconButton(onClick = { showOverflowMenu = true }) {
+                                        Icon(
+                                            imageVector = if (showPlusIcon) Lucide.Plus else Lucide.EllipsisVertical,
+                                            contentDescription =
+                                                stringResource(
+                                                    if (showPlusIcon) {
+                                                        UiR.string.library_add_book_or_folder_cd
+                                                    } else {
+                                                        UiR.string.library_more_actions_cd
+                                                    },
+                                                ),
+                                        )
+                                    }
+                                    CompositionLocalProvider(
+                                        LocalQuietGlassBackdrop provides
+                                            if (useClearGlassContextMenu) libraryPopupBackdrop else null,
+                                    ) {
+                                        if (isHeaderCollapsed) {
+                                            SortDropdownMenu(
+                                                expanded = showSortMenu,
+                                                current = state.query.sortOrder,
+                                                onDismiss = { showSortMenu = false },
+                                                onSelect = {
+                                                    showSortMenu = false
+                                                    callbacks.onSortOrderChanged(it)
+                                                },
+                                            )
+                                        }
+                                        QuietPopupMenu(
+                                            expanded = showOverflowMenu,
+                                            onDismissRequest = { showOverflowMenu = false },
+                                            chrome = chrome,
+                                        ) {
+                                            if (isHeaderCollapsed) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.library_switch_layout_cd),
+                                                    icon = viewModeIcon,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        callbacks.onToggleViewMode()
+                                                    },
+                                                )
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.library_sort_books_cd),
+                                                    icon = Lucide.ArrowUpDown,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        showSortMenu = true
+                                                    },
+                                                )
+                                            }
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.library_file_scan),
+                                                icon = Lucide.FolderOpen,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onOpenFileScan()
+                                                },
+                                            )
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.import_book),
+                                                icon = Lucide.FilePlus,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onPickFile()
+                                                },
+                                            )
+                                            QuietPopupMenuItem(
+                                                text = stringResource(UiR.string.import_folder),
+                                                icon = Lucide.FolderPlus,
+                                                chrome = chrome,
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    callbacks.onPickFolder()
+                                                },
+                                            )
+                                            if (overflowState.showCollections) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.nav_collections),
+                                                    icon = Lucide.FolderOpen,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        showCollectionsPickerDialog = true
+                                                    },
+                                                )
+                                            }
+                                            if (overflowState.showSources) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.remote_sources),
+                                                    icon = Lucide.Cloud,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        callbacks.onOpenSources()
+                                                    },
+                                                )
+                                            }
+                                            if (overflowState.showToolbox) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.nav_toolbox),
+                                                    icon = Lucide.ToolCase,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        callbacks.onOpenToolbox()
+                                                    },
+                                                )
+                                            }
+                                            if (overflowState.showNotes) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.notes_title),
+                                                    icon = Lucide.Pencil,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        callbacks.onOpenNotes()
+                                                    },
+                                                )
+                                            }
+                                            if (overflowState.showStats) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.stats_title),
+                                                    icon = Lucide.Clock,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        callbacks.onOpenStats()
+                                                    },
+                                                )
+                                            }
+                                            if (overflowState.showNewCollection) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.new_collection),
+                                                    icon = Lucide.Plus,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        showCreateCollectionDialog = true
+                                                    },
+                                                )
+                                            }
+                                            if (overflowState.showSettings) {
+                                                QuietPopupMenuItem(
+                                                    text = stringResource(UiR.string.settings_and_updates),
+                                                    icon = Lucide.Settings,
+                                                    chrome = chrome,
+                                                    onClick = {
+                                                        showOverflowMenu = false
+                                                        callbacks.onOpenAppSettings()
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        },
-                    )
+                        }
+                    }
                 },
                 bottomBar = {
                     if (selectionState.isActive) {
@@ -667,7 +936,8 @@ fun LibraryScreen(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .padding(innerPadding),
+                            .padding(innerPadding)
+                            .nestedScroll(headerScrollConnection),
                 ) {
                     if (state.isImporting) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -683,59 +953,6 @@ fun LibraryScreen(
                                     .padding(horizontal = spacing.md, vertical = spacing.xs),
                         )
                     }
-                    val collectionPageIds =
-                        remember(state.collections) {
-                            listOf<String?>(null) + state.collections.map { it.id }
-                        }
-                    val selectedPageIndex =
-                        remember(collectionPageIds, state.query.selectedCollectionId) {
-                            collectionPageIds.indexOf(state.query.selectedCollectionId).coerceAtLeast(0)
-                        }
-                    val pagerState =
-                        rememberPagerState(
-                            initialPage = selectedPageIndex,
-                            pageCount = { collectionPageIds.size },
-                        )
-                    val latestSelectedId by rememberUpdatedState(state.query.selectedCollectionId)
-                    val latestCollectionPageIds by rememberUpdatedState(collectionPageIds)
-                    val latestOnCollectionSelected by rememberUpdatedState(callbacks.onCollectionSelected)
-                    var hasSyncedInitialPage by remember { mutableStateOf(false) }
-
-                    LaunchedEffect(selectedPageIndex, collectionPageIds.size) {
-                        if (pagerState.currentPage != selectedPageIndex) {
-                            if (!hasSyncedInitialPage || transitionHooks.activeBookId != null) {
-                                pagerState.scrollToPage(selectedPageIndex)
-                            } else {
-                                pagerState.animateScrollToPage(selectedPageIndex)
-                            }
-                        }
-                        if (collectionPageIds.size > 1 || !state.isLoading) {
-                            hasSyncedInitialPage = true
-                        }
-                    }
-
-                    LaunchedEffect(pagerState) {
-                        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
-                            .collect { (inProgress, page) ->
-                                if (!inProgress && hasSyncedInitialPage) {
-                                    val targetId = latestCollectionPageIds.getOrNull(page)
-                                    if (targetId != latestSelectedId) {
-                                        latestOnCollectionSelected(targetId)
-                                    }
-                                }
-                            }
-                    }
-
-                    CollectionChipsBar(
-                        collections = state.collections,
-                        selectedId = state.query.selectedCollectionId,
-                        pagerPositionProvider = {
-                            pagerState.currentPage + pagerState.currentPageOffsetFraction
-                        },
-                        targetPageProvider = { pagerState.targetPage },
-                        onSelect = callbacks.onCollectionSelected,
-                        onCreateClick = { showCreateCollectionDialog = true },
-                    )
                     if (selectionState.isActive) {
                         LibraryMultiSelectTopBar(
                             selectedCount = currentSelection.count,
@@ -1358,6 +1575,9 @@ private fun CollectionChipsBar(
     targetPageProvider: () -> Int,
     onSelect: (String?) -> Unit,
     onCreateClick: () -> Unit,
+    trailingReserve: Dp = 0.dp,
+    fadeEndFraction: Float = 0f,
+    backgroundColor: Color = Color.Transparent,
 ) {
     val spacing = LocalReaderSpacing.current
     val density = LocalDensity.current
@@ -1368,9 +1588,10 @@ private fun CollectionChipsBar(
     val chipWidthsPx = remember(chipCount) { mutableStateListOf<Int>().apply { repeat(chipCount) { add(0) } } }
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     val horizontalPadPx = with(density) { spacing.md.roundToPx() }
+    val trailingReservePx = with(density) { trailingReserve.roundToPx() }
     val activePillColor = tokens.accentSoft
 
-    LaunchedEffect(scrollState, chipCount) {
+    LaunchedEffect(scrollState, chipCount, trailingReservePx) {
         snapshotFlow {
             val pos = pagerPositionProvider()
             val target = targetPageProvider().coerceIn(0, (chipCount - 1).coerceAtLeast(0))
@@ -1390,11 +1611,11 @@ private fun CollectionChipsBar(
             val itemStart = left + horizontalPadPx
             val itemEnd = itemStart + width
             val visibleStart = scrollState.value + horizontalPadPx
-            val visibleEnd = scrollState.value + viewport - horizontalPadPx
+            val visibleEnd = scrollState.value + (viewport - trailingReservePx).coerceAtLeast(horizontalPadPx) - horizontalPadPx
             val desiredScroll =
                 when {
                     itemStart < visibleStart -> (itemStart - horizontalPadPx).coerceAtLeast(0)
-                    itemEnd > visibleEnd -> (itemEnd - viewport + horizontalPadPx).coerceAtLeast(0)
+                    itemEnd > visibleEnd -> (itemEnd - (viewport - trailingReservePx) + horizontalPadPx).coerceAtLeast(0)
                     else -> null
                 }
             if (desiredScroll != null && desiredScroll != scrollState.value) {
@@ -1407,68 +1628,97 @@ private fun CollectionChipsBar(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .onSizeChanged { viewportWidthPx = it.width }
-                .horizontalScroll(scrollState)
-                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                .onSizeChanged { viewportWidthPx = it.width },
     ) {
-        Row(
+        Box(
             modifier =
-                Modifier.drawBehind {
-                    val bounds =
-                        interpolateSlidingPillBounds(
-                            pagerPosition = pagerPositionProvider(),
-                            chipLeftsPx = chipLeftsPx,
-                            chipWidthsPx = chipWidthsPx,
-                        ) ?: return@drawBehind
-                    val (leftPx, widthPx) = bounds
-                    val radius = size.height / 2f
-                    drawRoundRect(
-                        color = activePillColor,
-                        topLeft = Offset(leftPx, 0f),
-                        size = Size(widthPx, size.height),
-                        cornerRadius = CornerRadius(radius, radius),
-                    )
-                },
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(
+                        start = spacing.md,
+                        end = spacing.md + trailingReserve,
+                        top = spacing.xs,
+                        bottom = spacing.xs,
+                    ),
         ) {
-            SlidingCollectionChip(
-                label = stringResource(UiR.string.library_all),
-                activeFraction = chipActiveFraction(pagerPositionProvider(), 0),
-                activeColor = tokens.accent,
-                inactiveColor = tokens.inkMuted,
-                onClick = { onSelect(null) },
+            Row(
                 modifier =
-                    Modifier.onPlaced { coords ->
-                        if (chipLeftsPx.isNotEmpty()) {
-                            chipLeftsPx[0] = coords.positionInParent().x.roundToInt()
-                            chipWidthsPx[0] = coords.size.width
-                        }
+                    Modifier.drawBehind {
+                        val bounds =
+                            interpolateSlidingPillBounds(
+                                pagerPosition = pagerPositionProvider(),
+                                chipLeftsPx = chipLeftsPx,
+                                chipWidthsPx = chipWidthsPx,
+                            ) ?: return@drawBehind
+                        val (leftPx, widthPx) = bounds
+                        val radius = size.height / 2f
+                        drawRoundRect(
+                            color = activePillColor,
+                            topLeft = Offset(leftPx, 0f),
+                            size = Size(widthPx, size.height),
+                            cornerRadius = CornerRadius(radius, radius),
+                        )
                     },
-            )
-            collections.forEachIndexed { idx, collection ->
-                val chipIndex = idx + 1
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 SlidingCollectionChip(
-                    label = "${collection.name} (${collection.bookCount})",
-                    activeFraction = chipActiveFraction(pagerPositionProvider(), chipIndex),
+                    label = stringResource(UiR.string.library_all),
+                    activeFraction = chipActiveFraction(pagerPositionProvider(), 0),
                     activeColor = tokens.accent,
                     inactiveColor = tokens.inkMuted,
-                    onClick = { onSelect(if (selectedId == collection.id) null else collection.id) },
+                    onClick = { onSelect(null) },
                     modifier =
                         Modifier.onPlaced { coords ->
-                            if (chipIndex < chipLeftsPx.size) {
-                                chipLeftsPx[chipIndex] = coords.positionInParent().x.roundToInt()
-                                chipWidthsPx[chipIndex] = coords.size.width
+                            if (chipLeftsPx.isNotEmpty()) {
+                                chipLeftsPx[0] = coords.positionInParent().x.roundToInt()
+                                chipWidthsPx[0] = coords.size.width
                             }
                         },
                 )
+                collections.forEachIndexed { idx, collection ->
+                    val chipIndex = idx + 1
+                    SlidingCollectionChip(
+                        label = "${collection.name} (${collection.bookCount})",
+                        activeFraction = chipActiveFraction(pagerPositionProvider(), chipIndex),
+                        activeColor = tokens.accent,
+                        inactiveColor = tokens.inkMuted,
+                        onClick = { onSelect(if (selectedId == collection.id) null else collection.id) },
+                        modifier =
+                            Modifier.onPlaced { coords ->
+                                if (chipIndex < chipLeftsPx.size) {
+                                    chipLeftsPx[chipIndex] = coords.positionInParent().x.roundToInt()
+                                    chipWidthsPx[chipIndex] = coords.size.width
+                                }
+                            },
+                    )
+                }
+                SlidingCollectionChip(
+                    label = stringResource(UiR.string.library_add_collection),
+                    activeFraction = 0f,
+                    activeColor = tokens.accent,
+                    inactiveColor = tokens.inkMuted,
+                    onClick = onCreateClick,
+                )
             }
-            SlidingCollectionChip(
-                label = stringResource(UiR.string.library_add_collection),
-                activeFraction = 0f,
-                activeColor = tokens.accent,
-                inactiveColor = tokens.inkMuted,
-                onClick = onCreateClick,
+        }
+        if (fadeEndFraction > 0.02f && backgroundColor != Color.Transparent) {
+            val fadeAlpha = fadeEndFraction.coerceIn(0f, 1f)
+            val scrimWidth = trailingReserve + 28.dp
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(scrimWidth)
+                        .height(48.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to Color.Transparent,
+                                0.24f to backgroundColor.copy(alpha = fadeAlpha),
+                                1f to backgroundColor.copy(alpha = fadeAlpha),
+                            ),
+                        ),
             )
         }
     }
