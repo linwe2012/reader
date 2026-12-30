@@ -4,10 +4,12 @@ import android.content.Context
 import com.linleon.reader.model.BookCharacterVoice
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.CachedQuoteAttribution
+import com.linleon.reader.model.DialogueAgeGroup
 import com.linleon.reader.model.DialogueBatchItem
 import com.linleon.reader.model.DialogueGender
 import com.linleon.reader.model.DialogueQuoteAttribution
 import com.linleon.reader.model.DialogueTone
+import com.linleon.reader.model.DialogueVoiceTimbre
 import com.linleon.reader.model.TtsVoiceSlot
 import org.json.JSONArray
 import org.json.JSONObject
@@ -15,7 +17,8 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Atomic per-book JSON persistence for stabilized character-to-voice-slot assignments
+ * Atomic per-book JSON persistence for stabilized character-to-voice assignments,
+ * rich character profiles (gender, age, timbre, pitch bias, direct voice ID, aliases),
  * and cached sentence quote attributions so reopening a book never recomputes analyzed quotes.
  */
 class BookDialogueStore(
@@ -47,6 +50,52 @@ class BookDialogueStore(
                 .associate { it.canonicalName to it.gender }
         }
 
+    fun getCast(bookId: BookId): List<BookCharacterVoice> =
+        synchronized(lock) {
+            ensureLoadedLocked(bookId).cast.values.toList()
+        }
+
+    fun getCastMap(bookId: BookId): Map<String, BookCharacterVoice> =
+        synchronized(lock) {
+            ensureLoadedLocked(bookId).cast.toMap()
+        }
+
+    fun lookupCharacter(
+        bookId: BookId,
+        speakerName: String,
+    ): BookCharacterVoice? {
+        val normalized = DialogueSegmenter.normalizeSpeakerName(speakerName)
+        if (normalized.isEmpty()) return null
+        val key = normalized.lowercase(Locale.ROOT)
+        return synchronized(lock) {
+            val cast = ensureLoadedLocked(bookId).cast
+            cast[key] ?: cast.values.firstOrNull { entry ->
+                entry.aliases.any { it.equals(normalized, ignoreCase = true) }
+            }
+        }
+    }
+
+    fun mergeCastProfiles(
+        bookId: BookId,
+        profiles: List<BookCharacterVoice>,
+    ) {
+        if (profiles.isEmpty()) return
+        synchronized(lock) {
+            val cache = ensureLoadedLocked(bookId)
+            var dirty = false
+            for (profile in profiles) {
+                val canonical = DialogueSegmenter.normalizeSpeakerName(profile.canonicalName)
+                if (canonical.isEmpty()) continue
+                val key = canonical.lowercase(Locale.ROOT)
+                cache.cast[key] = profile.copy(canonicalName = canonical)
+                dirty = true
+            }
+            if (dirty) {
+                persistLocked(bookId, cache)
+            }
+        }
+    }
+
     fun recordBatchResults(
         bookId: BookId,
         items: List<DialogueBatchItem>,
@@ -63,7 +112,15 @@ class BookDialogueStore(
                     val raw = byQuoteId[quote.quoteId] ?: continue
                     val canonical = DialogueSegmenter.normalizeSpeakerName(raw.speakerName)
                     val key = canonical.lowercase(Locale.ROOT)
-                    val existing = if (key.isNotEmpty()) cache.cast[key] else null
+                    val existing =
+                        if (key.isNotEmpty()) {
+                            cache.cast[key]
+                                ?: cache.cast.values.firstOrNull { entry ->
+                                    entry.aliases.any { it.equals(canonical, ignoreCase = true) }
+                                }
+                        } else {
+                            null
+                        }
                     val effectiveGender =
                         when {
                             existing != null && existing.gender != DialogueGender.UNKNOWN -> existing.gender
@@ -139,10 +196,42 @@ class BookDialogueStore(
                 for (i in 0 until castArr.length()) {
                     val obj = castArr.optJSONObject(i) ?: continue
                     val name = obj.optString(KEY_NAME).trim()
-                    val gender = runCatching { DialogueGender.valueOf(obj.optString(KEY_GENDER)) }.getOrDefault(DialogueGender.UNKNOWN)
-                    val slot = runCatching { TtsVoiceSlot.valueOf(obj.optString(KEY_SLOT)) }.getOrDefault(TtsVoiceSlot.NARRATOR)
+                    val gender =
+                        runCatching { DialogueGender.valueOf(obj.optString(KEY_GENDER)) }
+                            .getOrDefault(DialogueGender.UNKNOWN)
+                    val slot =
+                        runCatching { TtsVoiceSlot.valueOf(obj.optString(KEY_SLOT)) }
+                            .getOrDefault(TtsVoiceSlot.NARRATOR)
+                    val ageGroup =
+                        runCatching { DialogueAgeGroup.valueOf(obj.optString(KEY_AGE)) }
+                            .getOrDefault(DialogueAgeGroup.UNKNOWN)
+                    val timbre =
+                        runCatching { DialogueVoiceTimbre.valueOf(obj.optString(KEY_TIMBRE)) }
+                            .getOrDefault(DialogueVoiceTimbre.NEUTRAL)
+                    val pitchBias = obj.optDouble(KEY_PITCH_BIAS, 0.0).toFloat().coerceIn(-0.2f, 0.2f)
+                    val assignedVoiceId = obj.optString(KEY_VOICE_ID, "").takeIf { it.isNotBlank() }
+                    val aliasesArr = obj.optJSONArray(KEY_ALIASES)
+                    val aliases =
+                        buildList {
+                            if (aliasesArr != null) {
+                                for (j in 0 until aliasesArr.length()) {
+                                    val alias = aliasesArr.optString(j).trim()
+                                    if (alias.isNotEmpty()) add(alias)
+                                }
+                            }
+                        }
                     if (name.isNotEmpty()) {
-                        cache.cast[name.lowercase(Locale.ROOT)] = BookCharacterVoice(name, gender, slot)
+                        cache.cast[name.lowercase(Locale.ROOT)] =
+                            BookCharacterVoice(
+                                canonicalName = name,
+                                gender = gender,
+                                slot = slot,
+                                ageGroup = ageGroup,
+                                timbre = timbre,
+                                pitchBias = pitchBias,
+                                assignedVoiceId = assignedVoiceId,
+                                aliases = aliases,
+                            )
                     }
                 }
             }
@@ -188,12 +277,23 @@ class BookDialogueStore(
             val root = JSONObject()
             val castArr = JSONArray()
             for (entry in cache.cast.values) {
-                castArr.put(
+                val obj =
                     JSONObject()
                         .put(KEY_NAME, entry.canonicalName)
                         .put(KEY_GENDER, entry.gender.name)
-                        .put(KEY_SLOT, entry.slot.name),
-                )
+                        .put(KEY_SLOT, entry.slot.name)
+                        .put(KEY_AGE, entry.ageGroup.name)
+                        .put(KEY_TIMBRE, entry.timbre.name)
+                        .put(KEY_PITCH_BIAS, entry.pitchBias.toDouble())
+                if (!entry.assignedVoiceId.isNullOrBlank()) {
+                    obj.put(KEY_VOICE_ID, entry.assignedVoiceId)
+                }
+                if (entry.aliases.isNotEmpty()) {
+                    val aliasesArr = JSONArray()
+                    entry.aliases.forEach { aliasesArr.put(it) }
+                    obj.put(KEY_ALIASES, aliasesArr)
+                }
+                castArr.put(obj)
             }
             root.put(KEY_CAST, castArr)
 
@@ -236,6 +336,11 @@ class BookDialogueStore(
         private const val KEY_NAME = "name"
         private const val KEY_GENDER = "gender"
         private const val KEY_SLOT = "slot"
+        private const val KEY_AGE = "age"
+        private const val KEY_TIMBRE = "timbre"
+        private const val KEY_PITCH_BIAS = "pitchBias"
+        private const val KEY_VOICE_ID = "voiceId"
+        private const val KEY_ALIASES = "aliases"
         private const val KEY_QUOTE_INDEX = "qi"
         private const val KEY_TONE = "tone"
     }

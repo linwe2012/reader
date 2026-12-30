@@ -216,11 +216,18 @@ fun TtsSettingsScreen(
         )
     }
     editingVoiceSlot?.let { slot ->
+        val slotGenderFilter =
+            when (slot) {
+                TtsVoiceSlot.MALE_1, TtsVoiceSlot.MALE_2 -> com.linleon.reader.model.TtsVoiceGender.MALE
+                TtsVoiceSlot.FEMALE_1, TtsVoiceSlot.FEMALE_2 -> com.linleon.reader.model.TtsVoiceGender.FEMALE
+                TtsVoiceSlot.NARRATOR -> null
+            }
         TtsVoicePickerDialog(
             state = state.copy(selectedVoiceId = dialogueConfig.voiceIdFor(slot)),
             formattedVoices = formattedVoices,
             prioritizedLanguages = prioritizedLanguages,
             chrome = chrome,
+            initialGenderFilter = slotGenderFilter,
             onSelectLanguage = {},
             onSelectVoice = { id ->
                 val voiceId = id.ifBlank { null }

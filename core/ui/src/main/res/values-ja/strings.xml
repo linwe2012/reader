@@ -585,6 +585,9 @@
     <string name="tts_search_voices_placeholder">言語または音声を検索…</string>
     <string name="tts_filter_all">すべて</string>
     <string name="tts_filter_offline">オフライン</string>
+    <string name="tts_gender_all">すべて</string>
+    <string name="tts_gender_female">女性</string>
+    <string name="tts_gender_male">男性</string>
     <string name="tts_badge_offline">オフライン</string>
     <string name="tts_badge_network">オンライン</string>
     <string name="tts_badge_default">デフォルト</string>

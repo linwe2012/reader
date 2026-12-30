@@ -57,11 +57,59 @@ data class TtsDialogueConfig(
         }
 }
 
-/** Stabilized per-book speaker-to-voice-slot assignment persisted across sessions. */
+/** Coarse speaker age bracket inferred by on-device AI for auto-casting. */
+enum class DialogueAgeGroup {
+    UNKNOWN,
+    CHILD,
+    YOUNG,
+    ADULT,
+    ELDER,
+}
+
+/** Coarse voice timbre inferred by on-device AI for matching curated TTS voices. */
+enum class DialogueVoiceTimbre {
+    NEUTRAL,
+    WARM,
+    BRIGHT,
+    DEEP,
+    SOFT,
+    CRISP,
+}
+
+/** Stabilized per-book speaker profile and voice assignment persisted across sessions. */
 data class BookCharacterVoice(
     val canonicalName: String,
     val gender: DialogueGender,
     val slot: TtsVoiceSlot,
+    val ageGroup: DialogueAgeGroup = DialogueAgeGroup.UNKNOWN,
+    val timbre: DialogueVoiceTimbre = DialogueVoiceTimbre.NEUTRAL,
+    val pitchBias: Float = 0f,
+    val assignedVoiceId: String? = null,
+    val aliases: List<String> = emptyList(),
+)
+
+/** Evidence snippets gathered locally for a candidate character in a book. */
+data class CastEvidenceCandidate(
+    val name: String,
+    val snippets: List<String>,
+)
+
+/** Structured character voice profile returned by on-device AI cast profiling. */
+data class CastCharacterProfile(
+    val canonicalName: String,
+    val aliases: List<String> = emptyList(),
+    val gender: DialogueGender = DialogueGender.UNKNOWN,
+    val ageGroup: DialogueAgeGroup = DialogueAgeGroup.UNKNOWN,
+    val timbre: DialogueVoiceTimbre = DialogueVoiceTimbre.NEUTRAL,
+    val pitchBias: Float = 0f,
+)
+
+/** Result of profiling a book's recurring cast for automatic voice assignment. */
+data class CastProfileResult(
+    val success: Boolean,
+    val profiles: List<CastCharacterProfile> = emptyList(),
+    val backendUsed: String = "",
+    val errorMessage: String? = null,
 )
 
 /** Cached attribution for a single quoted span inside a sentence. */

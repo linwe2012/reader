@@ -20,6 +20,7 @@ import com.linleon.reader.model.TtsAndroidEngineInfo
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsSentence
 import com.linleon.reader.model.TtsVoice
+import com.linleon.reader.model.TtsVoiceGender
 import com.linleon.reader.model.TtsVoicePack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,17 @@ interface SpeechSynthesisEngine {
 
     /** Returns the engine's current character offset within the active sentence (API 26+ on Android TTS). */
     fun currentCharOffset(): Int = 0
+
+    /**
+     * Optional background pre-synthesis hint for the next sentence or dialogue segment so
+     * transitions between speakers and sentences play without synthesis pauses.
+     */
+    fun prefetch(
+        sentence: TtsSentence,
+        voiceId: String?,
+        rate: Float,
+        pitch: Float,
+    ) = Unit
 
     fun speak(
         sentence: TtsSentence,
@@ -733,11 +745,15 @@ class AndroidTtsEngine(
             val usable = localVoices.ifEmpty { allVoices }
             usable
                 .map { voice ->
+                    val meta = lookupAndroidVoiceMeta(voice.name)
                     TtsVoice(
                         id = voice.name,
                         name = voice.name,
                         locale = voice.locale.toLanguageTag(),
                         engine = TtsEngineType.ANDROID_TTS,
+                        gender = meta.gender,
+                        description = meta.description,
+                        traits = meta.traits,
                     )
                 }.sortedBy { it.name }
         }.getOrDefault(emptyList())
@@ -1179,16 +1195,109 @@ open class OfflineVoicePackManager(
 
         val KOKORO_V1_1_SPEAKERS: List<OfflineVoiceSpeaker> =
             KOKORO_V1_1_SPEAKER_CODES.mapIndexed { sid, code ->
-                val (label, locale) =
+                val (label, locale, gender, description, traits) =
                     when {
-                        code == "af_maple" -> "Kokoro · Maple (US Female)" to "en-US"
-                        code == "af_sol" -> "Kokoro · Sol (US Female)" to "en-US"
-                        code == "bf_vale" -> "Kokoro · Vale (UK Female)" to "en-GB"
-                        code.startsWith("zf_") -> "Kokoro · Chinese Female ${code.removePrefix("zf_")} ($code)" to "zh-CN"
-                        code.startsWith("zm_") -> "Kokoro · Chinese Male ${code.removePrefix("zm_")} ($code)" to "zh-CN"
-                        else -> "Kokoro · $code" to "zh-CN"
+                        code == "af_maple" ->
+                            VoiceSpec(
+                                label = "Kokoro · Maple (US Female)",
+                                locale = "en-US",
+                                gender = TtsVoiceGender.FEMALE,
+                                description = "Warm, expressive US English female narrator",
+                                traits = setOf("warm", "adult"),
+                            )
+                        code == "af_sol" ->
+                            VoiceSpec(
+                                label = "Kokoro · Sol (US Female)",
+                                locale = "en-US",
+                                gender = TtsVoiceGender.FEMALE,
+                                description = "Bright, clear US English female voice",
+                                traits = setOf("bright", "crisp", "young"),
+                            )
+                        code == "bf_vale" ->
+                            VoiceSpec(
+                                label = "Kokoro · Vale (UK Female)",
+                                locale = "en-GB",
+                                gender = TtsVoiceGender.FEMALE,
+                                description = "Calm, refined British English female voice",
+                                traits = setOf("calm", "soft", "adult"),
+                            )
+                        code.startsWith("zf_") -> {
+                            val num = code.removePrefix("zf_").toIntOrNull() ?: sid
+                            val (styleDesc, styleTraits) =
+                                when (num % 4) {
+                                    0 -> "Warm, steady Mandarin female voice" to setOf("warm", "adult")
+                                    1 -> "Bright, youthful Mandarin female voice" to setOf("bright", "young")
+                                    2 -> "Soft, gentle Mandarin female voice" to setOf("soft", "adult")
+                                    else -> "Crisp, clear Mandarin female voice" to setOf("crisp", "young")
+                                }
+                            VoiceSpec(
+                                label = "Kokoro · Chinese Female ${code.removePrefix("zf_")} ($code)",
+                                locale = "zh-CN",
+                                gender = TtsVoiceGender.FEMALE,
+                                description = styleDesc,
+                                traits = styleTraits,
+                            )
+                        }
+                        code.startsWith("zm_") -> {
+                            val num = code.removePrefix("zm_").toIntOrNull() ?: sid
+                            val (styleDesc, styleTraits) =
+                                when (num % 4) {
+                                    0 -> "Deep, grounded Mandarin male voice" to setOf("deep", "adult")
+                                    1 -> "Clear, youthful Mandarin male voice" to setOf("crisp", "young")
+                                    2 -> "Warm, measured Mandarin male voice" to setOf("warm", "elder")
+                                    else -> "Calm, resonant Mandarin male voice" to setOf("deep", "elder")
+                                }
+                            VoiceSpec(
+                                label = "Kokoro · Chinese Male ${code.removePrefix("zm_")} ($code)",
+                                locale = "zh-CN",
+                                gender = TtsVoiceGender.MALE,
+                                description = styleDesc,
+                                traits = styleTraits,
+                            )
+                        }
+                        else ->
+                            VoiceSpec(
+                                label = "Kokoro · $code",
+                                locale = "zh-CN",
+                                gender = TtsVoiceGender.UNKNOWN,
+                                description = "Kokoro-82M neural voice",
+                                traits = emptySet(),
+                            )
                     }
-                OfflineVoiceSpeaker(sid = sid, code = code, displayName = label, locale = locale)
+                OfflineVoiceSpeaker(
+                    sid = sid,
+                    code = code,
+                    displayName = label,
+                    locale = locale,
+                    gender = gender,
+                    description = description,
+                    traits = traits,
+                )
+            }
+
+        private data class VoiceSpec(
+            val label: String,
+            val locale: String,
+            val gender: TtsVoiceGender,
+            val description: String,
+            val traits: Set<String>,
+        )
+
+        fun packMetadata(packId: String): Triple<TtsVoiceGender, String?, Set<String>> =
+            when (packId) {
+                "piper-en-us-lessac-medium" ->
+                    Triple(
+                        TtsVoiceGender.FEMALE,
+                        "Balanced, natural US English narrator",
+                        setOf("warm", "crisp", "adult"),
+                    )
+                "matcha-zh-en" ->
+                    Triple(
+                        TtsVoiceGender.FEMALE,
+                        "Smooth bilingual Chinese & English voice",
+                        setOf("calm", "soft", "adult"),
+                    )
+                else -> Triple(TtsVoiceGender.UNKNOWN, null, emptySet())
             }
 
         fun speakersForPack(packId: String): List<OfflineVoiceSpeaker> =
@@ -1226,19 +1335,77 @@ open class OfflineVoicePackManager(
     }
 }
 
+/** Curated metadata entry for known Android/Google TTS voice IDs. */
+internal data class CuratedVoiceMeta(
+    val gender: TtsVoiceGender = TtsVoiceGender.UNKNOWN,
+    val description: String? = null,
+    val traits: Set<String> = emptySet(),
+)
+
+/**
+ * Best-effort curated catalog for widely-installed Google TTS voice identifiers plus explicit
+ * name hints. Unrecognized system voices return [TtsVoiceGender.UNKNOWN] cleanly.
+ */
+internal fun lookupAndroidVoiceMeta(voiceName: String): CuratedVoiceMeta {
+    val lower = voiceName.lowercase(Locale.ROOT)
+    val curatedByCode: Map<String, CuratedVoiceMeta> =
+        mapOf(
+            // Google TTS US English
+            "en-us-x-sfg" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Clear US English female voice", setOf("crisp", "adult")),
+            "en-us-x-tpf" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Warm US English female voice", setOf("warm", "adult")),
+            "en-us-x-iob" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Bright US English female voice", setOf("bright", "young")),
+            "en-us-x-iog" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Soft US English female voice", setOf("soft", "adult")),
+            "en-us-x-tpc" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Steady US English female voice", setOf("warm", "adult")),
+            "en-us-x-tpd" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Clear US English male voice", setOf("crisp", "adult")),
+            "en-us-x-iol" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Deep US English male voice", setOf("deep", "adult")),
+            "en-us-x-iom" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Warm US English male voice", setOf("warm", "adult")),
+            // Google TTS UK English
+            "en-gb-x-gba" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Calm UK English female voice", setOf("soft", "adult")),
+            "en-gb-x-gbc" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Bright UK English female voice", setOf("bright", "young")),
+            "en-gb-x-rjs" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Clear UK English male voice", setOf("crisp", "adult")),
+            "en-gb-x-gbb" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Warm UK English male voice", setOf("warm", "adult")),
+            "en-gb-x-gbd" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Deep UK English male voice", setOf("deep", "elder")),
+            // Google TTS Mandarin Chinese
+            "cmn-cn-x-ccc" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Clear Mandarin female voice", setOf("crisp", "adult")),
+            "cmn-cn-x-ccd" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Steady Mandarin male voice", setOf("deep", "adult")),
+            "cmn-cn-x-cce" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Warm Mandarin male voice", setOf("warm", "adult")),
+            "cmn-cn-x-ssa" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Warm Mandarin female voice", setOf("warm", "adult")),
+            "cmn-tw-x-ctc" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Soft Taiwan Mandarin female voice", setOf("soft", "adult")),
+            "cmn-tw-x-ctd" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Warm Taiwan Mandarin male voice", setOf("warm", "adult")),
+            // Google TTS Japanese
+            "ja-jp-x-jab" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Clear Japanese female voice", setOf("crisp", "adult")),
+            "ja-jp-x-jac" to CuratedVoiceMeta(TtsVoiceGender.FEMALE, "Bright Japanese female voice", setOf("bright", "young")),
+            "ja-jp-x-jad" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Steady Japanese male voice", setOf("deep", "adult")),
+            "ja-jp-x-htm" to CuratedVoiceMeta(TtsVoiceGender.MALE, "Warm Japanese male voice", setOf("warm", "adult")),
+        )
+    for ((prefix, meta) in curatedByCode) {
+        if (lower.startsWith(prefix)) return meta
+    }
+    return when {
+        lower.contains("female") || lower.contains("_f_") ->
+            CuratedVoiceMeta(gender = TtsVoiceGender.FEMALE)
+        lower.contains("male") || lower.contains("_m_") ->
+            CuratedVoiceMeta(gender = TtsVoiceGender.MALE)
+        else -> CuratedVoiceMeta()
+    }
+}
+
 /** Individual speaker entry within a multi-speaker Sherpa-ONNX voice pack (e.g. Kokoro-82M v1.1). */
 data class OfflineVoiceSpeaker(
     val sid: Int,
     val code: String,
     val displayName: String,
     val locale: String,
+    val gender: TtsVoiceGender = TtsVoiceGender.UNKNOWN,
+    val description: String? = null,
+    val traits: Set<String> = emptySet(),
 )
 
 /**
  * Offline Sherpa-ONNX synthesis engine adapter.
  * Synthesizes PCM audio via [SherpaOnnxRuntime] from an installed Piper/Kokoro-82M pack
- * and plays it through [PcmAudioPlayer] (`AudioTrack`), reporting an explicit error if the
- * native Sherpa-ONNX runtime or voice pack is unavailable.
+ * and plays it through [PcmAudioPlayer] (`AudioTrack`), with background 1-segment PCM prefetching
+ * to eliminate audible gaps between consecutive sentences and dialogue speaker switches.
  */
 class SherpaOnnxOfflineEngine(
     private val packManager: OfflineVoicePackManager,
@@ -1252,6 +1419,17 @@ class SherpaOnnxOfflineEngine(
     private var cancelled = false
 
     private var activeJob: Job? = null
+    private var prefetchJob: Job? = null
+
+    private data class PrefetchKey(
+        val packId: String,
+        val speakerId: Int,
+        val rateBits: Int,
+        val text: String,
+    )
+
+    private val prefetchLock = Any()
+    private val prefetchedAudio = LinkedHashMap<PrefetchKey, SynthesizedAudio>(4, 0.75f, true)
 
     override fun availableVoices(): List<TtsVoice> =
         packManager
@@ -1260,12 +1438,16 @@ class SherpaOnnxOfflineEngine(
             .flatMap { pack ->
                 val speakers = OfflineVoicePackManager.speakersForPack(pack.id)
                 if (speakers.isEmpty()) {
+                    val (gender, description, traits) = OfflineVoicePackManager.packMetadata(pack.id)
                     listOf(
                         TtsVoice(
                             id = pack.id,
                             name = "${pack.name} (${pack.modelFamily})",
                             locale = pack.locale,
                             engine = TtsEngineType.SHERPA_ONNX,
+                            gender = gender,
+                            description = description,
+                            traits = traits,
                         ),
                     )
                 } else {
@@ -1275,10 +1457,51 @@ class SherpaOnnxOfflineEngine(
                             name = speaker.displayName,
                             locale = speaker.locale,
                             engine = TtsEngineType.SHERPA_ONNX,
+                            gender = speaker.gender,
+                            description = speaker.description,
+                            traits = speaker.traits,
                         )
                     }
                 }
             }
+
+    override fun prefetch(
+        sentence: TtsSentence,
+        voiceId: String?,
+        rate: Float,
+        pitch: Float,
+    ) {
+        if (sentence.text.isBlank() || !runtime.isAvailable()) return
+        val (requestedPackId, speakerId) = OfflineVoicePackManager.parseVoiceId(voiceId)
+        val installed =
+            packManager.catalog().firstOrNull {
+                it.isInstalled && (requestedPackId == null || it.id == requestedPackId)
+            } ?: return
+        val key =
+            PrefetchKey(
+                packId = installed.id,
+                speakerId = speakerId,
+                rateBits = rate.toBits(),
+                text = sentence.text,
+            )
+        synchronized(prefetchLock) {
+            if (prefetchedAudio.containsKey(key)) return
+        }
+        prefetchJob?.cancel()
+        prefetchJob =
+            scope.launch {
+                runCatching {
+                    val audio = runtime.synthesize(installed, sentence.text, rate, speakerId)
+                    synchronized(prefetchLock) {
+                        prefetchedAudio[key] = audio
+                        while (prefetchedAudio.size > MAX_PREFETCH_ENTRIES) {
+                            val oldest = prefetchedAudio.keys.firstOrNull() ?: break
+                            prefetchedAudio.remove(oldest)
+                        }
+                    }
+                }
+            }
+    }
 
     override fun speak(
         sentence: TtsSentence,
@@ -1288,7 +1511,7 @@ class SherpaOnnxOfflineEngine(
         onFinished: () -> Unit,
         onError: (String) -> Unit,
     ) {
-        stop()
+        stopActivePlaybackOnly()
         cancelled = false
         val (requestedPackId, speakerId) = OfflineVoicePackManager.parseVoiceId(voiceId)
         val installed =
@@ -1303,10 +1526,18 @@ class SherpaOnnxOfflineEngine(
             onError("Sherpa-ONNX native runtime is not installed in this build; switch to Android TTS")
             return
         }
+        val key =
+            PrefetchKey(
+                packId = installed.id,
+                speakerId = speakerId,
+                rateBits = rate.toBits(),
+                text = sentence.text,
+            )
         activeJob =
             scope.launch {
                 try {
-                    val audio = runtime.synthesize(installed, sentence.text, rate, speakerId)
+                    val cached = synchronized(prefetchLock) { prefetchedAudio.remove(key) }
+                    val audio = cached ?: runtime.synthesize(installed, sentence.text, rate, speakerId)
                     if (cancelled) return@launch
                     pcmPlayer.play(audio) { cancelled }
                     if (!cancelled) {
@@ -1320,15 +1551,26 @@ class SherpaOnnxOfflineEngine(
             }
     }
 
-    override fun stop() {
+    private fun stopActivePlaybackOnly() {
         cancelled = true
         activeJob?.cancel()
         activeJob = null
         pcmPlayer.stop()
     }
 
+    override fun stop() {
+        stopActivePlaybackOnly()
+        prefetchJob?.cancel()
+        prefetchJob = null
+        synchronized(prefetchLock) { prefetchedAudio.clear() }
+    }
+
     override fun release() {
         stop()
         runtime.release()
+    }
+
+    companion object {
+        private const val MAX_PREFETCH_ENTRIES = 3
     }
 }

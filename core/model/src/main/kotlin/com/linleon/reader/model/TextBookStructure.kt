@@ -426,6 +426,18 @@ interface LocalLlmAdvisor {
             success = false,
             errorMessage = "No local AI model installed.",
         )
+
+    suspend fun profileBookCast(
+        dialogueSnippets: List<String>,
+        candidates: List<CastEvidenceCandidate>,
+        languageHint: String,
+        backendOverride: LocalAiBackend = LocalAiBackend.AUTO,
+        modelIdOverride: String? = null,
+    ): CastProfileResult =
+        CastProfileResult(
+            success = false,
+            errorMessage = "No local AI model installed.",
+        )
 }
 
 /** Persistence contract for per-book heading detection rules and undo history. */

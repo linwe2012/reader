@@ -6,12 +6,17 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.linleon.reader.model.CastCharacterProfile
+import com.linleon.reader.model.CastEvidenceCandidate
+import com.linleon.reader.model.CastProfileResult
 import com.linleon.reader.model.DetectedHeading
+import com.linleon.reader.model.DialogueAgeGroup
 import com.linleon.reader.model.DialogueBatchItem
 import com.linleon.reader.model.DialogueBatchResult
 import com.linleon.reader.model.DialogueGender
 import com.linleon.reader.model.DialogueQuoteAttribution
 import com.linleon.reader.model.DialogueTone
+import com.linleon.reader.model.DialogueVoiceTimbre
 import com.linleon.reader.model.LlmSuggestionResult
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiBackend
@@ -204,6 +209,200 @@ class CompositeLocalLlmAdvisor(
             LocalAiBackend.AUTO, LocalAiBackend.OFF ->
                 DialogueBatchResult(success = false, errorMessage = "TTS AI is turned off.")
         }
+    }
+
+    override suspend fun profileBookCast(
+        dialogueSnippets: List<String>,
+        candidates: List<CastEvidenceCandidate>,
+        languageHint: String,
+        backendOverride: LocalAiBackend,
+        modelIdOverride: String?,
+    ): CastProfileResult {
+        if (dialogueSnippets.isEmpty() && candidates.isEmpty()) {
+            return CastProfileResult(success = true)
+        }
+        if (backendOverride == LocalAiBackend.OFF) {
+            return CastProfileResult(success = false, errorMessage = "TTS AI is turned off.")
+        }
+        val status = modelStore.availability(backendOverride, modelIdOverride)
+        if (!status.isAvailable) {
+            return CastProfileResult(
+                success = false,
+                errorMessage = status.detail.ifBlank { "No local AI model is ready." },
+            )
+        }
+        val prompt = buildCastProfilePrompt(dialogueSnippets, candidates, languageHint)
+        return when (status.activeBackend) {
+            LocalAiBackend.LITERT_LM -> {
+                val modelFile = modelStore.getInstalledModelFile(modelIdOverride)
+                if (modelFile == null) {
+                    CastProfileResult(success = false, errorMessage = "Selected TTS AI model file is missing.")
+                } else {
+                    profileCastWithLiteRtLm(modelFile, status.activeLabel, prompt)
+                }
+            }
+            LocalAiBackend.AICORE -> profileCastWithAiCore(status.activeLabel, prompt)
+            LocalAiBackend.AUTO, LocalAiBackend.OFF ->
+                CastProfileResult(success = false, errorMessage = "TTS AI is turned off.")
+        }
+    }
+
+    private suspend fun profileCastWithLiteRtLm(
+        modelFile: File,
+        backendLabel: String,
+        prompt: String,
+    ): CastProfileResult =
+        engineMutex.withLock {
+            withContext(inferenceDispatcher) {
+                try {
+                    val engine = getOrCreateEngineLocked(modelFile)
+                    val conversationConfig =
+                        ConversationConfig(
+                            systemInstruction = Contents.of(CAST_PROFILE_SYSTEM_INSTRUCTION),
+                            samplerConfig =
+                                SamplerConfig(
+                                    topK = TRANSLATION_TOP_K,
+                                    topP = TRANSLATION_TOP_P,
+                                    temperature = DIALOGUE_TEMPERATURE,
+                                ),
+                        )
+                    val rawOutput =
+                        engine.createConversation(conversationConfig).use { conversation ->
+                            conversation.sendMessage(prompt).toString()
+                        }
+                    val parsed = parseCastProfileOutput(stripReasoningBlocks(rawOutput))
+                    CastProfileResult(
+                        success = parsed.isNotEmpty(),
+                        profiles = parsed,
+                        backendUsed = backendLabel,
+                    )
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Throwable) {
+                    CastProfileResult(
+                        success = false,
+                        backendUsed = backendLabel,
+                        errorMessage = ex.message ?: "Cast profiling failed.",
+                    )
+                }
+            }
+        }
+
+    private suspend fun profileCastWithAiCore(
+        backendLabel: String,
+        prompt: String,
+    ): CastProfileResult =
+        withContext(inferenceDispatcher) {
+            try {
+                val clazz = Class.forName("com.google.mlkit.genai.prompt.Generation")
+                val client =
+                    clazz.getMethod("getClient").invoke(null)
+                        ?: return@withContext CastProfileResult(success = false, backendUsed = backendLabel)
+                val generate = client.javaClass.getMethod("generateContent", String::class.java)
+                val future = generate.invoke(client, "$CAST_PROFILE_SYSTEM_INSTRUCTION\n\n$prompt")
+                val response = future?.javaClass?.getMethod("get")?.invoke(future)
+                val extracted = stripReasoningBlocks(extractAiCoreText(response))
+                val parsed = parseCastProfileOutput(extracted)
+                CastProfileResult(
+                    success = parsed.isNotEmpty(),
+                    profiles = parsed,
+                    backendUsed = backendLabel,
+                )
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                CastProfileResult(
+                    success = false,
+                    backendUsed = backendLabel,
+                    errorMessage = ex.message ?: "System AI cast profiling failed.",
+                )
+            }
+        }
+
+    private fun buildCastProfilePrompt(
+        dialogueSnippets: List<String>,
+        candidates: List<CastEvidenceCandidate>,
+        languageHint: String,
+    ): String =
+        buildString {
+            append("Book language: ").append(languageHint.ifBlank { "auto" }).append("\n\n")
+            if (candidates.isNotEmpty()) {
+                append("Candidate characters and context excerpts:\n")
+                for (c in candidates.take(8)) {
+                    append("- ").append(c.name).append(":\n")
+                    for (snippet in c.snippets.take(3)) {
+                        append("  ").append(snippet.take(260)).append('\n')
+                    }
+                }
+                append('\n')
+            }
+            if (dialogueSnippets.isNotEmpty()) {
+                append("Dialogue excerpts:\n")
+                for (snippet in dialogueSnippets.take(14)) {
+                    append("- ").append(snippet.take(260)).append('\n')
+                }
+                append('\n')
+            }
+            append(
+                "Output one line per recurring speaking character: " +
+                    "name|aliases_comma_or_empty|M/F/U|child/young/adult/elder/unknown|warm/bright/deep/soft/crisp/neutral|pitchBias(-0.15..0.15)",
+            )
+        }
+
+    private fun parseCastProfileOutput(raw: String): List<CastCharacterProfile> {
+        val out = mutableListOf<CastCharacterProfile>()
+        for (line in raw.lineSequence()) {
+            val trimmed = line.trim().trimStart('-', '*', ' ')
+            if (trimmed.isEmpty() || '|' !in trimmed) continue
+            val parts = trimmed.split('|').map { it.trim() }
+            if (parts.size < 3) continue
+            val name = parts[0].trim('"', '\'', '“', '”', '「', '」')
+            if (name.isBlank() || name.equals("name", ignoreCase = true)) continue
+            val aliases =
+                parts.getOrNull(1)
+                    .orEmpty()
+                    .split(',', '、', ';')
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() && !it.equals("none", ignoreCase = true) && !it.equals("-", ignoreCase = true) }
+            val gender =
+                when (parts.getOrNull(2).orEmpty().uppercase(java.util.Locale.ROOT)) {
+                    "M", "MALE", "男" -> DialogueGender.MALE
+                    "F", "FEMALE", "女" -> DialogueGender.FEMALE
+                    else -> DialogueGender.UNKNOWN
+                }
+            val ageGroup =
+                when (parts.getOrNull(3).orEmpty().lowercase(java.util.Locale.ROOT)) {
+                    "child", "kid" -> DialogueAgeGroup.CHILD
+                    "young", "teen", "youth" -> DialogueAgeGroup.YOUNG
+                    "adult" -> DialogueAgeGroup.ADULT
+                    "elder", "old", "senior" -> DialogueAgeGroup.ELDER
+                    else -> DialogueAgeGroup.UNKNOWN
+                }
+            val timbre =
+                when (parts.getOrNull(4).orEmpty().lowercase(java.util.Locale.ROOT)) {
+                    "warm" -> DialogueVoiceTimbre.WARM
+                    "bright" -> DialogueVoiceTimbre.BRIGHT
+                    "deep" -> DialogueVoiceTimbre.DEEP
+                    "soft", "gentle" -> DialogueVoiceTimbre.SOFT
+                    "crisp", "clear" -> DialogueVoiceTimbre.CRISP
+                    else -> DialogueVoiceTimbre.NEUTRAL
+                }
+            val pitchBias =
+                parts.getOrNull(5)
+                    ?.toFloatOrNull()
+                    ?.coerceIn(-0.15f, 0.15f)
+                    ?: 0f
+            out +=
+                CastCharacterProfile(
+                    canonicalName = name,
+                    aliases = aliases,
+                    gender = gender,
+                    ageGroup = ageGroup,
+                    timbre = timbre,
+                    pitchBias = pitchBias,
+                )
+        }
+        return out.distinctBy { it.canonicalName.lowercase(java.util.Locale.ROOT) }
     }
 
     private suspend fun analyzeDialogueWithLiteRtLm(
@@ -539,6 +738,12 @@ class CompositeLocalLlmAdvisor(
                 "Infer speaker name, gender (M, F, or U), and tone (neutral, calm, excited, angry, whisper, sad). " +
                 "Reuse names from the known cast whenever possible. " +
                 "Reply ONLY with lines formatted as id|speaker|M/F/U|tone and nothing else."
+        private const val CAST_PROFILE_SYSTEM_INSTRUCTION =
+            "You extract recurring speaking characters from novel excerpts and infer their voice profile for audiobook casting. " +
+                "Use the character's original name in the book's language. " +
+                "Reply ONLY with pipe-delimited lines formatted as " +
+                "name|aliases_comma_or_empty|M/F/U|child/young/adult/elder/unknown|warm/bright/deep/soft/crisp/neutral|pitchBias " +
+                "and nothing else."
         private val THINK_TAG_REGEX = Regex("<think>[\\s\\S]*?</think>\\s*", RegexOption.IGNORE_CASE)
         private val chineseChapterRegex =
             Regex("^[ \\t]*(?:第[0-9一二三四五六七八九十百千万零〇两]+[章节回卷部篇]|序章|尾声|楔子).*$")

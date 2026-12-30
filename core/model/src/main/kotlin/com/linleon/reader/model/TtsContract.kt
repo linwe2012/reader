@@ -15,12 +15,22 @@ enum class TtsPlaybackState {
     ERROR,
 }
 
+/** Known or inferred voice gender for filtering and automatic character casting. */
+enum class TtsVoiceGender {
+    UNKNOWN,
+    FEMALE,
+    MALE,
+}
+
 /** Selectable voice exposed by Android TTS or an offline voice pack. */
 data class TtsVoice(
     val id: String,
     val name: String,
     val locale: String,
     val engine: TtsEngineType,
+    val gender: TtsVoiceGender = TtsVoiceGender.UNKNOWN,
+    val description: String? = null,
+    val traits: Set<String> = emptySet(),
 )
 
 /** Downloadable offline neural voice pack (Piper / Kokoro-82M) stored in private storage. */

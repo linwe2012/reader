@@ -58,6 +58,7 @@ import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsUiState
 import com.linleon.reader.model.TtsVoice
+import com.linleon.reader.model.TtsVoiceGender
 import java.util.Locale
 import com.linleon.reader.core.ui.R as UiR
 
@@ -201,7 +202,14 @@ internal fun formatTtsVoices(
                 append(groupLabel).append(' ')
                 append(voice.locale).append(' ')
                 append(voice.name).append(' ')
-                append(kind.name)
+                append(kind.name).append(' ')
+                if (voice.gender != TtsVoiceGender.UNKNOWN) {
+                    append(voice.gender.name).append(' ')
+                }
+                voice.description?.let { append(it).append(' ') }
+                if (voice.traits.isNotEmpty()) {
+                    append(voice.traits.joinToString(" "))
+                }
             }.lowercase(Locale.ROOT)
         FormattedTtsVoice(
             voice = voice,
@@ -293,6 +301,7 @@ internal fun TtsVoicePickerDialog(
     formattedVoices: List<FormattedTtsVoice>,
     prioritizedLanguages: List<TtsLanguageGroup>,
     chrome: QuietChromeTokens,
+    initialGenderFilter: TtsVoiceGender? = null,
     onSelectLanguage: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onPreviewVoice: ((String) -> Unit)? = null,
@@ -301,6 +310,23 @@ internal fun TtsVoicePickerDialog(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableIntStateOf(0) } // 0 = All, 1 = Offline only
+    val hasGenderMetadata =
+        remember(formattedVoices) {
+            formattedVoices.any { it.voice.gender != TtsVoiceGender.UNKNOWN }
+        }
+    var genderFilter by remember(initialGenderFilter, hasGenderMetadata) {
+        val initial =
+            if (!hasGenderMetadata) {
+                0
+            } else {
+                when (initialGenderFilter) {
+                    TtsVoiceGender.FEMALE -> 1
+                    TtsVoiceGender.MALE -> 2
+                    else -> 0
+                }
+            }
+        mutableIntStateOf(initial)
+    }
     var activeLangTag by remember(state.selectedLanguageTag, prioritizedLanguages) {
         val initial =
             state.selectedLanguageTag
@@ -315,14 +341,20 @@ internal fun TtsVoicePickerDialog(
     val offlineBadge = stringResource(UiR.string.tts_badge_offline)
     val networkBadge = stringResource(UiR.string.tts_badge_network)
     val defaultBadge = stringResource(UiR.string.tts_badge_default)
+    val femaleBadge = stringResource(UiR.string.tts_gender_female)
+    val maleBadge = stringResource(UiR.string.tts_gender_male)
 
     val visibleVoices =
-        remember(formattedVoices, activeLangTag, searchQuery, filterMode) {
+        remember(formattedVoices, activeLangTag, searchQuery, filterMode, genderFilter) {
             val needle = searchQuery.trim().lowercase(Locale.ROOT)
             formattedVoices
                 .asSequence()
                 .filter { item ->
                     if (filterMode == 1 && item.kind == TtsVoiceKind.NETWORK) return@filter false
+                    when (genderFilter) {
+                        1 -> if (item.voice.gender != TtsVoiceGender.FEMALE) return@filter false
+                        2 -> if (item.voice.gender != TtsVoiceGender.MALE) return@filter false
+                    }
                     if (needle.isNotBlank()) {
                         needle in item.searchKey
                     } else if (activeLangTag.isNotBlank()) {
@@ -392,6 +424,20 @@ internal fun TtsVoicePickerDialog(
                 onSelect = { filterMode = it },
                 chrome = chrome,
             )
+
+            if (hasGenderMetadata) {
+                QuietSegmentedControl(
+                    items =
+                        listOf(
+                            stringResource(UiR.string.tts_gender_all),
+                            femaleBadge,
+                            maleBadge,
+                        ),
+                    selectedIndex = genderFilter,
+                    onSelect = { genderFilter = it },
+                    chrome = chrome,
+                )
+            }
 
             if (prioritizedLanguages.isNotEmpty() && searchQuery.isBlank()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -563,6 +609,27 @@ internal fun TtsVoicePickerDialog(
                                             color = if (item.kind == TtsVoiceKind.NETWORK) chrome.inkMuted else chrome.accent,
                                         )
                                     }
+                                    if (item.voice.gender != TtsVoiceGender.UNKNOWN) {
+                                        val genderLabel =
+                                            when (item.voice.gender) {
+                                                TtsVoiceGender.FEMALE -> femaleBadge
+                                                TtsVoiceGender.MALE -> maleBadge
+                                                TtsVoiceGender.UNKNOWN -> ""
+                                            }
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(chrome.groupBg)
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        ) {
+                                            Text(
+                                                text = genderLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = chrome.inkMuted,
+                                            )
+                                        }
+                                    }
                                     val meta =
                                         listOfNotNull(
                                             item.voice.locale.takeIf { it.isNotBlank() },
@@ -580,6 +647,15 @@ internal fun TtsVoicePickerDialog(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                }
+                                item.voice.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = chrome.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                             if (onPreviewVoice != null) {

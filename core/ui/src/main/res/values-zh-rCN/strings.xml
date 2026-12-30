@@ -591,6 +591,9 @@
     <string name="tts_search_voices_placeholder">搜索语言或语音…</string>
     <string name="tts_filter_all">全部</string>
     <string name="tts_filter_offline">离线</string>
+    <string name="tts_gender_all">全部音色</string>
+    <string name="tts_gender_female">女声</string>
+    <string name="tts_gender_male">男声</string>
     <string name="tts_badge_offline">离线</string>
     <string name="tts_badge_network">在线</string>
     <string name="tts_badge_default">默认</string>

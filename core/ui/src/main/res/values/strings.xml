@@ -601,6 +601,9 @@
     <string name="tts_search_voices_placeholder">Search language or voice…</string>
     <string name="tts_filter_all">All</string>
     <string name="tts_filter_offline">Offline</string>
+    <string name="tts_gender_all">All voices</string>
+    <string name="tts_gender_female">Female</string>
+    <string name="tts_gender_male">Male</string>
     <string name="tts_badge_offline">Offline</string>
     <string name="tts_badge_network">Network</string>
     <string name="tts_badge_default">Default</string>

@@ -591,6 +591,9 @@
     <string name="tts_search_voices_placeholder">Buscar idioma o voz…</string>
     <string name="tts_filter_all">Todas</string>
     <string name="tts_filter_offline">Sin conexión</string>
+    <string name="tts_gender_all">Todas</string>
+    <string name="tts_gender_female">Mujer</string>
+    <string name="tts_gender_male">Hombre</string>
     <string name="tts_badge_offline">Sin conexión</string>
     <string name="tts_badge_network">En línea</string>
     <string name="tts_badge_default">Predeterminada</string>
