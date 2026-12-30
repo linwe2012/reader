@@ -347,6 +347,7 @@ internal fun ReaderSelectionHost(
                         )
                     }
 
+                val copyLabel = stringResource(android.R.string.copy)
                 var lastNonEmptySelected by remember(menu) { mutableStateOf(liveSelectedText) }
                 SideEffect {
                     if (liveSelectedText.isNotEmpty()) {
@@ -373,7 +374,7 @@ internal fun ReaderSelectionHost(
                             .filterIsInstance<TextContextMenuItem>()
                     return items.firstOrNull { it.key == TextContextMenuKeys.CopyKey }
                         ?: items.firstOrNull {
-                            it.label.equals(context.getString(android.R.string.copy), ignoreCase = true) ||
+                            it.label.equals(copyLabel, ignoreCase = true) ||
                                 it.label.equals("Copy", ignoreCase = true)
                         }
                 }
