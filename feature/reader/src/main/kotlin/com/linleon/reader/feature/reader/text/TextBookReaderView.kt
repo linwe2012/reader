@@ -1466,8 +1466,6 @@ fun TextBookReaderView(
                         }
                     }
 
-
-
                     LaunchedEffect(controller, pages, textWindow, pageLayoutReady) {
                         controller.jumpToLine = { line, charOffset, onlyIfOffscreen ->
                             if (!pageLayoutReady) {
