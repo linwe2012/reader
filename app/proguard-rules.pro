@@ -27,5 +27,10 @@
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -dontwarn com.k2fsa.sherpa.onnx.**
 
+# Google AI Edge LiteRT-LM JNI bindings for local on-device AI translation
+# (litertlm-android ships no consumer proguard rules; R8 strips methods resolved via JNI GetMethodID)
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+
 # Keep source file and line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable
