@@ -120,6 +120,7 @@ internal fun ReaderSelectionHost(
     }
     val context = LocalContext.current
     val realClipboard = LocalClipboard.current
+
     @Suppress("DEPRECATION")
     val realClipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
@@ -339,7 +340,11 @@ internal fun ReaderSelectionHost(
                     }
 
                 fun findCopyItem(): TextContextMenuItem? {
-                    val items = menu.dataProvider.data().components.filterIsInstance<TextContextMenuItem>()
+                    val items =
+                        menu.dataProvider
+                            .data()
+                            .components
+                            .filterIsInstance<TextContextMenuItem>()
                     return items.firstOrNull { it.key == TextContextMenuKeys.CopyKey }
                         ?: items.firstOrNull {
                             it.label.equals(context.getString(android.R.string.copy), ignoreCase = true) ||
