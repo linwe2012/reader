@@ -222,6 +222,7 @@ pub fn decode_chapter_layout(data: &[u8]) -> Result<ChapterLayoutExt, String> {
                     margin_start,
                     margin_end,
                     text_decoration,
+                    ..TypographyRecord::default()
                 });
             }
             RECORD_GROUP => {
@@ -505,6 +506,7 @@ mod tests {
                 margin_start: CssLength::absent(),
                 margin_end: CssLength::absent(),
                 text_decoration: 0,
+                ..TypographyRecord::default()
             }],
             groups: vec![GroupRecord {
                 group_id: 1,

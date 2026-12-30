@@ -6,8 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
-use reader_ir_core::codec::{encode_chapter, encode_manifest};
-use reader_ir_core::layout_codec::encode_chapter_layout;
+use reader_ir_core::codec::{encode_chapter_with_layout, encode_manifest};
 use reader_ir_core::render::{render_math_to_rgba_blob, render_svg_to_rgba_blob};
 use reader_ir_core::{BookFormatKind, MathFormat, OpenedBook, RendererCapabilities};
 
@@ -137,6 +136,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
     _class: JClass<'local>,
     handle: jlong,
     chapter_index: jint,
+    feature_mask: jint,
 ) -> JByteArray<'local> {
     if chapter_index < 0 {
         set_last_error("Negative chapter index");
@@ -149,47 +149,10 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             return JByteArray::default();
         }
     };
+    let mask = feature_mask.max(0) as u32;
     let bytes = match book_arc.lock() {
-        Ok(mut book) => match book.load_chapter(chapter_index as u32) {
-            Ok(chapter) => encode_chapter(&chapter),
-            Err(e) => {
-                set_last_error(e);
-                return JByteArray::default();
-            }
-        },
-        Err(_) => {
-            set_last_error("Book lock poisoned");
-            return JByteArray::default();
-        }
-    };
-    env.byte_array_from_slice(&bytes).unwrap_or_default()
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeLoadChapterLayout<
-    'local,
->(
-    env: JNIEnv<'local>,
-    _class: JClass<'local>,
-    handle: jlong,
-    chapter_index: jint,
-    feature_mask: jint,
-) -> JByteArray<'local> {
-    if chapter_index < 0 || feature_mask <= 0 {
-        return JByteArray::default();
-    }
-    let book_arc = match get_book(handle) {
-        Ok(b) => b,
-        Err(e) => {
-            set_last_error(e);
-            return JByteArray::default();
-        }
-    };
-    let bytes = match book_arc.lock() {
-        Ok(mut book) => match book.load_chapter_with_layout(chapter_index as u32, feature_mask as u32)
-        {
-            Ok((_chapter, Some(ext))) => encode_chapter_layout(&ext),
-            Ok((_chapter, None)) => return JByteArray::default(),
+        Ok(mut book) => match book.load_chapter_with_layout(chapter_index as u32, mask) {
+            Ok((chapter, layout)) => encode_chapter_with_layout(&chapter, layout.as_ref()),
             Err(e) => {
                 set_last_error(e);
                 return JByteArray::default();

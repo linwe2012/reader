@@ -178,6 +178,7 @@ import com.linleon.reader.model.GestureResolver
 import com.linleon.reader.model.IrBorderStyleKind
 import com.linleon.reader.model.IrCssLength
 import com.linleon.reader.model.IrCssLengthUnit
+import com.linleon.reader.model.IrFontFamilyKind
 import com.linleon.reader.model.IrImageSizeRecord
 import com.linleon.reader.model.IrLayoutGroupKind
 import com.linleon.reader.model.IrMathFormat
@@ -1586,6 +1587,7 @@ fun TextBookReaderView(
                                             headingBold = settings.headingBold,
                                             wrapCodeBlocks = settings.wrapCodeBlocks,
                                             headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                            respectPublisherStyles = settings.publisherStyles,
                                             chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
                                             chapterTitleBottomMarginLines =
                                                 settings.sanitizedChapterTitleBottomMarginLines,
@@ -2269,6 +2271,7 @@ fun TextBookReaderView(
                                         headingBold = settings.headingBold,
                                         wrapCodeBlocks = settings.wrapCodeBlocks,
                                         headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                        respectPublisherStyles = settings.publisherStyles,
                                         chapterTitleTopMarginLines = settings.sanitizedChapterTitleTopMarginLines,
                                         chapterTitleBottomMarginLines = settings.sanitizedChapterTitleBottomMarginLines,
                                         annotations = annotationsByLine[block.lineIndex].orEmpty(),
@@ -2394,6 +2397,7 @@ fun TextBookReaderView(
                 headingBold = settings.headingBold,
                 wrapCodeBlocks = settings.wrapCodeBlocks,
                 headingSizeScale = settings.sanitizedHeadingSizeScale,
+                respectPublisherStyles = settings.publisherStyles,
                 chineseScriptMode = settings.chineseScriptMode,
                 isUsingNativeIrEngine = isUsingNativeIrEngine,
                 irImageLoader = irImageLoader,
@@ -2582,6 +2586,7 @@ private fun FootnotePreviewPopup(
     headingBold: Boolean,
     wrapCodeBlocks: Boolean = false,
     headingSizeScale: Float,
+    respectPublisherStyles: Boolean = true,
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode,
     isUsingNativeIrEngine: Boolean,
     irImageLoader: (suspend (String) -> Bitmap?)?,
@@ -2652,6 +2657,7 @@ private fun FootnotePreviewPopup(
                             headingBold = headingBold,
                             wrapCodeBlocks = wrapCodeBlocks,
                             headingSizeScale = headingSizeScale,
+                            respectPublisherStyles = respectPublisherStyles,
                             chineseScriptMode = chineseScriptMode,
                             isUsingNativeIrEngine = isUsingNativeIrEngine,
                             irImageLoader = irImageLoader,
@@ -2865,6 +2871,7 @@ private fun SingleBlockView(
     headingBold: Boolean,
     wrapCodeBlocks: Boolean = false,
     headingSizeScale: Float,
+    respectPublisherStyles: Boolean = true,
     chapterTitleTopMarginLines: Float = ReaderSettings.DEFAULT_CHAPTER_TITLE_TOP_MARGIN_LINES,
     chapterTitleBottomMarginLines: Float = ReaderSettings.DEFAULT_CHAPTER_TITLE_BOTTOM_MARGIN_LINES,
     annotations: List<TextInlineAnnotation> = emptyList(),
@@ -3008,7 +3015,8 @@ private fun SingleBlockView(
                         fontWeight = if (headingBold) FontWeight.Bold else bodyStyle.fontWeight,
                         lineHeight = (baseFontSizeSp * scale * 1.28f).sp,
                     )
-                val resolvedHeadingStyle = applyTypographyToTextStyle(baseHeadingStyle, block.typography, baseFontSizeSp)
+                val resolvedHeadingStyle =
+                    applyTypographyToTextStyle(baseHeadingStyle, block.typography, baseFontSizeSp, respectPublisherStyles)
                 RichInlineText(
                     text = block.text,
                     spans = block.spans,
@@ -3085,7 +3093,8 @@ private fun SingleBlockView(
                     } else {
                         bodyStyle.copy(color = textColor, textAlign = paragraphAlign)
                     }
-                val resolvedStyle = applyTypographyToTextStyle(captionAwareBase, block.typography, baseFontSizeSp)
+                val resolvedStyle =
+                    applyTypographyToTextStyle(captionAwareBase, block.typography, baseFontSizeSp, respectPublisherStyles)
                 val effectiveTextColor = if (isCaption) accentColor else textColor
                 RichInlineText(
                     text = block.text,
@@ -3116,7 +3125,8 @@ private fun SingleBlockView(
                 )
             }
             is TextBlock.ListItem -> {
-                val resolvedListStyle = applyTypographyToTextStyle(bodyStyle.copy(color = textColor), block.typography, baseFontSizeSp)
+                val resolvedListStyle =
+                    applyTypographyToTextStyle(bodyStyle.copy(color = textColor), block.typography, baseFontSizeSp, respectPublisherStyles)
                 Row(
                     modifier =
                         Modifier
@@ -3172,6 +3182,7 @@ private fun SingleBlockView(
                         bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
                         block.typography,
                         baseFontSizeSp,
+                        respectPublisherStyles,
                     )
                 RichInlineText(
                     text = block.text,
@@ -4928,21 +4939,52 @@ internal fun resolveCssLengthToSp(
     return raw.coerceIn(0f, maxSp).sp
 }
 
+internal fun resolvePublisherFontFamily(
+    kind: IrFontFamilyKind,
+    familyName: String,
+): FontFamily? {
+    val trimmed = familyName.trim()
+    if (trimmed.isNotEmpty()) {
+        val resolvedAndroid =
+            runCatching {
+                val tf = android.graphics.Typeface.create(trimmed, android.graphics.Typeface.NORMAL)
+                if (tf != null && tf != android.graphics.Typeface.DEFAULT) FontFamily(tf) else null
+            }.getOrNull()
+        if (resolvedAndroid != null) return resolvedAndroid
+    }
+    return when (kind) {
+        IrFontFamilyKind.SERIF -> FontFamily.Serif
+        IrFontFamilyKind.SANS_SERIF -> FontFamily.SansSerif
+        IrFontFamilyKind.MONOSPACE -> FontFamily.Monospace
+        IrFontFamilyKind.CURSIVE -> FontFamily.Cursive
+        IrFontFamilyKind.FANTASY -> FontFamily.Serif
+        IrFontFamilyKind.INHERIT -> null
+    }
+}
+
 internal fun applyTypographyToTextStyle(
     base: TextStyle,
     typography: IrTypographyRecord?,
     baseFontSizeSp: Float,
+    respectPublisherStyles: Boolean = true,
 ): TextStyle {
     if (typography == null || typography.presentFlags == 0) return base
     var effectiveFontSizeSp = if (base.fontSize.isSp) base.fontSize.value else baseFontSizeSp
     var fontSize = base.fontSize
+    // Publisher font-size acts as a relative multiplier on the user's chosen scale (baseFontSizeSp).
     if (typography.hasFlag(IrTypographyFlags.FONT_SIZE) && typography.fontSizeX100 > 0) {
         val scale = (typography.fontSizeX100 / 100f).coerceIn(0.65f, 2.4f)
         effectiveFontSizeSp = baseFontSizeSp * scale
         fontSize = effectiveFontSizeSp.sp
     }
+    val fontFamily =
+        if (respectPublisherStyles && typography.hasFlag(IrTypographyFlags.FONT_FAMILY)) {
+            resolvePublisherFontFamily(typography.fontFamilyKind, typography.fontFamilyName) ?: base.fontFamily
+        } else {
+            base.fontFamily
+        }
     var lineHeight = base.lineHeight
-    if (typography.hasFlag(IrTypographyFlags.LINE_HEIGHT)) {
+    if (respectPublisherStyles && typography.hasFlag(IrTypographyFlags.LINE_HEIGHT)) {
         val lh = typography.lineHeight
         lineHeight =
             when (lh.unit) {
@@ -4965,7 +5007,7 @@ internal fun applyTypographyToTextStyle(
         lineHeight = (effectiveFontSizeSp * baseRatio).sp
     }
     val fontWeight =
-        if (typography.hasFlag(IrTypographyFlags.FONT_WEIGHT) && typography.fontWeight > 0) {
+        if (respectPublisherStyles && typography.hasFlag(IrTypographyFlags.FONT_WEIGHT) && typography.fontWeight > 0) {
             FontWeight(typography.fontWeight.coerceIn(100, 900))
         } else {
             base.fontWeight
@@ -4980,7 +5022,7 @@ internal fun applyTypographyToTextStyle(
             base.fontStyle
         }
     val textAlign =
-        if (typography.hasFlag(IrTypographyFlags.TEXT_ALIGN)) {
+        if (respectPublisherStyles && typography.hasFlag(IrTypographyFlags.TEXT_ALIGN)) {
             when (typography.textAlign) {
                 IrTextAlign.START -> TextAlign.Start
                 IrTextAlign.CENTER -> TextAlign.Center
@@ -5023,6 +5065,7 @@ internal fun applyTypographyToTextStyle(
             base.textIndent
         }
     return base.copy(
+        fontFamily = fontFamily,
         fontSize = fontSize,
         lineHeight = lineHeight,
         fontWeight = fontWeight,

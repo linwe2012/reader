@@ -11,8 +11,8 @@
 //! - Strict memory/time bounds and path traversal / remote-fetch rejection.
 
 use crate::{
-    unsupported_layout_flags, BorderStyleKind, CssLength, CssLengthUnit, TextAlign,
-    WritingDirection,
+    unsupported_layout_flags, BorderStyleKind, CssLength, CssLengthUnit, FontFamilyKind,
+    TextAlign, WritingDirection,
 };
 
 pub const MAX_STYLESHEET_BYTES: usize = 256 * 1024;
@@ -550,13 +550,13 @@ struct CascadePriority {
     order: u32,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Cascaded<T: Copy> {
+#[derive(Debug, Clone)]
+struct Cascaded<T> {
     value: Option<T>,
     prio: CascadePriority,
 }
 
-impl<T: Copy> Default for Cascaded<T> {
+impl<T> Default for Cascaded<T> {
     fn default() -> Self {
         Self {
             value: None,
@@ -565,7 +565,7 @@ impl<T: Copy> Default for Cascaded<T> {
     }
 }
 
-impl<T: Copy> Cascaded<T> {
+impl<T> Cascaded<T> {
     fn set(&mut self, val: T, prio: CascadePriority) {
         if self.value.is_none() || prio >= self.prio {
             self.value = Some(val);
@@ -575,7 +575,7 @@ impl<T: Copy> Cascaded<T> {
 }
 
 /// Fully resolved computed style for an HTML element node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComputedStyle {
     // Inherited properties
     /// Computed font size relative to root `1.0` * 100 (e.g. `120` = `1.2em` of root).
@@ -583,6 +583,9 @@ pub struct ComputedStyle {
     pub font_size_explicit: bool,
     pub font_weight: Option<u16>,
     pub font_style_italic: Option<bool>,
+    pub font_family_kind: FontFamilyKind,
+    pub font_family_name: Option<String>,
+    pub font_family_explicit: bool,
     pub line_height: CssLength,
     pub text_align: Option<TextAlign>,
     pub text_indent: CssLength,
@@ -628,6 +631,9 @@ impl Default for ComputedStyle {
             font_size_explicit: false,
             font_weight: None,
             font_style_italic: None,
+            font_family_kind: FontFamilyKind::Inherit,
+            font_family_name: None,
+            font_family_explicit: false,
             line_height: CssLength::absent(),
             text_align: None,
             text_indent: CssLength::absent(),
@@ -769,6 +775,7 @@ pub fn resolve_element_style(
     let mut font_size = Cascaded::<RawFontSize>::default();
     let mut font_weight = Cascaded::<u16>::default();
     let mut font_style_italic = Cascaded::<bool>::default();
+    let mut font_family = Cascaded::<(FontFamilyKind, Option<String>)>::default();
     let mut line_height = Cascaded::<CssLength>::default();
     let mut raw_align = Cascaded::<RawAlign>::default();
     let mut text_indent = Cascaded::<CssLength>::default();
@@ -829,6 +836,11 @@ pub fn resolve_element_style(
                     "normal" => font_style_italic.set(false, prio),
                     _ => {}
                 },
+                "font-family" => {
+                    if let Some(parsed_ff) = parse_font_family(&d.value) {
+                        font_family.set(parsed_ff, prio);
+                    }
+                }
                 "line-height" => {
                     if let Some(lh) = parse_line_height(&val_lower) {
                         line_height.set(lh, prio);
@@ -1124,11 +1136,23 @@ pub fn resolve_element_style(
         resolved_border_style = BorderStyleKind::None;
     }
 
+    let (resolved_ff_kind, resolved_ff_name, ff_explicit) = match font_family.value {
+        Some((kind, name)) => (kind, name, true),
+        None => (
+            parent.font_family_kind,
+            parent.font_family_name.clone(),
+            parent.font_family_explicit,
+        ),
+    };
+
     ComputedStyle {
         font_size_x100: resolved_font_size,
         font_size_explicit,
         font_weight: font_weight.value.or(parent.font_weight),
         font_style_italic: font_style_italic.value.or(parent.font_style_italic),
+        font_family_kind: resolved_ff_kind,
+        font_family_name: resolved_ff_name,
+        font_family_explicit: ff_explicit,
         line_height: if line_height.value.is_some() {
             line_height.value.unwrap()
         } else {
@@ -1167,6 +1191,107 @@ pub fn resolve_element_style(
         border_color_argb: border_color.value.unwrap_or(0),
         background_color_argb: bg_color.value.unwrap_or(0),
         unsupported_flags,
+    }
+}
+
+fn parse_font_family(raw: &str) -> Option<(FontFamilyKind, Option<String>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if matches!(lower.as_str(), "inherit" | "initial" | "unset") {
+        return Some((FontFamilyKind::Inherit, None));
+    }
+
+    let mut primary_name: Option<String> = None;
+    let mut generic_kind = FontFamilyKind::Inherit;
+
+    for part in trimmed.split(',') {
+        let clean = part.trim().trim_matches('"').trim_matches('\'').trim();
+        if clean.is_empty() {
+            continue;
+        }
+        let clean_lower = clean.to_ascii_lowercase();
+        let matched_generic = match clean_lower.as_str() {
+            "serif" | "ui-serif" => Some(FontFamilyKind::Serif),
+            "sans-serif" | "sans" | "system-ui" | "ui-sans-serif" | "-apple-system"
+            | "blinkmacsystemfont" => Some(FontFamilyKind::SansSerif),
+            "monospace" | "mono" | "ui-monospace" => Some(FontFamilyKind::Monospace),
+            "cursive" => Some(FontFamilyKind::Cursive),
+            "fantasy" => Some(FontFamilyKind::Fantasy),
+            _ => None,
+        };
+        if let Some(kind) = matched_generic {
+            if generic_kind == FontFamilyKind::Inherit {
+                generic_kind = kind;
+            }
+        } else if primary_name.is_none() {
+            primary_name = Some(clean.to_string());
+        }
+    }
+
+    if generic_kind == FontFamilyKind::Inherit {
+        if let Some(ref name) = primary_name {
+            generic_kind = infer_generic_font_family(name);
+        }
+    }
+
+    if generic_kind == FontFamilyKind::Inherit && primary_name.is_none() {
+        None
+    } else {
+        Some((generic_kind, primary_name))
+    }
+}
+
+fn infer_generic_font_family(name: &str) -> FontFamilyKind {
+    let l = name.to_ascii_lowercase();
+    if l.contains("mono")
+        || l.contains("courier")
+        || l.contains("consolas")
+        || l.contains("menlo")
+        || l.contains("monaco")
+        || l.contains("code")
+    {
+        FontFamilyKind::Monospace
+    } else if l.contains("cursive")
+        || l.contains("script")
+        || l.contains("comic")
+        || l.contains("kaiti")
+        || l.contains("kai")
+    {
+        FontFamilyKind::Cursive
+    } else if l.contains("sans")
+        || l.contains("helvetica")
+        || l.contains("arial")
+        || l.contains("verdana")
+        || l.contains("roboto")
+        || l.contains("calibri")
+        || l.contains("futura")
+        || l.contains("avenir")
+        || l.contains("segoe")
+        || l.contains("myriad")
+        || l.contains("heiti")
+        || l.contains("pingfang")
+    {
+        FontFamilyKind::SansSerif
+    } else if l.contains("serif")
+        || l.contains("georgia")
+        || l.contains("times")
+        || l.contains("palatino")
+        || l.contains("garamond")
+        || l.contains("baskerville")
+        || l.contains("charter")
+        || l.contains("literata")
+        || l.contains("bookerly")
+        || l.contains("minion")
+        || l.contains("caslon")
+        || l.contains("cambria")
+        || l.contains("song")
+    {
+        FontFamilyKind::Serif
+    } else {
+        FontFamilyKind::Inherit
     }
 }
 

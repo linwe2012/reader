@@ -3,11 +3,11 @@ package com.linleon.reader.feature.reader.ir
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookIrBinaryCodec
 import com.linleon.reader.model.BookIrChapter
-import com.linleon.reader.model.BookIrLayoutCodec
 import com.linleon.reader.model.BookIrManifest
 import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.DetectedHeading
@@ -86,7 +86,6 @@ class NativeBookIrSession private constructor(
         }
 
     private val chapterCache = LruCache<Int, BookIrChapter>(CHAPTER_MEMORY_CACHE_COUNT)
-    private val chapterLayoutCache = LruCache<Int, IrChapterLayoutExt>(CHAPTER_MEMORY_CACHE_COUNT)
 
     @Volatile
     var lateFallbackReason: IrFallbackReason = IrFallbackReason.NONE
@@ -139,67 +138,43 @@ class NativeBookIrSession private constructor(
         return kotlin.math.abs(lineChapter - progChapter) <= 1
     }
 
-    /** Loads a single chapter from memory LRU, persistent disk RBIR cache, or Rust JNI. */
+    /**
+     * Loads a single RBIR v4 chapter (baseline + optional presentation sections) from memory LRU,
+     * persistent disk cache (`ch_<idx>_m<mask>.rbir`), or single-parse Rust JNI.
+     */
     fun loadChapterSync(chapterIndex: Int): BookIrChapter? {
         if (closed || chapterIndex !in manifest.chapters.indices) return null
         chapterCache.get(chapterIndex)?.let { cached ->
             recordLateFallbackIfNeeded(cached.fallbackReason, cached.fallbackDetail)
+            cached.layoutExt?.let { recordLateLayoutFlagsIfNeeded(it.unsupportedLayoutFlags) }
             return cached
         }
 
+        val tLoad = ColdLaunchPerf.nowMs()
         val chRef = manifest.chapters[chapterIndex]
-        val diskFile = chapterCacheDir?.let { File(it, "ch_${chRef.index}.rbir") }
+        val diskFile = chapterCacheDir?.let { File(it, "ch_${chRef.index}_m$requestedLayoutFeatures.rbir") }
         if (diskFile != null && diskFile.isFile) {
             val cachedBytes = runCatching { diskFile.readBytes() }.getOrNull()
-            val decoded = cachedBytes?.let { BookIrBinaryCodec.decodeChapter(it).getOrNull() }
+            val tDecode = ColdLaunchPerf.nowMs()
+            val decoded = cachedBytes?.let { BookIrBinaryCodec.decodeChapterFull(it, appliedLayoutFeatures).getOrNull() }
             if (decoded != null) {
-                chapterCache.put(chapterIndex, decoded)
-                recordLateFallbackIfNeeded(decoded.fallbackReason, decoded.fallbackDetail)
-                return decoded
-            }
-        }
-
-        val freshBytes =
-            synchronized(this) {
-                if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadChapter(handle, chRef.index)
-            } ?: return null
-
-        val decoded = BookIrBinaryCodec.decodeChapter(freshBytes).getOrNull() ?: return null
-        chapterCache.put(chapterIndex, decoded)
-        recordLateFallbackIfNeeded(decoded.fallbackReason, decoded.fallbackDetail)
-        if (diskFile != null) {
-            writeBytesAtomically(diskFile, freshBytes)
-        }
-        return decoded
-    }
-
-    /**
-     * Loads and validates the optional separately-framed RBEX layout extension for [chapterIndex],
-     * verifying chapter identity, block count, and baseline fingerprint before returning.
-     */
-    fun loadChapterLayoutSync(
-        chapterIndex: Int,
-        chapter: BookIrChapter,
-    ): IrChapterLayoutExt? {
-        if (closed || requestedLayoutFeatures == IrLayoutFeatures.NONE || chapterIndex !in manifest.chapters.indices) {
-            return null
-        }
-        chapterLayoutCache.get(chapterIndex)?.let { cached ->
-            if (isLayoutMatchingChapter(cached, chapter)) {
-                recordLateLayoutFlagsIfNeeded(cached.unsupportedLayoutFlags)
-                return cached
-            }
-        }
-
-        val chRef = manifest.chapters[chapterIndex]
-        val diskFile = chapterCacheDir?.let { File(it, "ch_${chRef.index}_m$requestedLayoutFeatures.rbex") }
-        if (diskFile != null && diskFile.isFile) {
-            val cachedBytes = runCatching { diskFile.readBytes() }.getOrNull()
-            val decoded = cachedBytes?.let { BookIrLayoutCodec.decode(it).getOrNull() }
-            if (decoded != null && isLayoutMatchingChapter(decoded, chapter)) {
-                chapterLayoutCache.put(chapterIndex, decoded)
-                recordLateLayoutFlagsIfNeeded(decoded.unsupportedLayoutFlags)
-                return decoded
+                val decodeMs = ColdLaunchPerf.nowMs() - tDecode
+                val chapter = decoded.chapter
+                chapterCache.put(chapterIndex, chapter)
+                recordLateFallbackIfNeeded(chapter.fallbackReason, chapter.fallbackDetail)
+                chapter.layoutExt?.let { recordLateLayoutFlagsIfNeeded(it.unsupportedLayoutFlags) }
+                runCatching {
+                    ColdLaunchPerf.mark("ir_chapter_load", "ch=$chapterIndex hit=disk ms=${ColdLaunchPerf.nowMs() - tLoad}")
+                    ColdLaunchPerf.mark("ir_v4_decode", "ch=$chapterIndex bytes=${cachedBytes.size} ms=$decodeMs")
+                    ColdLaunchPerf.mark(
+                        "ir_layout_ext",
+                        "ch=$chapterIndex mask=$appliedLayoutFeatures discarded=${decoded.discardedPresentationSections}",
+                    )
+                }
+                return chapter
+            } else {
+                // Delete corrupt or incompatible cached file and re-extract cleanly from Rust JNI.
+                runCatching { diskFile.delete() }
             }
         }
 
@@ -208,18 +183,29 @@ class NativeBookIrSession private constructor(
                 if (closed || handle == 0L) {
                     null
                 } else {
-                    NativeBookIrBridge.loadChapterLayoutSafely(handle, chRef.index, requestedLayoutFeatures)
+                    NativeBookIrBridge.nativeLoadChapter(handle, chRef.index, requestedLayoutFeatures)
                 }
             } ?: return null
 
-        val decoded = BookIrLayoutCodec.decode(freshBytes).getOrNull() ?: return null
-        if (!isLayoutMatchingChapter(decoded, chapter)) return null
-        chapterLayoutCache.put(chapterIndex, decoded)
-        recordLateLayoutFlagsIfNeeded(decoded.unsupportedLayoutFlags)
+        val tDecode = ColdLaunchPerf.nowMs()
+        val decoded = BookIrBinaryCodec.decodeChapterFull(freshBytes, appliedLayoutFeatures).getOrNull() ?: return null
+        val decodeMs = ColdLaunchPerf.nowMs() - tDecode
+        val chapter = decoded.chapter
+        chapterCache.put(chapterIndex, chapter)
+        recordLateFallbackIfNeeded(chapter.fallbackReason, chapter.fallbackDetail)
+        chapter.layoutExt?.let { recordLateLayoutFlagsIfNeeded(it.unsupportedLayoutFlags) }
         if (diskFile != null) {
             writeBytesAtomically(diskFile, freshBytes)
         }
-        return decoded
+        runCatching {
+            ColdLaunchPerf.mark("ir_chapter_load", "ch=$chapterIndex hit=jni ms=${ColdLaunchPerf.nowMs() - tLoad}")
+            ColdLaunchPerf.mark("ir_v4_decode", "ch=$chapterIndex bytes=${freshBytes.size} ms=$decodeMs")
+            ColdLaunchPerf.mark(
+                "ir_layout_ext",
+                "ch=$chapterIndex mask=$appliedLayoutFeatures discarded=${decoded.discardedPresentationSections}",
+            )
+        }
+        return chapter
     }
 
     private fun recordLateFallbackIfNeeded(
@@ -555,11 +541,12 @@ class NativeBookIrSession private constructor(
             val ch = loadChapterSync(idx) ?: continue
             loaded += idx to ch
             if (appliedLayoutFeatures != IrLayoutFeatures.NONE) {
-                loadChapterLayoutSync(idx, ch)?.let { ext ->
+                ch.layoutExt?.takeIf { isLayoutMatchingChapter(it, ch) }?.let { ext ->
                     layouts[ch.chapterIndex] = ext
                 }
             }
         }
+        val tBuild = ColdLaunchPerf.nowMs()
         val analyzed =
             buildWindowAnalyzedTextBook(
                 manifest = manifest,
@@ -569,6 +556,12 @@ class NativeBookIrSession private constructor(
                 chapterLayouts = layouts,
                 appliedFeatureMask = appliedLayoutFeatures,
             )
+        runCatching {
+            ColdLaunchPerf.mark(
+                "ir_block_build",
+                "chapters=${loaded.size} blocks=${analyzed.blocks.size} ms=${ColdLaunchPerf.nowMs() - tBuild}",
+            )
+        }
         val startLine = chapterStartLine(safeStart)
         val endLineExclusive = chapterEndLineExclusive(safeEnd)
         return TextBookWindow(
@@ -728,7 +721,6 @@ class NativeBookIrSession private constructor(
             }
             imageCache.evictAll()
             chapterCache.evictAll()
-            chapterLayoutCache.evictAll()
         }
     }
 
@@ -745,7 +737,7 @@ class NativeBookIrSession private constructor(
         private const val WINDOW_SHIFT_STEP = 2
         private const val MAX_WINDOW_CHAPTERS = 7
         private const val IR_CHAPTER_CACHE_DIR = "ir_chapters"
-        private const val IR_CACHE_VERSION = 3
+        private const val IR_CACHE_VERSION = 4
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
 

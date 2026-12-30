@@ -64,6 +64,23 @@ data class IrCssLength(
     }
 }
 
+/** Generic CSS font-family fallback category (RBIR v4+). */
+enum class IrFontFamilyKind(
+    val code: Int,
+) {
+    INHERIT(0),
+    SERIF(1),
+    SANS_SERIF(2),
+    MONOSPACE(3),
+    CURSIVE(4),
+    FANTASY(5),
+    ;
+
+    companion object {
+        fun fromCode(code: Int): IrFontFamilyKind = entries.firstOrNull { it.code == code } ?: INHERIT
+    }
+}
+
 object IrTypographyFlags {
     const val FONT_WEIGHT: Int = 1 shl 0
     const val FONT_STYLE: Int = 1 shl 1
@@ -77,6 +94,7 @@ object IrTypographyFlags {
     const val MARGIN_START: Int = 1 shl 9
     const val MARGIN_END: Int = 1 shl 10
     const val TEXT_DECORATION: Int = 1 shl 11
+    const val FONT_FAMILY: Int = 1 shl 12
 }
 
 data class IrTypographyRecord(
@@ -94,6 +112,8 @@ data class IrTypographyRecord(
     val marginStart: IrCssLength = IrCssLength.ABSENT,
     val marginEnd: IrCssLength = IrCssLength.ABSENT,
     val textDecoration: Int = 0,
+    val fontFamilyKind: IrFontFamilyKind = IrFontFamilyKind.INHERIT,
+    val fontFamilyName: String = "",
 ) {
     fun hasFlag(flag: Int): Boolean = (presentFlags and flag) != 0
 }

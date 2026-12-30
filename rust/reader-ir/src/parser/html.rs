@@ -675,6 +675,14 @@ fn build_typography_record(
         rec.present_flags |= typography_flags::TEXT_DECORATION;
         rec.text_decoration = deco;
     }
+    if style.font_family_explicit
+        && (style.font_family_kind != crate::FontFamilyKind::Inherit
+            || style.font_family_name.is_some())
+    {
+        rec.present_flags |= typography_flags::FONT_FAMILY;
+        rec.font_family_kind = style.font_family_kind;
+        rec.font_family_name = style.font_family_name.clone().unwrap_or_default();
+    }
     if rec.present_flags != 0 {
         Some(rec)
     } else {
@@ -1985,7 +1993,7 @@ pub fn parse_html_to_chapter_with_layout(
             };
             let parent_style = dom_stack
                 .last()
-                .map(|f| f.style)
+                .map(|f| f.style.clone())
                 .unwrap_or_else(ComputedStyle::default);
             let mut eval_nodes: Vec<ElementNode> =
                 dom_stack.iter().map(|f| f.node.clone()).collect();
@@ -2128,7 +2136,7 @@ pub fn parse_html_to_chapter_with_layout(
                             kind: LayoutGroupKind::Figure,
                             start_block: blocks.len() as u32,
                             caption_block_index: -1,
-                            style: el_style,
+                            style: el_style.clone(),
                             dir: if el_style.direction != WritingDirection::Inherit {
                                 el_style.direction
                             } else {
@@ -2162,7 +2170,7 @@ pub fn parse_html_to_chapter_with_layout(
                     );
                     cur_kind = ContainerKind::FigCaption;
                     cur_id = attrs.get("id").cloned().unwrap_or_default();
-                    cur_computed_style = Some(el_style);
+                    cur_computed_style = Some(el_style.clone());
                     if let Some(align) = resolved_align {
                         cur_block_style.align = align;
                     }
@@ -2209,7 +2217,7 @@ pub fn parse_html_to_chapter_with_layout(
                             footnote_id = id.clone();
                         }
                         cur_kind = ContainerKind::Footnote;
-                        cur_computed_style = Some(el_style);
+                        cur_computed_style = Some(el_style.clone());
                     } else if !is_self_closing && el_style.has_box_cues() {
                         let gid = next_group_id;
                         next_group_id = next_group_id.saturating_add(1);
@@ -2220,7 +2228,7 @@ pub fn parse_html_to_chapter_with_layout(
                             kind: LayoutGroupKind::Callout,
                             start_block: blocks.len() as u32,
                             caption_block_index: -1,
-                            style: el_style,
+                            style: el_style.clone(),
                             dir: if el_style.direction != WritingDirection::Inherit {
                                 el_style.direction
                             } else {
@@ -2255,7 +2263,7 @@ pub fn parse_html_to_chapter_with_layout(
                     let level = tag_name.as_bytes()[1].saturating_sub(b'0').clamp(1, 6);
                     cur_kind = ContainerKind::Heading(level);
                     cur_id = attrs.get("id").cloned().unwrap_or_default();
-                    cur_computed_style = Some(el_style);
+                    cur_computed_style = Some(el_style.clone());
                     if let Some(align) = resolved_align {
                         cur_block_style.align = align;
                     }
@@ -2301,7 +2309,7 @@ pub fn parse_html_to_chapter_with_layout(
                                 kind: LayoutGroupKind::Box,
                                 start_block: blocks.len() as u32,
                                 caption_block_index: -1,
-                                style: el_style,
+                                style: el_style.clone(),
                                 dir: if el_style.direction != WritingDirection::Inherit {
                                     el_style.direction
                                 } else {
@@ -2312,7 +2320,7 @@ pub fn parse_html_to_chapter_with_layout(
                             opened_wrapper_id = Some(gid);
                         }
                         cur_kind = ContainerKind::Paragraph;
-                        cur_computed_style = Some(el_style);
+                        cur_computed_style = Some(el_style.clone());
                         if let Some(id) = attrs.get("id") {
                             cur_id = id.clone();
                         }
@@ -2346,7 +2354,7 @@ pub fn parse_html_to_chapter_with_layout(
                         emit_typography,
                     );
                     cur_kind = ContainerKind::Paragraph;
-                    cur_computed_style = Some(el_style);
+                    cur_computed_style = Some(el_style.clone());
                     if let Some(id) = attrs.get("id") {
                         cur_id = id.clone();
                     }
@@ -2378,7 +2386,7 @@ pub fn parse_html_to_chapter_with_layout(
                         emit_typography,
                     );
                     cur_kind = ContainerKind::ListItem;
-                    cur_computed_style = Some(el_style);
+                    cur_computed_style = Some(el_style.clone());
                     cur_marker.clear();
                     cur_depth = 1;
                     if let Some(id) = attrs.get("id") {
@@ -2416,7 +2424,7 @@ pub fn parse_html_to_chapter_with_layout(
                             kind: LayoutGroupKind::Callout,
                             start_block: blocks.len() as u32,
                             caption_block_index: -1,
-                            style: el_style,
+                            style: el_style.clone(),
                             dir: if el_style.direction != WritingDirection::Inherit {
                                 el_style.direction
                             } else {
@@ -2428,7 +2436,7 @@ pub fn parse_html_to_chapter_with_layout(
                     }
                     in_blockquote += 1;
                     cur_kind = ContainerKind::BlockQuote;
-                    cur_computed_style = Some(el_style);
+                    cur_computed_style = Some(el_style.clone());
                     if let Some(id) = attrs.get("id") {
                         cur_id = id.clone();
                     }
@@ -2467,7 +2475,7 @@ pub fn parse_html_to_chapter_with_layout(
                             kind: LayoutGroupKind::ListGroup,
                             start_block: blocks.len() as u32,
                             caption_block_index: -1,
-                            style: el_style,
+                            style: el_style.clone(),
                             dir: if el_style.direction != WritingDirection::Inherit {
                                 el_style.direction
                             } else {
@@ -2510,7 +2518,7 @@ pub fn parse_html_to_chapter_with_layout(
                             kind: LayoutGroupKind::ListGroup,
                             start_block: blocks.len() as u32,
                             caption_block_index: -1,
-                            style: el_style,
+                            style: el_style.clone(),
                             dir: if el_style.direction != WritingDirection::Inherit {
                                 el_style.direction
                             } else {
@@ -2544,7 +2552,7 @@ pub fn parse_html_to_chapter_with_layout(
                         emit_typography,
                     );
                     cur_kind = ContainerKind::ListItem;
-                    cur_computed_style = Some(el_style);
+                    cur_computed_style = Some(el_style.clone());
                     cur_depth = list_stack.len().saturating_sub(1) as u8;
                     if let Some((is_ordered, counter)) = list_stack.last_mut() {
                         *counter += 1;

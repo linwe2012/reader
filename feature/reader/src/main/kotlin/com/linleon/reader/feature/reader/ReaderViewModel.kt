@@ -1146,7 +1146,34 @@ class ReaderViewModel(
         if (book.format == BookFormat.MARKDOWN || book.format == BookFormat.TXT) return
         val preservedProgression = (targetProgressionOverride ?: _uiState.value.currentProgression).coerceIn(0.0, 1.0)
         val currentLoc = _uiState.value.currentLocator
-        val restoredLocator = currentLoc?.takeUnless { it.href.startsWith(LINE_HREF_PREFIX) }
+        val irSession = activeNativeIrSession
+        val restoredLocator =
+            if (currentLoc != null && currentLoc.href.startsWith(LINE_HREF_PREFIX) && irSession != null) {
+                val lineIdx = currentLoc.href.removePrefix(LINE_HREF_PREFIX).toIntOrNull()
+                if (lineIdx != null) {
+                    val chIdx = irSession.findChapterForLine(lineIdx)
+                    val chRef = irSession.manifest.chapters.getOrNull(chIdx)
+                    if (chRef != null && chRef.href.isNotBlank()) {
+                        val startLine = irSession.chapterStartLine(chIdx)
+                        val endLine = irSession.chapterEndLineExclusive(chIdx)
+                        val span = (endLine - startLine).coerceAtLeast(1)
+                        val chapterProg = ((lineIdx - startLine).toDouble() / span.toDouble()).coerceIn(0.0, 1.0)
+                        LocatorData(
+                            href = chRef.href,
+                            type = book.format.mimeType,
+                            title = chRef.title.ifBlank { currentLoc.title },
+                            progression = chapterProg,
+                            totalProgression = preservedProgression,
+                        )
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            } else {
+                currentLoc?.takeUnless { it.href.startsWith(LINE_HREF_PREFIX) }
+            }
         activeNativeIrSession?.close()
         activeNativeIrSession = null
         _uiState.update {
@@ -2343,7 +2370,12 @@ class ReaderViewModel(
 
     fun setTextAlignment(alignment: TextAlignment) =
         updateSettings {
-            it.copy(textAlignment = alignment, publisherStyles = false)
+            val activeBook = _uiState.value.book
+            it.copy(textAlignment = alignment).withPublisherStylesForBook(
+                bookId = activeBook?.id?.value,
+                format = activeBook?.format,
+                enabled = false,
+            )
         }
 
     fun setColumnMode(mode: ColumnMode) = updateSettings { it.copy(columnMode = mode) }

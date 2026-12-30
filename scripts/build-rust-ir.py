@@ -10,7 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUST_DIR = ROOT / "rust"
 JNI_LIBS_ARM64 = ROOT / "feature" / "reader" / "src" / "main" / "jniLibs" / "arm64-v8a"
-NDK_ROOT = Path("/opt/homebrew/share/android-commandlinetools/ndk/27.2.12479018")
+NDK_ROOT = Path(
+    os.environ.get("ANDROID_NDK_HOME")
+    or "/opt/homebrew/share/android-commandlinetools/ndk/27.2.12479018"
+)
 TOOLCHAIN_BIN = NDK_ROOT / "toolchains" / "llvm" / "prebuilt" / "darwin-x86_64" / "bin"
 
 

@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader.ir
 
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -20,6 +21,7 @@ import com.linleon.reader.model.IrChapterRef
 import com.linleon.reader.model.IrCssLength
 import com.linleon.reader.model.IrCssLengthUnit
 import com.linleon.reader.model.IrFallbackReason
+import com.linleon.reader.model.IrFontFamilyKind
 import com.linleon.reader.model.IrGroupRecord
 import com.linleon.reader.model.IrImageAspectPolicy
 import com.linleon.reader.model.IrImageSizeRecord
@@ -350,5 +352,45 @@ class NativeBookIrSessionLayoutTest {
             )
         assertEquals(TextAlign.Start, applyTypographyToTextStyle(leftBase, publisherJustify, baseFontSizeSp = 16f).textAlign)
         assertEquals(TextAlign.Justify, applyTypographyToTextStyle(justifyBase, publisherJustify, baseFontSizeSp = 16f).textAlign)
+    }
+
+    @Test
+    fun `applyTypographyToTextStyle respects publisher fontFamily when enabled and keeps fontSize as multiplier`() {
+        val userBase =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 18.sp,
+                lineHeight = 27.sp,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Start,
+            )
+        val publisherTypo =
+            IrTypographyRecord(
+                blockIndex = 0,
+                presentFlags =
+                    IrTypographyFlags.FONT_FAMILY or
+                        IrTypographyFlags.FONT_SIZE or
+                        IrTypographyFlags.FONT_WEIGHT or
+                        IrTypographyFlags.TEXT_ALIGN,
+                fontWeight = 700,
+                fontSizeX100 = 125,
+                textAlign = IrTextAlign.CENTER,
+                fontFamilyKind = IrFontFamilyKind.SERIF,
+                fontFamilyName = "",
+            )
+        val respected = applyTypographyToTextStyle(userBase, publisherTypo, baseFontSizeSp = 18f, respectPublisherStyles = true)
+        assertEquals(FontFamily.Serif, respected.fontFamily)
+        assertEquals(22.5f.sp, respected.fontSize)
+        assertEquals(FontWeight(700), respected.fontWeight)
+        assertEquals(TextAlign.Center, respected.textAlign)
+
+        val enlarged = applyTypographyToTextStyle(userBase, publisherTypo, baseFontSizeSp = 27f, respectPublisherStyles = true)
+        assertEquals(33.75f.sp, enlarged.fontSize)
+
+        val userOwned = applyTypographyToTextStyle(userBase, publisherTypo, baseFontSizeSp = 18f, respectPublisherStyles = false)
+        assertEquals(FontFamily.SansSerif, userOwned.fontFamily)
+        assertEquals(22.5f.sp, userOwned.fontSize)
+        assertEquals(FontWeight.Normal, userOwned.fontWeight)
+        assertEquals(TextAlign.Start, userOwned.textAlign)
     }
 }

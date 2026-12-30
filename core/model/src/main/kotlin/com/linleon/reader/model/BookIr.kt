@@ -350,54 +350,166 @@ data class BookIrChapter(
     val fallbackReason: IrFallbackReason,
     val fallbackDetail: String,
     val blocks: List<IrBlock>,
+    val layoutExt: IrChapterLayoutExt? = null,
 )
 
-/** Little-endian binary decoder matching Rust `reader-ir/src/codec.rs` 1-to-1 (RBIR v1..=v3). */
+/** Decoded RBIR v4 chapter payload together with diagnostic header flags and discarded section count. */
+data class DecodedBookIrChapterV4(
+    val chapter: BookIrChapter,
+    val headerFlags: Int = 0,
+    val discardedPresentationSections: Int = 0,
+) {
+    val hadOverflowOmission: Boolean
+        get() = (headerFlags and BookIrBinaryCodec.HEADER_FLAG_OVERFLOW_OMISSION) != 0
+}
+
+/**
+ * Bounded little-endian binary decoder matching Rust `reader-ir/src/codec.rs` 1-to-1 (RBIR v4).
+ */
 object BookIrBinaryCodec {
     private val MAGIC = byteArrayOf('R'.code.toByte(), 'B'.code.toByte(), 'I'.code.toByte(), 'R'.code.toByte())
-    private const val MIN_VERSION = 1
-    private const val MAX_VERSION = 3
+    const val FORMAT_VERSION = 4
     private const val KIND_MANIFEST = 1
     private const val KIND_CHAPTER = 2
 
+    const val HEADER_FLAG_OVERFLOW_OMISSION = 1 shl 0
+
+    private const val SECTION_FLAG_REQUIRED = 1 shl 0
+    private const val SECTION_FLAG_PRESENTATION = 1 shl 1
+    private const val KNOWN_SECTION_FLAGS = SECTION_FLAG_REQUIRED or SECTION_FLAG_PRESENTATION
+
+    private const val SECTION_MANIFEST_IDENTITY = 1
+    private const val SECTION_STRING_POOL = 2
+    private const val SECTION_MANIFEST_CHAPTERS = 3
+    private const val SECTION_MANIFEST_TOC = 4
+
+    private const val SECTION_CHAPTER_IDENTITY = 1
+    private const val SECTION_CHAPTER_BLOCKS = 3
+    private const val SECTION_CHAPTER_INLINES_AND_TABLES = 4
+    private const val SECTION_STYLE_DICTIONARY = 5
+    private const val SECTION_BLOCK_STYLES = 6
+    private const val SECTION_GROUPS = 7
+    private const val SECTION_IMAGE_SIZES = 8
+    private const val SECTION_TABLE_HEADERS = 9
+
+    private const val HEADER_SIZE = 16
+    private const val DIRECTORY_ENTRY_SIZE = 16
+    private const val MAX_CHAPTER_BYTES = 128 * 1024 * 1024
+    private const val MAX_SECTIONS = 64
+    private const val MAX_RECORDS_PER_SECTION = 1_000_000
+    private const val MAX_GROUP_NESTING_DEPTH = 32
+    private const val MAX_STRING_BYTES = 16 * 1024 * 1024
+    private const val MAX_TABLE_HEADER_CELLS = 4_096
+    private const val ABSENT_INDEX_UINT: Long = 0xFFFF_FFFFL
+
+    private data class DirectoryEntry(
+        val sectionType: Int,
+        val sectionFlags: Int,
+        val offset: Int,
+        val length: Int,
+        val recordCount: Int,
+    )
+
+    private data class StyleDictEntry(
+        val presentFlags: Int,
+        val fontWeight: Int,
+        val fontStyle: Int,
+        val fontSizeX100: Int,
+        val lineHeight: IrCssLength,
+        val textAlign: IrTextAlign,
+        val direction: IrWritingDirection,
+        val textIndent: IrCssLength,
+        val marginTop: IrCssLength,
+        val marginBottom: IrCssLength,
+        val marginStart: IrCssLength,
+        val marginEnd: IrCssLength,
+        val textDecoration: Int,
+        val fontFamilyKind: IrFontFamilyKind,
+        val fontFamilyName: String,
+    ) {
+        fun toRecord(blockIndex: Int): IrTypographyRecord =
+            IrTypographyRecord(
+                blockIndex = blockIndex,
+                presentFlags = presentFlags,
+                fontWeight = fontWeight,
+                fontStyle = fontStyle,
+                fontSizeX100 = fontSizeX100,
+                lineHeight = lineHeight,
+                textAlign = textAlign,
+                direction = direction,
+                textIndent = textIndent,
+                marginTop = marginTop,
+                marginBottom = marginBottom,
+                marginStart = marginStart,
+                marginEnd = marginEnd,
+                textDecoration = textDecoration,
+                fontFamilyKind = fontFamilyKind,
+                fontFamilyName = fontFamilyName,
+            )
+    }
+
     fun decodeManifest(bytes: ByteArray): Result<BookIrManifest> =
         runCatching {
-            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            val version = verifyHeader(buf, KIND_MANIFEST)
-            val format = IrBookFormatKind.fromCode(buf.get().toInt() and 0xFF)
-            val title = readString(buf)
-            val author = readString(buf)
-            val language = readString(buf)
-            val coverResource = readString(buf)
-            val fallbackReason = IrFallbackReason.fromCode(buf.get().toInt() and 0xFF)
-            val fallbackDetail = readString(buf)
-            val chapterCount = buf.int.coerceAtLeast(0)
+            val (_, directory) = parseAndValidateDirectory(bytes, KIND_MANIFEST)
+            for (entry in directory) {
+                val isKnown =
+                    entry.sectionType == SECTION_MANIFEST_IDENTITY ||
+                        entry.sectionType == SECTION_STRING_POOL ||
+                        entry.sectionType == SECTION_MANIFEST_CHAPTERS ||
+                        entry.sectionType == SECTION_MANIFEST_TOC
+                if (!isKnown && (entry.sectionFlags and SECTION_FLAG_REQUIRED) != 0) {
+                    error("Unknown required RBIR v4 manifest section: ${entry.sectionType}")
+                }
+            }
+
+            val poolEntry = findRequiredSection(directory, SECTION_STRING_POOL)
+            val poolStart = poolEntry.offset
+            val poolLen = poolEntry.length
+
+            val idEntry = findRequiredSection(directory, SECTION_MANIFEST_IDENTITY)
+            val idBuf = sectionBuffer(bytes, idEntry)
+            val format = IrBookFormatKind.fromCode(idBuf.get().toInt() and 0xFF)
+            val fallbackReason = IrFallbackReason.fromCode(idBuf.get().toInt() and 0xFF)
+            val writingDirection = IrWritingDirection.fromCode(idBuf.get().toInt() and 0xFF)
+            idBuf.get() // reserved
+            val title = readPoolString(idBuf, bytes, poolStart, poolLen)
+            val author = readPoolString(idBuf, bytes, poolStart, poolLen)
+            val language = readPoolString(idBuf, bytes, poolStart, poolLen)
+            val coverResource = readPoolString(idBuf, bytes, poolStart, poolLen)
+            val fallbackDetail = readPoolString(idBuf, bytes, poolStart, poolLen)
+
+            val chEntry = findRequiredSection(directory, SECTION_MANIFEST_CHAPTERS)
+            val chBuf = sectionBuffer(bytes, chEntry)
             val chapters =
-                List(chapterCount) {
+                List(chEntry.recordCount) {
                     IrChapterRef(
-                        index = buf.int,
-                        href = readString(buf),
-                        title = readString(buf),
-                        estimatedChars = buf.int,
+                        index = chBuf.int,
+                        href = readPoolString(chBuf, bytes, poolStart, poolLen),
+                        title = readPoolString(chBuf, bytes, poolStart, poolLen),
+                        estimatedChars = chBuf.int,
                     )
                 }
-            val tocCount = buf.int.coerceAtLeast(0)
+
+            val tocEntry = findRequiredSection(directory, SECTION_MANIFEST_TOC)
+            val tocBuf = sectionBuffer(bytes, tocEntry)
             val toc =
-                List(tocCount) {
+                List(tocEntry.recordCount) {
+                    val nodeTitle = readPoolString(tocBuf, bytes, poolStart, poolLen)
+                    val nodeHref = readPoolString(tocBuf, bytes, poolStart, poolLen)
+                    val chapterIndex = tocBuf.int
+                    val anchorId = readPoolString(tocBuf, bytes, poolStart, poolLen)
+                    val level = tocBuf.get().toInt() and 0xFF
+                    require(tocBuf.remaining() >= 3) { "Truncated RBIR v4 TOC padding" }
+                    tocBuf.position(tocBuf.position() + 3)
                     IrTocNode(
-                        title = readString(buf),
-                        href = readString(buf),
-                        chapterIndex = buf.int,
-                        anchorId = readString(buf),
-                        level = buf.get().toInt() and 0xFF,
+                        title = nodeTitle,
+                        href = nodeHref,
+                        chapterIndex = chapterIndex,
+                        anchorId = anchorId,
+                        level = level,
                     )
                 }
-            val writingDirection =
-                if (version >= 3 && buf.hasRemaining()) {
-                    IrWritingDirection.fromCode(buf.get().toInt() and 0xFF)
-                } else {
-                    IrWritingDirection.INHERIT
-                }
+
             BookIrManifest(
                 format = format,
                 title = title,
@@ -412,49 +524,313 @@ object BookIrBinaryCodec {
             )
         }
 
-    fun decodeChapter(bytes: ByteArray): Result<BookIrChapter> =
+    fun decodeChapter(
+        bytes: ByteArray,
+        readFeatureMask: Int = IrLayoutFeatures.ALL,
+    ): Result<BookIrChapter> = decodeChapterFull(bytes, readFeatureMask).map { it.chapter }
+
+    fun decodeChapterFull(
+        bytes: ByteArray,
+        readFeatureMask: Int = IrLayoutFeatures.ALL,
+    ): Result<DecodedBookIrChapterV4> =
         runCatching {
-            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-            val version = verifyHeader(buf, KIND_CHAPTER)
-            val chapterIndex = buf.int
-            val href = readString(buf)
-            val title = readString(buf)
-            val fallbackReason = IrFallbackReason.fromCode(buf.get().toInt() and 0xFF)
-            val fallbackDetail = readString(buf)
-            val blockCount = buf.int.coerceAtLeast(0)
-            val blocks = List(blockCount) { readBlock(buf, version) }
-            BookIrChapter(
-                chapterIndex = chapterIndex,
-                href = href,
-                title = title,
-                fallbackReason = fallbackReason,
-                fallbackDetail = fallbackDetail,
-                blocks = blocks,
+            val (headerFlags, directory) = parseAndValidateDirectory(bytes, KIND_CHAPTER)
+            for (entry in directory) {
+                val isKnown =
+                    entry.sectionType in SECTION_CHAPTER_IDENTITY..SECTION_TABLE_HEADERS
+                if (!isKnown && (entry.sectionFlags and SECTION_FLAG_REQUIRED) != 0) {
+                    error("Unknown required RBIR v4 chapter section: ${entry.sectionType}")
+                }
+            }
+
+            val poolEntry = findRequiredSection(directory, SECTION_STRING_POOL)
+            val poolStart = poolEntry.offset
+            val poolLen = poolEntry.length
+
+            // Section 1: Chapter identity
+            val idEntry = findRequiredSection(directory, SECTION_CHAPTER_IDENTITY)
+            val idBuf = sectionBuffer(bytes, idEntry)
+            val chapterIndex = idBuf.int
+            val fallbackReason = IrFallbackReason.fromCode(idBuf.get().toInt() and 0xFF)
+            require(idBuf.remaining() >= 3) { "Truncated RBIR v4 chapter identity pad" }
+            idBuf.position(idBuf.position() + 3)
+            val href = readPoolString(idBuf, bytes, poolStart, poolLen)
+            val title = readPoolString(idBuf, bytes, poolStart, poolLen)
+            val fallbackDetail = readPoolString(idBuf, bytes, poolStart, poolLen)
+            val baselineFingerprint = idBuf.long
+            val headerEmittedFeatures = idBuf.int
+            val unsupportedLayoutFlags = idBuf.int
+
+            // Section 4: Flat inlines, table cells, table rows
+            val sec4Entry = findRequiredSection(directory, SECTION_CHAPTER_INLINES_AND_TABLES)
+            val (flatInlines, flatRows) =
+                decodeFlatInlinesAndTables(sectionBuffer(bytes, sec4Entry), bytes, poolStart, poolLen)
+
+            // Section 3: Ordered blocks
+            val blocksEntry = findRequiredSection(directory, SECTION_CHAPTER_BLOCKS)
+            val blocks =
+                decodeBlocks(
+                    sectionBuffer(bytes, blocksEntry),
+                    blocksEntry.recordCount,
+                    bytes,
+                    poolStart,
+                    poolLen,
+                    flatInlines,
+                    flatRows,
+                )
+
+            // Selective presentation section decoding
+            var effectiveEmitted = headerEmittedFeatures and readFeatureMask
+            var discardedSections = 0
+            var typography: List<IrTypographyRecord> = emptyList()
+            var groups: List<IrGroupRecord> = emptyList()
+            var imageSizes: List<IrImageSizeRecord> = emptyList()
+            var tableHeaders: List<IrTableHeaderRecord> = emptyList()
+
+            if ((readFeatureMask and IrLayoutFeatures.TYPOGRAPHY) != 0) {
+                val dictEntry = findSection(directory, SECTION_STYLE_DICTIONARY)
+                val blkStyleEntry = findSection(directory, SECTION_BLOCK_STYLES)
+                when {
+                    dictEntry != null && blkStyleEntry != null -> {
+                        val isReq = ((dictEntry.sectionFlags or blkStyleEntry.sectionFlags) and SECTION_FLAG_REQUIRED) != 0
+                        val res =
+                            runCatching {
+                                decodeTypographySections(
+                                    sectionBuffer(bytes, dictEntry),
+                                    dictEntry.recordCount,
+                                    sectionBuffer(bytes, blkStyleEntry),
+                                    blkStyleEntry.recordCount,
+                                    blocks.size,
+                                    bytes,
+                                    poolStart,
+                                    poolLen,
+                                )
+                            }
+                        res.fold(
+                            onSuccess = { typography = it },
+                            onFailure = { e ->
+                                if (isReq) throw e
+                                discardedSections++
+                                effectiveEmitted = effectiveEmitted and IrLayoutFeatures.TYPOGRAPHY.inv()
+                            },
+                        )
+                    }
+                    dictEntry != null || blkStyleEntry != null -> {
+                        val present = dictEntry ?: blkStyleEntry!!
+                        if ((present.sectionFlags and SECTION_FLAG_REQUIRED) != 0) {
+                            error("Missing paired RBIR v4 typography section")
+                        }
+                        discardedSections++
+                        effectiveEmitted = effectiveEmitted and IrLayoutFeatures.TYPOGRAPHY.inv()
+                    }
+                }
+            }
+
+            if ((readFeatureMask and IrLayoutFeatures.GROUPS) != 0) {
+                val grpEntry = findSection(directory, SECTION_GROUPS)
+                if (grpEntry != null) {
+                    val isReq = (grpEntry.sectionFlags and SECTION_FLAG_REQUIRED) != 0
+                    val res =
+                        runCatching {
+                            decodeGroupsSection(sectionBuffer(bytes, grpEntry), grpEntry.recordCount, blocks.size)
+                        }
+                    res.fold(
+                        onSuccess = { groups = it },
+                        onFailure = { e ->
+                            if (isReq) throw e
+                            discardedSections++
+                            effectiveEmitted = effectiveEmitted and IrLayoutFeatures.GROUPS.inv()
+                        },
+                    )
+                }
+            }
+
+            if ((readFeatureMask and IrLayoutFeatures.IMAGE_SIZE) != 0) {
+                val imgEntry = findSection(directory, SECTION_IMAGE_SIZES)
+                if (imgEntry != null) {
+                    val isReq = (imgEntry.sectionFlags and SECTION_FLAG_REQUIRED) != 0
+                    val res =
+                        runCatching {
+                            decodeImageSizesSection(sectionBuffer(bytes, imgEntry), imgEntry.recordCount, blocks.size)
+                        }
+                    res.fold(
+                        onSuccess = { imageSizes = it },
+                        onFailure = { e ->
+                            if (isReq) throw e
+                            discardedSections++
+                            effectiveEmitted = effectiveEmitted and IrLayoutFeatures.IMAGE_SIZE.inv()
+                        },
+                    )
+                }
+            }
+
+            if ((readFeatureMask and IrLayoutFeatures.TABLE_HEADERS) != 0) {
+                val tblEntry = findSection(directory, SECTION_TABLE_HEADERS)
+                if (tblEntry != null) {
+                    val isReq = (tblEntry.sectionFlags and SECTION_FLAG_REQUIRED) != 0
+                    val res =
+                        runCatching {
+                            decodeTableHeadersSection(sectionBuffer(bytes, tblEntry), tblEntry.recordCount, blocks.size)
+                        }
+                    res.fold(
+                        onSuccess = { tableHeaders = it },
+                        onFailure = { e ->
+                            if (isReq) throw e
+                            discardedSections++
+                            effectiveEmitted = effectiveEmitted and IrLayoutFeatures.TABLE_HEADERS.inv()
+                        },
+                    )
+                }
+            }
+
+            val hasLayout =
+                effectiveEmitted != 0 ||
+                    unsupportedLayoutFlags != 0 ||
+                    typography.isNotEmpty() ||
+                    groups.isNotEmpty() ||
+                    imageSizes.isNotEmpty() ||
+                    tableHeaders.isNotEmpty()
+
+            val layoutExt =
+                if (hasLayout) {
+                    IrChapterLayoutExt(
+                        chapterIndex = chapterIndex,
+                        blockCount = blocks.size,
+                        baselineFingerprint = baselineFingerprint,
+                        emittedFeatures = effectiveEmitted,
+                        unsupportedLayoutFlags = unsupportedLayoutFlags,
+                        typography = typography,
+                        groups = groups,
+                        imageSizes = imageSizes,
+                        tableHeaders = tableHeaders,
+                    )
+                } else {
+                    null
+                }
+
+            DecodedBookIrChapterV4(
+                chapter =
+                    BookIrChapter(
+                        chapterIndex = chapterIndex,
+                        href = href,
+                        title = title,
+                        fallbackReason = fallbackReason,
+                        fallbackDetail = fallbackDetail,
+                        blocks = blocks,
+                        layoutExt = layoutExt,
+                    ),
+                headerFlags = headerFlags,
+                discardedPresentationSections = discardedSections,
             )
         }
 
-    private fun verifyHeader(
-        buf: ByteBuffer,
+    private fun parseAndValidateDirectory(
+        bytes: ByteArray,
         expectedKind: Int,
-    ): Int {
-        require(buf.remaining() >= 7) { "RBIR payload too short" }
+    ): Pair<Int, List<DirectoryEntry>> {
+        require(bytes.size >= HEADER_SIZE) { "RBIR payload too short: ${bytes.size}" }
+        require(bytes.size <= MAX_CHAPTER_BYTES) { "RBIR payload exceeds MAX_CHAPTER_BYTES: ${bytes.size}" }
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         for (b in MAGIC) {
             require(buf.get() == b) { "Invalid RBIR magic bytes" }
         }
         val version = buf.short.toInt() and 0xFFFF
-        require(version in MIN_VERSION..MAX_VERSION) { "Unsupported RBIR version: $version" }
+        require(version == FORMAT_VERSION) { "Unsupported RBIR version: $version (expected $FORMAT_VERSION)" }
         val kind = buf.get().toInt() and 0xFF
         require(kind == expectedKind) { "Unexpected RBIR kind: $kind (expected $expectedKind)" }
-        return version
+        val headerFlags = buf.get().toInt() and 0xFF
+        val totalLength = buf.int.toLong() and 0xFFFF_FFFFL
+        require(totalLength == bytes.size.toLong()) {
+            "RBIR total_length mismatch: header=$totalLength, actual=${bytes.size}"
+        }
+        val directoryCount = buf.short.toInt() and 0xFFFF
+        require(directoryCount <= MAX_SECTIONS) { "RBIR directory_count $directoryCount exceeds $MAX_SECTIONS" }
+        val reserved = buf.short.toInt() and 0xFFFF
+        require(reserved == 0) { "Non-zero RBIR v4 header reserved field: $reserved" }
+
+        val dirEnd = HEADER_SIZE.toLong() + directoryCount.toLong() * DIRECTORY_ENTRY_SIZE.toLong()
+        require(dirEnd <= totalLength) { "RBIR directory extends beyond total_length" }
+
+        val seenTypes = HashSet<Int>(directoryCount)
+        val entries = ArrayList<DirectoryEntry>(directoryCount)
+        val intervals = ArrayList<Pair<Long, Long>>(directoryCount)
+
+        repeat(directoryCount) {
+            val sectionType = buf.short.toInt() and 0xFFFF
+            val sectionFlags = buf.short.toInt() and 0xFFFF
+            val offset = buf.int.toLong() and 0xFFFF_FFFFL
+            val length = buf.int.toLong() and 0xFFFF_FFFFL
+            val recordCount = buf.int.toLong() and 0xFFFF_FFFFL
+
+            require(seenTypes.add(sectionType)) { "Duplicate RBIR v4 section_type: $sectionType" }
+            if ((sectionFlags and SECTION_FLAG_REQUIRED) != 0) {
+                require((sectionFlags and KNOWN_SECTION_FLAGS.inv()) == 0) {
+                    "Unknown section flags on required section $sectionType"
+                }
+            }
+            require(recordCount <= MAX_RECORDS_PER_SECTION.toLong()) {
+                "RBIR section $sectionType record_count $recordCount exceeds limit"
+            }
+            require(offset % 4L == 0L) { "RBIR section $sectionType offset $offset is not 4-byte aligned" }
+            require(offset >= dirEnd) { "RBIR section $sectionType offset $offset overlaps directory" }
+            val end = offset + length
+            require(end >= offset && end <= totalLength) {
+                "RBIR section $sectionType [$offset..$end) exceeds total_length $totalLength"
+            }
+            if (length > 0L) {
+                intervals += offset to end
+            }
+            entries +=
+                DirectoryEntry(
+                    sectionType = sectionType,
+                    sectionFlags = sectionFlags,
+                    offset = offset.toInt(),
+                    length = length.toInt(),
+                    recordCount = recordCount.toInt(),
+                )
+        }
+
+        intervals.sortBy { it.first }
+        for (i in 0 until intervals.size - 1) {
+            require(intervals[i].second <= intervals[i + 1].first) {
+                "Overlapping RBIR v4 sections: ${intervals[i]} and ${intervals[i + 1]}"
+            }
+        }
+
+        return headerFlags to entries
     }
 
-    private fun readString(buf: ByteBuffer): String {
-        val len = buf.int
-        require(len >= 0 && len <= buf.remaining()) { "Invalid RBIR string length $len" }
-        if (len == 0) return ""
-        val bytes = ByteArray(len)
-        buf.get(bytes)
-        return String(bytes, StandardCharsets.UTF_8)
+    private fun findSection(
+        entries: List<DirectoryEntry>,
+        sectionType: Int,
+    ): DirectoryEntry? = entries.firstOrNull { it.sectionType == sectionType }
+
+    private fun findRequiredSection(
+        entries: List<DirectoryEntry>,
+        sectionType: Int,
+    ): DirectoryEntry = findSection(entries, sectionType) ?: error("Missing required RBIR v4 section $sectionType")
+
+    private fun sectionBuffer(
+        bytes: ByteArray,
+        entry: DirectoryEntry,
+    ): ByteBuffer = ByteBuffer.wrap(bytes, entry.offset, entry.length).order(ByteOrder.LITTLE_ENDIAN)
+
+    private fun readPoolString(
+        buf: ByteBuffer,
+        bytes: ByteArray,
+        poolStart: Int,
+        poolLen: Int,
+    ): String {
+        require(buf.remaining() >= 8) { "Truncated RBIR v4 string reference" }
+        val off = buf.int.toLong() and 0xFFFF_FFFFL
+        val len = buf.int.toLong() and 0xFFFF_FFFFL
+        if (len == 0L) return ""
+        require(len <= MAX_STRING_BYTES.toLong()) { "RBIR v4 string length $len exceeds MAX_STRING_BYTES" }
+        val end = off + len
+        require(end >= off && end <= poolLen.toLong()) {
+            "RBIR v4 string slice [$off..$end) exceeds string pool len $poolLen"
+        }
+        return String(bytes, poolStart + off.toInt(), len.toInt(), StandardCharsets.UTF_8)
     }
 
     private fun readInlineStyle(buf: ByteBuffer): IrInlineStyle =
@@ -464,170 +840,457 @@ object BookIrBinaryCodec {
             scaleX100 = buf.short.toInt() and 0xFFFF,
         )
 
-    private fun readBlockStyle(
-        buf: ByteBuffer,
-        version: Int,
-    ): IrBlockStyle =
+    private fun readBlockStyle(buf: ByteBuffer): IrBlockStyle =
         IrBlockStyle(
             align = IrTextAlign.fromCode(buf.get().toInt() and 0xFF),
             indentEmX100 = buf.short.toInt(),
             marginTopEmX100 = buf.short.toInt() and 0xFFFF,
             marginBottomEmX100 = buf.short.toInt() and 0xFFFF,
-            direction =
-                if (version >= 3) {
-                    IrWritingDirection.fromCode(buf.get().toInt() and 0xFF)
-                } else {
-                    IrWritingDirection.INHERIT
-                },
+            direction = IrWritingDirection.fromCode(buf.get().toInt() and 0xFF),
         )
 
-    private fun readInlines(buf: ByteBuffer): List<IrInline> {
-        val count = buf.int.coerceAtLeast(0)
-        return List(count) {
-            when (val tag = buf.get().toInt() and 0xFF) {
-                0 ->
-                    IrInline.Text(
-                        text = readString(buf),
-                        style = readInlineStyle(buf),
-                    )
-                1 ->
-                    IrInline.Link(
-                        text = readString(buf),
-                        href = readString(buf),
-                        style = readInlineStyle(buf),
-                    )
-                2 ->
-                    IrInline.Ruby(
-                        base = readString(buf),
-                        annotation = readString(buf),
-                    )
-                3 ->
-                    IrInline.InlineImage(
-                        resourcePath = readString(buf),
-                        alt = readString(buf),
-                    )
-                4 -> IrInline.LineBreak
-                5 ->
-                    IrInline.Math(
-                        format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
-                        source = readString(buf),
-                    )
-                6 ->
-                    IrInline.InternalLink(
-                        text = readString(buf),
-                        chapterIndex = buf.int,
-                        anchorId = readString(buf),
-                        isFootnote = (buf.get().toInt() and 0xFF) != 0,
-                        style = readInlineStyle(buf),
-                    )
-                else -> error("Unknown RBIR inline tag: $tag")
+    private fun readCssLength(buf: ByteBuffer): IrCssLength {
+        require(buf.remaining() >= 5) { "Truncated RBIR v4 CssLength" }
+        val unitCode = buf.get().toInt() and 0xFF
+        val unit = IrCssLengthUnit.fromCode(unitCode) ?: error("Invalid CssLengthUnit: $unitCode")
+        val valueX100 = buf.int.coerceIn(-100_000, 100_000)
+        return IrCssLength(unit = unit, valueX100 = valueX100)
+    }
+
+    private fun <T> sliceList(
+        src: List<T>,
+        start: Int,
+        count: Int,
+        label: String,
+    ): List<T> {
+        require(start >= 0 && count >= 0) { "Negative RBIR v4 $label slice" }
+        val end = start.toLong() + count.toLong()
+        require(end <= src.size.toLong()) {
+            "RBIR v4 $label slice [$start..$end) out of bounds (size=${src.size})"
+        }
+        return if (count == 0) emptyList() else src.subList(start, end.toInt()).toList()
+    }
+
+    private fun decodeFlatInlinesAndTables(
+        buf: ByteBuffer,
+        bytes: ByteArray,
+        poolStart: Int,
+        poolLen: Int,
+    ): Pair<List<IrInline>, List<IrTableRow>> {
+        val inlineCount = buf.int
+        require(inlineCount in 0..MAX_RECORDS_PER_SECTION) { "RBIR v4 inlineCount out of bounds: $inlineCount" }
+        val inlines =
+            List(inlineCount) {
+                when (val tag = buf.get().toInt() and 0xFF) {
+                    0 ->
+                        IrInline.Text(
+                            text = readPoolString(buf, bytes, poolStart, poolLen),
+                            style = readInlineStyle(buf),
+                        )
+                    1 ->
+                        IrInline.Link(
+                            text = readPoolString(buf, bytes, poolStart, poolLen),
+                            href = readPoolString(buf, bytes, poolStart, poolLen),
+                            style = readInlineStyle(buf),
+                        )
+                    2 ->
+                        IrInline.Ruby(
+                            base = readPoolString(buf, bytes, poolStart, poolLen),
+                            annotation = readPoolString(buf, bytes, poolStart, poolLen),
+                        )
+                    3 ->
+                        IrInline.InlineImage(
+                            resourcePath = readPoolString(buf, bytes, poolStart, poolLen),
+                            alt = readPoolString(buf, bytes, poolStart, poolLen),
+                        )
+                    4 -> IrInline.LineBreak
+                    5 ->
+                        IrInline.Math(
+                            format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
+                            source = readPoolString(buf, bytes, poolStart, poolLen),
+                        )
+                    6 ->
+                        IrInline.InternalLink(
+                            text = readPoolString(buf, bytes, poolStart, poolLen),
+                            chapterIndex = buf.int,
+                            anchorId = readPoolString(buf, bytes, poolStart, poolLen),
+                            isFootnote = (buf.get().toInt() and 0xFF) != 0,
+                            style = readInlineStyle(buf),
+                        )
+                    else -> error("Unknown RBIR v4 inline tag: $tag")
+                }
             }
+
+        val cellCount = buf.int
+        require(cellCount in 0..MAX_RECORDS_PER_SECTION) { "RBIR v4 cellCount out of bounds: $cellCount" }
+        val cells =
+            List(cellCount) {
+                val colSpan = (buf.short.toInt() and 0xFFFF).coerceAtLeast(1)
+                val rowSpan = (buf.short.toInt() and 0xFFFF).coerceAtLeast(1)
+                val align = IrTextAlign.fromCode(buf.get().toInt() and 0xFF)
+                val inlStart = buf.int
+                val inlCount = buf.int
+                IrTableCell(
+                    inlines = sliceList(inlines, inlStart, inlCount, "table cell inlines"),
+                    colSpan = colSpan,
+                    rowSpan = rowSpan,
+                    align = align,
+                )
+            }
+
+        val rowCount = buf.int
+        require(rowCount in 0..MAX_RECORDS_PER_SECTION) { "RBIR v4 rowCount out of bounds: $rowCount" }
+        val rows =
+            List(rowCount) {
+                val isHeader = (buf.get().toInt() and 0xFF) != 0
+                val cellStart = buf.int
+                val cellLen = buf.int
+                IrTableRow(
+                    isHeader = isHeader,
+                    cells = sliceList(cells, cellStart, cellLen, "table row cells"),
+                )
+            }
+        return inlines to rows
+    }
+
+    private fun decodeBlocks(
+        buf: ByteBuffer,
+        blockCount: Int,
+        bytes: ByteArray,
+        poolStart: Int,
+        poolLen: Int,
+        flatInlines: List<IrInline>,
+        flatRows: List<IrTableRow>,
+    ): List<IrBlock> =
+        List(blockCount) {
+            when (val tag = buf.get().toInt() and 0xFF) {
+                0 -> {
+                    val level = buf.get().toInt() and 0xFF
+                    val id = readPoolString(buf, bytes, poolStart, poolLen)
+                    val style = readBlockStyle(buf)
+                    val start = buf.int
+                    val count = buf.int
+                    IrBlock.Heading(
+                        level = level,
+                        id = id,
+                        style = style,
+                        inlines = sliceList(flatInlines, start, count, "heading inlines"),
+                    )
+                }
+                1 -> {
+                    val id = readPoolString(buf, bytes, poolStart, poolLen)
+                    val style = readBlockStyle(buf)
+                    val start = buf.int
+                    val count = buf.int
+                    IrBlock.Paragraph(
+                        id = id,
+                        style = style,
+                        inlines = sliceList(flatInlines, start, count, "paragraph inlines"),
+                    )
+                }
+                2 -> {
+                    val id = readPoolString(buf, bytes, poolStart, poolLen)
+                    val style = readBlockStyle(buf)
+                    val start = buf.int
+                    val count = buf.int
+                    IrBlock.BlockQuote(
+                        id = id,
+                        style = style,
+                        inlines = sliceList(flatInlines, start, count, "blockquote inlines"),
+                    )
+                }
+                3 -> {
+                    val id = readPoolString(buf, bytes, poolStart, poolLen)
+                    val marker = readPoolString(buf, bytes, poolStart, poolLen)
+                    val depth = buf.get().toInt() and 0xFF
+                    val style = readBlockStyle(buf)
+                    val start = buf.int
+                    val count = buf.int
+                    IrBlock.ListItem(
+                        id = id,
+                        marker = marker,
+                        depth = depth,
+                        style = style,
+                        inlines = sliceList(flatInlines, start, count, "list item inlines"),
+                    )
+                }
+                4 ->
+                    IrBlock.CodeBlock(
+                        id = readPoolString(buf, bytes, poolStart, poolLen),
+                        language = readPoolString(buf, bytes, poolStart, poolLen),
+                        code = readPoolString(buf, bytes, poolStart, poolLen),
+                    )
+                5 ->
+                    IrBlock.Image(
+                        id = readPoolString(buf, bytes, poolStart, poolLen),
+                        resourcePath = readPoolString(buf, bytes, poolStart, poolLen),
+                        alt = readPoolString(buf, bytes, poolStart, poolLen),
+                        caption = readPoolString(buf, bytes, poolStart, poolLen),
+                        widthPx = buf.int,
+                        heightPx = buf.int,
+                    )
+                6 -> {
+                    val id = readPoolString(buf, bytes, poolStart, poolLen)
+                    val rowStart = buf.int
+                    val rowCount = buf.int
+                    IrBlock.Table(
+                        id = id,
+                        rows = sliceList(flatRows, rowStart, rowCount, "table rows"),
+                    )
+                }
+                7 -> IrBlock.ThematicBreak
+                8 -> IrBlock.PageBreak
+                9 ->
+                    IrBlock.Svg(
+                        id = readPoolString(buf, bytes, poolStart, poolLen),
+                        svgXml = readPoolString(buf, bytes, poolStart, poolLen),
+                        widthPx = buf.int,
+                        heightPx = buf.int,
+                        alt = readPoolString(buf, bytes, poolStart, poolLen),
+                    )
+                10 ->
+                    IrBlock.Math(
+                        id = readPoolString(buf, bytes, poolStart, poolLen),
+                        format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
+                        display = (buf.get().toInt() and 0xFF) != 0,
+                        source = readPoolString(buf, bytes, poolStart, poolLen),
+                    )
+                11 -> {
+                    val id = readPoolString(buf, bytes, poolStart, poolLen)
+                    val label = readPoolString(buf, bytes, poolStart, poolLen)
+                    val start = buf.int
+                    val count = buf.int
+                    IrBlock.Footnote(
+                        id = id,
+                        label = label,
+                        inlines = sliceList(flatInlines, start, count, "footnote inlines"),
+                    )
+                }
+                else -> error("Unknown RBIR v4 block tag: $tag")
+            }
+        }
+
+    private fun decodeTypographySections(
+        dictBuf: ByteBuffer,
+        dictCount: Int,
+        blockStyleBuf: ByteBuffer,
+        blockStyleCount: Int,
+        blockCount: Int,
+        bytes: ByteArray,
+        poolStart: Int,
+        poolLen: Int,
+    ): List<IrTypographyRecord> {
+        val dict =
+            List(dictCount) {
+                val presentFlags = dictBuf.short.toInt() and 0xFFFF
+                val fontWeight = dictBuf.short.toInt() and 0xFFFF
+                val fontStyle = dictBuf.get().toInt() and 0xFF
+                val fontSizeX100 = dictBuf.short.toInt() and 0xFFFF
+                val lineHeight = readCssLength(dictBuf)
+                val textAlign = IrTextAlign.fromCode(dictBuf.get().toInt() and 0xFF)
+                val direction = IrWritingDirection.fromCode(dictBuf.get().toInt() and 0xFF)
+                val textIndent = readCssLength(dictBuf)
+                val marginTop = readCssLength(dictBuf)
+                val marginBottom = readCssLength(dictBuf)
+                val marginStart = readCssLength(dictBuf)
+                val marginEnd = readCssLength(dictBuf)
+                val textDecoration = dictBuf.get().toInt() and 0xFF
+                val fontFamilyKind = IrFontFamilyKind.fromCode(dictBuf.get().toInt() and 0xFF)
+                val fontFamilyName = readPoolString(dictBuf, bytes, poolStart, poolLen)
+                StyleDictEntry(
+                    presentFlags = presentFlags,
+                    fontWeight = fontWeight,
+                    fontStyle = fontStyle,
+                    fontSizeX100 = fontSizeX100,
+                    lineHeight = lineHeight,
+                    textAlign = textAlign,
+                    direction = direction,
+                    textIndent = textIndent,
+                    marginTop = marginTop,
+                    marginBottom = marginBottom,
+                    marginStart = marginStart,
+                    marginEnd = marginEnd,
+                    textDecoration = textDecoration,
+                    fontFamilyKind = fontFamilyKind,
+                    fontFamilyName = fontFamilyName,
+                )
+            }
+
+        return List(blockStyleCount) {
+            val blockIndex = blockStyleBuf.int
+            val styleIndex = blockStyleBuf.int
+            require(blockIndex in 0 until blockCount) {
+                "RBIR v4 typography blockIndex $blockIndex out of bounds for $blockCount"
+            }
+            require(styleIndex in dict.indices) {
+                "RBIR v4 typography styleIndex $styleIndex out of bounds for dict size ${dict.size}"
+            }
+            dict[styleIndex].toRecord(blockIndex)
         }
     }
 
-    private fun readBlock(
+    private fun decodeGroupsSection(
         buf: ByteBuffer,
-        version: Int,
-    ): IrBlock =
-        when (val tag = buf.get().toInt() and 0xFF) {
-            0 ->
-                IrBlock.Heading(
-                    level = buf.get().toInt() and 0xFF,
-                    id = readString(buf),
-                    style = readBlockStyle(buf, version),
-                    inlines = readInlines(buf),
-                )
-            1 ->
-                IrBlock.Paragraph(
-                    id = readString(buf),
-                    style = readBlockStyle(buf, version),
-                    inlines = readInlines(buf),
-                )
-            2 ->
-                IrBlock.BlockQuote(
-                    id = readString(buf),
-                    style = readBlockStyle(buf, version),
-                    inlines = readInlines(buf),
-                )
-            3 ->
-                IrBlock.ListItem(
-                    id = readString(buf),
-                    marker = readString(buf),
-                    depth = buf.get().toInt() and 0xFF,
-                    style = readBlockStyle(buf, version),
-                    inlines = readInlines(buf),
-                )
-            4 ->
-                IrBlock.CodeBlock(
-                    id = readString(buf),
-                    language = readString(buf),
-                    code = readString(buf),
-                )
-            5 ->
-                IrBlock.Image(
-                    id = readString(buf),
-                    resourcePath = readString(buf),
-                    alt = readString(buf),
-                    caption = readString(buf),
-                    widthPx = buf.int,
-                    heightPx = buf.int,
-                )
-            6 -> {
-                val id = readString(buf)
-                val rowCount = buf.int.coerceAtLeast(0)
-                val rows =
-                    if (version >= 3) {
-                        List(rowCount) {
-                            val isHeader = (buf.get().toInt() and 0xFF) != 0
-                            val cellCount = buf.int.coerceAtLeast(0)
-                            val cells =
-                                List(cellCount) {
-                                    val colSpan = (buf.short.toInt() and 0xFFFF).coerceAtLeast(1)
-                                    val rowSpan = (buf.short.toInt() and 0xFFFF).coerceAtLeast(1)
-                                    val align = IrTextAlign.fromCode(buf.get().toInt() and 0xFF)
-                                    val inlines = readInlines(buf)
-                                    IrTableCell(
-                                        inlines = inlines,
-                                        colSpan = colSpan,
-                                        rowSpan = rowSpan,
-                                        align = align,
-                                    )
-                                }
-                            IrTableRow(isHeader = isHeader, cells = cells)
-                        }
-                    } else {
-                        List(rowCount) { rowIdx ->
-                            val cellCount = buf.int.coerceAtLeast(0)
-                            val cells = List(cellCount) { IrTableCell.plain(readString(buf)) }
-                            IrTableRow(isHeader = rowIdx == 0, cells = cells)
-                        }
-                    }
-                IrBlock.Table(id = id, rows = rows)
+        count: Int,
+        blockCount: Int,
+    ): List<IrGroupRecord> {
+        val out = ArrayList<IrGroupRecord>(count)
+        // groupId -> Triple(startBlock, endBlockExclusive, depth)
+        val groupMeta = HashMap<Int, Triple<Int, Int, Int>>(count)
+        repeat(count) {
+            val groupId = buf.int
+            val parentGroupId = buf.int
+            val kind = IrLayoutGroupKind.fromCode(buf.get().toInt() and 0xFF) ?: error("Invalid group kind")
+            val align = IrTextAlign.fromCode(buf.get().toInt() and 0xFF)
+            val borderStyle =
+                IrBorderStyleKind.fromCode(buf.get().toInt() and 0xFF) ?: error("Invalid border style")
+            buf.get() // pad
+            val startBlock = buf.int
+            val endBlockExclusive = buf.int
+            val captionRaw = buf.int.toLong() and 0xFFFF_FFFFL
+
+            require(groupId > 0 && !groupMeta.containsKey(groupId)) {
+                "Invalid or duplicate RBIR v4 groupId: $groupId"
             }
-            7 -> IrBlock.ThematicBreak
-            8 -> IrBlock.PageBreak
-            9 ->
-                IrBlock.Svg(
-                    id = readString(buf),
-                    svgXml = readString(buf),
-                    widthPx = buf.int,
-                    heightPx = buf.int,
-                    alt = readString(buf),
+            require(startBlock in 0 until endBlockExclusive && endBlockExclusive <= blockCount) {
+                "Invalid RBIR v4 group range [$startBlock, $endBlockExclusive) for blockCount=$blockCount"
+            }
+            val captionBlockIndex =
+                if (captionRaw == ABSENT_INDEX_UINT) {
+                    -1
+                } else {
+                    val c = captionRaw.toInt()
+                    require(c in startBlock until endBlockExclusive) {
+                        "Invalid RBIR v4 captionBlockIndex $c outside [$startBlock, $endBlockExclusive)"
+                    }
+                    c
+                }
+
+            val depth =
+                if (parentGroupId != 0) {
+                    val parent = groupMeta[parentGroupId] ?: error("Unknown RBIR v4 parentGroupId: $parentGroupId")
+                    require(startBlock >= parent.first && endBlockExclusive <= parent.second) {
+                        "RBIR v4 group $groupId crosses parent $parentGroupId"
+                    }
+                    val nextDepth = parent.third + 1
+                    require(nextDepth <= MAX_GROUP_NESTING_DEPTH) {
+                        "RBIR v4 group nesting depth $nextDepth exceeds $MAX_GROUP_NESTING_DEPTH"
+                    }
+                    nextDepth
+                } else {
+                    for ((otherStart, otherEnd, _) in groupMeta.values) {
+                        val overlaps = startBlock < otherEnd && otherStart < endBlockExclusive
+                        val nested =
+                            (startBlock >= otherStart && endBlockExclusive <= otherEnd) ||
+                                (otherStart >= startBlock && otherEnd <= endBlockExclusive)
+                        require(!overlaps || nested) { "RBIR v4 group $groupId crosses existing group" }
+                    }
+                    1
+                }
+
+            val width = readCssLength(buf)
+            val maxWidth = readCssLength(buf)
+            val paddingTop = readCssLength(buf)
+            val paddingBottom = readCssLength(buf)
+            val paddingStart = readCssLength(buf)
+            val paddingEnd = readCssLength(buf)
+            val marginTop = readCssLength(buf)
+            val marginBottom = readCssLength(buf)
+            val borderWidthPxX100 = buf.short.toInt() and 0xFFFF
+            buf.short // pad
+            val borderColorArgb = buf.int
+            val backgroundColorArgb = buf.int
+
+            groupMeta[groupId] = Triple(startBlock, endBlockExclusive, depth)
+            out +=
+                IrGroupRecord(
+                    groupId = groupId,
+                    parentGroupId = parentGroupId,
+                    kind = kind,
+                    startBlock = startBlock,
+                    endBlockExclusive = endBlockExclusive,
+                    captionBlockIndex = captionBlockIndex,
+                    align = align,
+                    width = width,
+                    maxWidth = maxWidth,
+                    paddingTop = paddingTop,
+                    paddingBottom = paddingBottom,
+                    paddingStart = paddingStart,
+                    paddingEnd = paddingEnd,
+                    marginTop = marginTop,
+                    marginBottom = marginBottom,
+                    borderWidthPxX100 = borderWidthPxX100,
+                    borderStyle = borderStyle,
+                    borderColorArgb = borderColorArgb,
+                    backgroundColorArgb = backgroundColorArgb,
                 )
-            10 ->
-                IrBlock.Math(
-                    id = readString(buf),
-                    format = IrMathFormat.fromCode(buf.get().toInt() and 0xFF),
-                    display = (buf.get().toInt() and 0xFF) != 0,
-                    source = readString(buf),
-                )
-            11 ->
-                IrBlock.Footnote(
-                    id = readString(buf),
-                    label = readString(buf),
-                    inlines = readInlines(buf),
-                )
-            else -> error("Unknown RBIR block tag: $tag")
+        }
+        return out
+    }
+
+    private fun decodeImageSizesSection(
+        buf: ByteBuffer,
+        count: Int,
+        blockCount: Int,
+    ): List<IrImageSizeRecord> =
+        List(count) {
+            val blockIndex = buf.int
+            require(blockIndex in 0 until blockCount) { "RBIR v4 image blockIndex $blockIndex out of bounds" }
+            val containingGroupId = buf.int
+            val width = readCssLength(buf)
+            val maxWidth = readCssLength(buf)
+            val height = readCssLength(buf)
+            val maxHeight = readCssLength(buf)
+            val aspectPolicy =
+                IrImageAspectPolicy.fromCode(buf.get().toInt() and 0xFF) ?: error("Invalid image aspectPolicy")
+            val hasReducible = (buf.get().toInt() and 0xFF) != 0
+            val reducibleWidth = readCssLength(buf)
+            IrImageSizeRecord(
+                blockIndex = blockIndex,
+                containingGroupId = containingGroupId,
+                width = width,
+                maxWidth = maxWidth,
+                height = height,
+                maxHeight = maxHeight,
+                aspectPolicy = aspectPolicy,
+                hasReducibleContentWidth = hasReducible,
+                reducibleContentWidth = reducibleWidth,
+            )
+        }
+
+    private fun decodeTableHeadersSection(
+        buf: ByteBuffer,
+        count: Int,
+        blockCount: Int,
+    ): List<IrTableHeaderRecord> =
+        List(count) {
+            val blockIndex = buf.int
+            require(blockIndex in 0 until blockCount) { "RBIR v4 table blockIndex $blockIndex out of bounds" }
+            val hasAnyHeader = (buf.get().toInt() and 0xFF) != 0
+            val cellCount = buf.int
+            require(cellCount in 0..MAX_TABLE_HEADER_CELLS) {
+                "RBIR v4 table header cellCount $cellCount exceeds limit"
+            }
+            val cells =
+                List(cellCount) {
+                    val rowIndex = buf.short.toInt() and 0xFFFF
+                    val colIndex = buf.short.toInt() and 0xFFFF
+                    val isHeader = (buf.get().toInt() and 0xFF) != 0
+                    val scope =
+                        IrTableHeaderScope.fromCode(buf.get().toInt() and 0xFF)
+                            ?: error("Invalid table header scope")
+                    IrTableCellHeaderMeta(
+                        rowIndex = rowIndex,
+                        colIndex = colIndex,
+                        isHeader = isHeader,
+                        scope = scope,
+                    )
+                }
+            IrTableHeaderRecord(
+                blockIndex = blockIndex,
+                hasAnyHeader = hasAnyHeader,
+                cells = cells,
+            )
         }
 }
 

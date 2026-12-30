@@ -576,6 +576,32 @@ impl CssLength {
     }
 }
 
+/// Generic CSS font family classification for publisher typography.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum FontFamilyKind {
+    #[default]
+    Inherit = 0,
+    Serif = 1,
+    SansSerif = 2,
+    Monospace = 3,
+    Cursive = 4,
+    Fantasy = 5,
+}
+
+impl FontFamilyKind {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Serif,
+            2 => Self::SansSerif,
+            3 => Self::Monospace,
+            4 => Self::Cursive,
+            5 => Self::Fantasy,
+            _ => Self::Inherit,
+        }
+    }
+}
+
 /// Presence bitmask for `TypographyRecord`.
 pub mod typography_flags {
     pub const FONT_WEIGHT: u16 = 1 << 0;
@@ -590,10 +616,11 @@ pub mod typography_flags {
     pub const MARGIN_START: u16 = 1 << 9;
     pub const MARGIN_END: u16 = 1 << 10;
     pub const TEXT_DECORATION: u16 = 1 << 11;
+    pub const FONT_FAMILY: u16 = 1 << 12;
 }
 
 /// Per-block typography hint bound to a canonical baseline block index.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TypographyRecord {
     pub block_index: u32,
     pub present_flags: u16,
@@ -613,6 +640,10 @@ pub struct TypographyRecord {
     pub margin_end: CssLength,
     /// Bit 0 = underline, bit 1 = line-through, 0 = none.
     pub text_decoration: u8,
+    /// Resolved generic CSS font-family classification.
+    pub font_family_kind: FontFamilyKind,
+    /// Primary named CSS font family (e.g. "Georgia", "Helvetica Neue"), empty if generic only.
+    pub font_family_name: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
