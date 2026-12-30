@@ -844,6 +844,7 @@ class MainActivity : AppCompatActivity() {
                     val appGlassEnabled = appGlassStyle != TtsPlayerGlassStyle.SOLID
                     val appLiquidGlass = appGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
                     val tabBackdropState = rememberQuietGlassBackdropState()
+                    var isLibraryMultiSelectActive by remember { mutableStateOf(false) }
 
                     Box(
                         modifier =
@@ -1232,7 +1233,6 @@ class MainActivity : AppCompatActivity() {
                                         latestBookmarkCounts = uiState.bookmarkCounts
                                     }
                                     val libraryTransitionHooks = bookStageController.buildLibraryTransitionHooks()
-                                    var isLibraryMultiSelectActive by remember { mutableStateOf(false) }
 
                                     if (!tabMode) {
                                         LibraryScreen(
