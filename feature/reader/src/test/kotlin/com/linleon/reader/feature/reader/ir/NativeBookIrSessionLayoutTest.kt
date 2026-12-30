@@ -341,7 +341,7 @@ class NativeBookIrSessionLayoutTest {
     }
 
     @Test
-    fun `applyTypographyToTextStyle respects user left alignment over publisher justify`() {
+    fun `applyTypographyToTextStyle applies publisher justify when enabled and respects user alignment when disabled`() {
         val leftBase = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Start)
         val justifyBase = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, textAlign = TextAlign.Justify)
         val publisherJustify =
@@ -350,12 +350,22 @@ class NativeBookIrSessionLayoutTest {
                 presentFlags = IrTypographyFlags.TEXT_ALIGN,
                 textAlign = IrTextAlign.JUSTIFY,
             )
-        assertEquals(TextAlign.Start, applyTypographyToTextStyle(leftBase, publisherJustify, baseFontSizeSp = 16f).textAlign)
-        assertEquals(TextAlign.Justify, applyTypographyToTextStyle(justifyBase, publisherJustify, baseFontSizeSp = 16f).textAlign)
+        assertEquals(
+            TextAlign.Justify,
+            applyTypographyToTextStyle(leftBase, publisherJustify, baseFontSizeSp = 16f, respectPublisherStyles = true).textAlign,
+        )
+        assertEquals(
+            TextAlign.Start,
+            applyTypographyToTextStyle(leftBase, publisherJustify, baseFontSizeSp = 16f, respectPublisherStyles = false).textAlign,
+        )
+        assertEquals(
+            TextAlign.Justify,
+            applyTypographyToTextStyle(justifyBase, publisherJustify, baseFontSizeSp = 16f, respectPublisherStyles = false).textAlign,
+        )
     }
 
     @Test
-    fun `applyTypographyToTextStyle respects publisher fontFamily when enabled and keeps fontSize as multiplier`() {
+    fun `applyTypographyToTextStyle respects publisher fontFamily and fontSize multiplier when enabled and user style when disabled`() {
         val userBase =
             TextStyle(
                 fontFamily = FontFamily.SansSerif,
@@ -389,7 +399,7 @@ class NativeBookIrSessionLayoutTest {
 
         val userOwned = applyTypographyToTextStyle(userBase, publisherTypo, baseFontSizeSp = 18f, respectPublisherStyles = false)
         assertEquals(FontFamily.SansSerif, userOwned.fontFamily)
-        assertEquals(22.5f.sp, userOwned.fontSize)
+        assertEquals(18.sp, userOwned.fontSize)
         assertEquals(FontWeight.Normal, userOwned.fontWeight)
         assertEquals(TextAlign.Start, userOwned.textAlign)
     }

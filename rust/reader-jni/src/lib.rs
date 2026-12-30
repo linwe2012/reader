@@ -269,6 +269,65 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeListFontFaces<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) -> JString<'local> {
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string("[]").unwrap_or_default();
+        }
+    };
+    let faces = match book_arc.lock() {
+        Ok(mut book) => book.list_font_faces(),
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return env.new_string("[]").unwrap_or_default();
+        }
+    };
+    let mut json = String::with_capacity(faces.len() * 80 + 2);
+    json.push('[');
+    for (idx, face) in faces.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        json.push_str("{\"family\":\"");
+        push_json_escaped(&mut json, &face.family);
+        json.push_str("\",\"path\":\"");
+        push_json_escaped(&mut json, &face.resource_path);
+        json.push_str("\",\"weight\":");
+        json.push_str(&face.weight.to_string());
+        json.push_str(",\"italic\":");
+        json.push_str(if face.italic { "true" } else { "false" });
+        json.push('}');
+    }
+    json.push(']');
+    env.new_string(json).unwrap_or_default()
+}
+
+fn push_json_escaped(out: &mut String, s: &str) {
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeCloseBook(
     _env: JNIEnv,
     _class: JClass,

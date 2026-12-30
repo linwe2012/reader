@@ -135,13 +135,17 @@ fun QuietSoftSwitch(
         } else {
             (LocalQuietOpaqueSurfaceColor.current ?: chrome.surface).compositeOver(chrome.surface)
         }
+    val wiggle = LocalQuietGlassConfig.current.liquidWiggle.coerceIn(0f, 1f)
     val thumbFraction = remember { Animatable(if (checked) 1f else 0f) }
     val glassExpand = remember { Animatable(0f) }
+    val settleWiggle = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
     var lastSettledChecked by remember { mutableStateOf(checked) }
     var isActive by remember { mutableStateOf(false) }
     var dragPreviewChecked by remember { mutableStateOf<Boolean?>(null) }
     var isDragging by remember { mutableStateOf(false) }
+    var dragSpeed by remember { mutableFloatStateOf(0f) }
+    var dragEventSeq by remember { mutableIntStateOf(0) }
     val effectiveChecked = dragPreviewChecked ?: checked
     val currentChecked by rememberUpdatedState(checked)
     val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
@@ -159,13 +163,26 @@ fun QuietSoftSwitch(
                 effectiveChecked -> chrome.accent
                 else -> chrome.inkMuted.copy(alpha = 0.24f)
             },
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            },
         label = "quiet switch track",
     )
-    LaunchedEffect(checked, isActive, useLiquidGlass, glassPolicy.reduceMotion, enabled) {
+    LaunchedEffect(isDragging, dragEventSeq) {
+        if (isDragging && dragSpeed > 0.01f) {
+            delay(48L)
+            dragSpeed = 0f
+        }
+    }
+    LaunchedEffect(checked, isActive, useLiquidGlass, glassPolicy.reduceMotion, enabled, wiggle) {
         val targetFrac = if (checked) 1f else 0f
         if (!useLiquidGlass || !enabled) {
             lastSettledChecked = checked
             glassExpand.snapTo(0f)
+            settleWiggle.snapTo(0f)
             if (glassPolicy.reduceMotion) {
                 thumbFraction.snapTo(targetFrac)
             } else {
@@ -179,13 +196,29 @@ fun QuietSoftSwitch(
         if (glassPolicy.reduceMotion) {
             lastSettledChecked = checked
             glassExpand.snapTo(0f)
+            settleWiggle.snapTo(0f)
             thumbFraction.snapTo(targetFrac)
             return@LaunchedEffect
         }
+        val expandSpring =
+            spring<Float>(
+                stiffness = 460f,
+                dampingRatio = (0.66f - 0.14f * wiggle).coerceIn(0.50f, 0.72f),
+            )
+        val slideSpring =
+            spring<Float>(
+                stiffness = 320f,
+                dampingRatio = (0.72f - 0.16f * wiggle).coerceIn(0.54f, 0.78f),
+            )
+        val collapseSpring =
+            spring<Float>(
+                stiffness = 340f,
+                dampingRatio = (0.76f - 0.14f * wiggle).coerceIn(0.60f, 0.82f),
+            )
         if (isActive) {
             glassExpand.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(stiffness = 380f, dampingRatio = 0.78f),
+                animationSpec = expandSpring,
             )
             return@LaunchedEffect
         }
@@ -193,49 +226,84 @@ fun QuietSoftSwitch(
             checked != lastSettledChecked ||
                 kotlin.math.abs(thumbFraction.value - targetFrac) > 0.01f
         if (needsSlide) {
-            // Phase 1: enlarge the resting white dot into a clear refractive glass lens.
-            val expandJob =
+            // Overlap spring swell, nonlinear spring glide, and elastic settle so the lens
+            // moves as a single fluid drop rather than a stop-go sequence.
+            val swellJob =
                 launch {
                     glassExpand.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                        animationSpec = expandSpring,
                     )
                 }
-            if (glassExpand.value < 0.85f) {
-                delay(115L)
+            if (glassExpand.value < 0.25f) {
+                delay(28L)
             }
-            // Phase 2: glide the enlarged glass lens smoothly across the track.
-            thumbFraction.animateTo(
-                targetValue = targetFrac,
-                animationSpec = spring(stiffness = 280f, dampingRatio = 0.78f),
-            )
-            expandJob.join()
+            val slideJob =
+                launch {
+                    thumbFraction.animateTo(
+                        targetValue = targetFrac,
+                        animationSpec = slideSpring,
+                    )
+                }
+            delay(150L)
+            swellJob.cancel()
+            val collapseJob =
+                launch {
+                    glassExpand.animateTo(
+                        targetValue = 0f,
+                        animationSpec = collapseSpring,
+                    )
+                }
+            val wiggleJob =
+                if (wiggle > 0.01f) {
+                    launch {
+                        val impulse = (0.055f + 0.055f * wiggle).coerceAtMost(0.11f)
+                        settleWiggle.snapTo(impulse)
+                        settleWiggle.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.38f, stiffness = 500f),
+                        )
+                    }
+                } else {
+                    null
+                }
+            slideJob.join()
             lastSettledChecked = checked
-            delay(50L)
-            // Phase 3: settle back from clear glass to the resting white dot.
-            glassExpand.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(stiffness = 360f, dampingRatio = 0.80f),
-            )
+            collapseJob.join()
+            wiggleJob?.join()
         } else if (glassExpand.value > 0.005f) {
             lastSettledChecked = checked
             glassExpand.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(stiffness = 360f, dampingRatio = 0.80f),
+                animationSpec = collapseSpring,
             )
         }
     }
     val clampedExpand = glassExpand.value.coerceIn(0f, 1f)
-    val thumbBaseSize = restThumbSize + (expandedThumbSize - restThumbSize) * glassExpand.value.coerceIn(0f, 1.08f)
-    val slideSpeed = kotlin.math.abs(thumbFraction.velocity)
-    val stretch =
-        if (useLiquidGlass && !glassPolicy.reduceMotion && !isDragging) {
-            (slideSpeed * 0.032f * clampedExpand).coerceIn(0f, 0.24f)
+    val thumbBaseSize = restThumbSize + (expandedThumbSize - restThumbSize) * glassExpand.value.coerceIn(0f, 1.14f)
+    val rawSpeed = maxOf(kotlin.math.abs(thumbFraction.velocity), if (isDragging) dragSpeed else 0f)
+    val targetStretch =
+        if (useLiquidGlass && !glassPolicy.reduceMotion) {
+            (rawSpeed * (0.026f + 0.030f * wiggle) * clampedExpand.coerceAtLeast(if (isDragging) 0.5f else 0f))
+                .coerceIn(0f, 0.28f)
         } else {
             0f
         }
-    val lensWidth = thumbBaseSize * (1f + stretch)
-    val lensHeight = thumbBaseSize * (1f - stretch * 0.28f)
+    val velocityStretch by animateFloatAsState(
+        targetValue = targetStretch,
+        animationSpec =
+            if (glassPolicy.reduceMotion) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.72f, stiffness = 420f)
+            },
+        label = "quiet switch velocity stretch",
+    )
+    val settlePulse = if (useLiquidGlass && !glassPolicy.reduceMotion) settleWiggle.value else 0f
+    val stretchX = (1f + velocityStretch + settlePulse).coerceIn(0.88f, 1.34f)
+    val stretchY = (1f - velocityStretch * 0.30f - settlePulse * 0.45f).coerceIn(0.76f, 1.12f)
+    val lensWidth = thumbBaseSize * stretchX
+    val lensHeight = thumbBaseSize * stretchY
     val thumbCenterX = thumbEdgeInset + (trackWidth - thumbEdgeInset * 2f) * thumbFraction.value
     val thumbOffset = thumbCenterX - lensWidth / 2f
     val density = LocalDensity.current
@@ -247,6 +315,7 @@ fun QuietSoftSwitch(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     isActive = true
+                    dragSpeed = 0f
                     var dragged = false
                     val touchSlop = viewConfiguration.touchSlop
                     try {
@@ -260,6 +329,13 @@ fun QuietSoftSwitch(
                             }
                             if (dragged) {
                                 val usable = (size.width - insetPx * 2f).coerceAtLeast(1f)
+                                val dtSec =
+                                    ((activeChange.uptimeMillis - activeChange.previousUptimeMillis).coerceAtLeast(8L)) /
+                                        1000f
+                                val dx = kotlin.math.abs(activeChange.position.x - activeChange.previousPosition.x)
+                                val instSpeed = (dx / usable / dtSec).coerceIn(0f, 14f)
+                                dragSpeed = dragSpeed * 0.45f + instSpeed * 0.55f
+                                dragEventSeq += 1
                                 val frac = ((activeChange.position.x - insetPx) / usable).coerceIn(0f, 1f)
                                 dragPreviewChecked = frac >= 0.5f
                                 if (currentUseLiquidGlass && !currentReduceMotion) {
@@ -275,6 +351,7 @@ fun QuietSoftSwitch(
                         isDragging = false
                         isActive = false
                         dragPreviewChecked = null
+                        dragSpeed = 0f
                     }
                 }
             }

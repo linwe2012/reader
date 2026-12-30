@@ -51,6 +51,7 @@ import com.linleon.reader.model.GestureResolver
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.CoroutineScope

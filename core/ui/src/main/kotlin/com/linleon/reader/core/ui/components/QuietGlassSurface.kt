@@ -149,7 +149,7 @@ data class QuietGlassStyleConfig(
     val liquidDispersion: Float = 0.0f,
     val liquidHighlight: Float = 0.75f,
     val liquidLensRefractionHeightDp: Float = 20f,
-    val liquidLensRefraction: Float = 0.30f,
+    val liquidLensRefraction: Float = 0.15f,
     val liquidLensDispersion: Float = 0.02f,
     val liquidLensHighlight: Float = 0.85f,
     val liquidWiggle: Float = 0.55f,

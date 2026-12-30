@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.text.font.FontFamily
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -132,6 +133,7 @@ data class ReaderUiState(
     val isSearching: Boolean = false,
     val searchHasMore: Boolean = false,
     val isUsingNativeIrEngine: Boolean = false,
+    val irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     val activeRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val renderEngineFallbackReason: IrFallbackReason = IrFallbackReason.NONE,
     val renderEngineFallbackDetail: String? = null,
@@ -277,6 +279,7 @@ class ReaderViewModel(
     private var searchJob: Job? = null
     private var activeTextSession: IndexedTextBookSession? = null
     private var activeNativeIrSession: NativeBookIrSession? = null
+    private var embeddedFontsJob: Job? = null
     private val progressWriteMutex = Mutex()
     private val headingChangeMutex = Mutex()
     private var lastFlushedLocator: LocatorData? = null
@@ -480,6 +483,7 @@ class ReaderViewModel(
                     )
                     when (outcome) {
                         is NativeIrOpenOutcome.Ready -> {
+                            embeddedFontsJob?.cancel()
                             activeNativeIrSession?.close()
                             activeNativeIrSession = outcome.session
                             activeTextSession?.close()
@@ -505,11 +509,20 @@ class ReaderViewModel(
                                     currentLocator = effectiveLocator,
                                     currentProgression = initialProgression,
                                     isUsingNativeIrEngine = true,
+                                    irEmbeddedFonts = emptyMap(),
                                     activeRenderEngineMode = effectiveMode,
                                     renderEngineFallbackReason = IrFallbackReason.NONE,
                                     renderEngineFallbackDetail = null,
                                 )
                             }
+                            val openedSession = outcome.session
+                            embeddedFontsJob =
+                                viewModelScope.launch {
+                                    val fonts = openedSession.loadEmbeddedFontFamilies()
+                                    if (activeNativeIrSession === openedSession && fonts.isNotEmpty()) {
+                                        _uiState.update { it.copy(irEmbeddedFonts = fonts) }
+                                    }
+                                }
                             ColdLaunchPerf.mark("vm_isLoading_false", "engine=ir blocks=${outcome.analyzedBook.blocks.size}")
                             return
                         }
@@ -536,6 +549,7 @@ class ReaderViewModel(
                 .openBook(book)
                 .onSuccess { opened ->
                     ColdLaunchPerf.mark("readium_open_done", "ms=${ColdLaunchPerf.nowMs() - tReadium}")
+                    embeddedFontsJob?.cancel()
                     activeNativeIrSession?.close()
                     activeNativeIrSession = null
                     openedLocalPath = book.localFilePath
@@ -551,6 +565,7 @@ class ReaderViewModel(
                             currentLocator = restoredLocator,
                             currentProgression = savedProgress?.progression ?: 0.0,
                             isUsingNativeIrEngine = false,
+                            irEmbeddedFonts = emptyMap(),
                             activeRenderEngineMode = effectiveMode,
                             renderEngineFallbackReason = fallbackReason,
                             renderEngineFallbackDetail = fallbackDetail,
@@ -1174,12 +1189,14 @@ class ReaderViewModel(
             } else {
                 currentLoc?.takeUnless { it.href.startsWith(LINE_HREF_PREFIX) }
             }
+        embeddedFontsJob?.cancel()
         activeNativeIrSession?.close()
         activeNativeIrSession = null
         _uiState.update {
             it.copy(
                 analyzedTextBook = null,
                 textWindow = null,
+                irEmbeddedFonts = emptyMap(),
             )
         }
         publicationSession
@@ -2545,6 +2562,7 @@ class ReaderViewModel(
         keepAwakeJob?.cancel()
         windowJob?.cancel()
         searchJob?.cancel()
+        embeddedFontsJob?.cancel()
         flushProgressNow()
         activeTextSession?.close()
         activeTextSession = null

@@ -3,11 +3,12 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+use flate2::read::ZlibDecoder;
 use quick_xml::events::Event;
 use quick_xml::Reader as XmlReader;
 use crate::{
-    BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, ChapterRef, FallbackReason,
-    RendererCapabilities, TocNode, WritingDirection,
+    BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, ChapterRef, EmbeddedFontFace,
+    FallbackReason, RendererCapabilities, TocNode, WritingDirection,
 };
 use zip::ZipArchive;
 
@@ -25,6 +26,7 @@ pub struct EpubBook {
     pub manifest: BookManifest,
     spine_hrefs: Vec<String>,
     href_to_chapter_idx: HashMap<String, i32>,
+    css_manifest_hrefs: Vec<String>,
     caps: RendererCapabilities,
     /// Bounded per-book cache of parsed local CSS stylesheets keyed by normalized archive path.
     css_cache: HashMap<String, ParsedStylesheet>,
@@ -187,11 +189,24 @@ impl EpubBook {
             writing_direction: parsed_opf.writing_direction,
         };
 
+        let mut css_manifest_hrefs: Vec<String> = parsed_opf
+            .items
+            .values()
+            .filter(|it| {
+                it.media_type.eq_ignore_ascii_case("text/css")
+                    || it.href.to_ascii_lowercase().ends_with(".css")
+            })
+            .map(|it| resolve_relative_path(&opf_path, &it.href))
+            .collect();
+        css_manifest_hrefs.sort();
+        css_manifest_hrefs.dedup();
+
         Ok(Self {
             archive,
             manifest,
             spine_hrefs,
             href_to_chapter_idx,
+            css_manifest_hrefs,
             caps,
             css_cache: HashMap::new(),
             css_cached_bytes: 0,
@@ -348,26 +363,197 @@ impl EpubBook {
         }
     }
 
+    /// Collects all embedded `@font-face` declarations from the EPUB's CSS stylesheets
+    /// (and their `@import` chains), resolved to verified archive resource paths.
+    pub fn list_font_faces(&mut self) -> Vec<EmbeddedFontFace> {
+        let mut queue: Vec<(String, usize)> = self
+            .css_manifest_hrefs
+            .iter()
+            .map(|p| (p.clone(), 0))
+            .collect();
+        for cached_path in self.css_cache.keys() {
+            if !self.css_manifest_hrefs.iter().any(|p| p == cached_path) {
+                queue.push((cached_path.clone(), 0));
+            }
+        }
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut seen_keys: HashSet<(String, u16, bool, String)> = HashSet::new();
+        let mut out: Vec<EmbeddedFontFace> = Vec::new();
+        let mut idx = 0;
+        while idx < queue.len() && out.len() < 64 {
+            let (sheet_path, depth) = queue[idx].clone();
+            idx += 1;
+            if depth > MAX_IMPORT_DEPTH || !visited.insert(sheet_path.clone()) {
+                continue;
+            }
+            let sheet = if let Some(cached) = self.css_cache.get(&sheet_path) {
+                cached.clone()
+            } else {
+                let Some(raw_css) = read_zip_string_bounded(
+                    &mut self.archive,
+                    &sheet_path,
+                    MAX_STYLESHEET_BYTES,
+                ) else {
+                    continue;
+                };
+                let mut local_order = 0u32;
+                let parsed = parse_stylesheet(&raw_css, &mut local_order);
+                if self.css_cached_bytes.saturating_add(raw_css.len()) <= MAX_TOTAL_CSS_BYTES_PER_BOOK {
+                    self.css_cached_bytes += raw_css.len();
+                    self.css_cache.insert(sheet_path.clone(), parsed.clone());
+                }
+                parsed
+            };
+            for import_href in &sheet.imports {
+                if !is_remote_href(import_href) {
+                    if let Some(child_path) = normalize_archive_css_path(&sheet_path, import_href) {
+                        queue.push((child_path, depth + 1));
+                    }
+                }
+            }
+            for ff in &sheet.font_faces {
+                if out.len() >= 64 {
+                    break;
+                }
+                let Some(resolved) = normalize_archive_css_path(&sheet_path, &ff.src_href) else {
+                    continue;
+                };
+                let decoded = percent_decode(&resolved);
+                let archive_path = if self.archive.by_name(&resolved).is_ok() {
+                    resolved
+                } else if decoded != resolved && self.archive.by_name(&decoded).is_ok() {
+                    decoded
+                } else {
+                    continue;
+                };
+                let key = (
+                    ff.family.to_ascii_lowercase(),
+                    ff.weight,
+                    ff.italic,
+                    archive_path.clone(),
+                );
+                if seen_keys.insert(key) {
+                    out.push(EmbeddedFontFace {
+                        family: ff.family.clone(),
+                        resource_path: archive_path,
+                        weight: ff.weight,
+                        italic: ff.italic,
+                    });
+                }
+            }
+        }
+        out
+    }
+
     pub fn load_resource(&mut self, resource_path: &str) -> Result<Vec<u8>, String> {
         let clean = resource_path.trim_start_matches('/');
+        let mut raw: Option<Vec<u8>> = None;
         if let Ok(mut entry) = self.archive.by_name(clean) {
             let mut buf = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
             entry
                 .read_to_end(&mut buf)
                 .map_err(|e| format!("Failed reading EPUB resource {clean}: {e}"))?;
-            return Ok(buf);
+            raw = Some(buf);
         }
-        // Case-insensitive / URL-decoded fallback
-        let decoded = percent_decode(clean);
-        if let Ok(mut entry) = self.archive.by_name(&decoded) {
-            let mut buf = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
-            entry
-                .read_to_end(&mut buf)
-                .map_err(|e| format!("Failed reading EPUB resource {decoded}: {e}"))?;
-            return Ok(buf);
+        let raw = match raw {
+            Some(buf) => buf,
+            None => {
+                // Case-insensitive / URL-decoded fallback
+                let decoded = percent_decode(clean);
+                if let Ok(mut entry) = self.archive.by_name(&decoded) {
+                    let mut buf = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
+                    entry
+                        .read_to_end(&mut buf)
+                        .map_err(|e| format!("Failed reading EPUB resource {decoded}: {e}"))?;
+                    buf
+                } else {
+                    return Err(format!("EPUB resource not found: {resource_path}"));
+                }
+            }
+        };
+        // Transparently unwrap WOFF 1.0 containers to raw SFNT (TTF/OTF) so Android Typeface can load them.
+        if raw.len() >= 44 && &raw[0..4] == b"wOFF" {
+            if let Some(sfnt) = unwrap_woff1_to_sfnt(&raw) {
+                return Ok(sfnt);
+            }
         }
-        Err(format!("EPUB resource not found: {resource_path}"))
+        Ok(raw)
     }
+}
+
+/// Unwraps a WOFF 1.0 font container (`wOFF`) into a standard SFNT (`.ttf` / `.otf`) byte stream.
+fn unwrap_woff1_to_sfnt(woff: &[u8]) -> Option<Vec<u8>> {
+    if woff.len() < 44 || &woff[0..4] != b"wOFF" {
+        return None;
+    }
+    let flavor = u32::from_be_bytes([woff[4], woff[5], woff[6], woff[7]]);
+    let num_tables = u16::from_be_bytes([woff[12], woff[13]]) as usize;
+    let total_sfnt_size = u32::from_be_bytes([woff[16], woff[17], woff[18], woff[19]]) as usize;
+    if num_tables == 0 || num_tables > 512 || total_sfnt_size > 32 * 1024 * 1024 {
+        return None;
+    }
+    let dir_end = 44usize.checked_add(num_tables.checked_mul(20)?)?;
+    if dir_end > woff.len() {
+        return None;
+    }
+
+    // Compute SFNT searchRange, entrySelector, rangeShift
+    let mut max_pow2 = 1u16;
+    let mut entry_selector = 0u16;
+    while (max_pow2 as usize) * 2 <= num_tables {
+        max_pow2 *= 2;
+        entry_selector += 1;
+    }
+    let search_range = max_pow2 * 16;
+    let range_shift = (num_tables as u16) * 16 - search_range;
+
+    let header_len = 12 + num_tables * 16;
+    let mut out = Vec::with_capacity(total_sfnt_size.max(header_len));
+    out.extend_from_slice(&flavor.to_be_bytes());
+    out.extend_from_slice(&(num_tables as u16).to_be_bytes());
+    out.extend_from_slice(&search_range.to_be_bytes());
+    out.extend_from_slice(&entry_selector.to_be_bytes());
+    out.extend_from_slice(&range_shift.to_be_bytes());
+    // Reserve space for SFNT table directory
+    out.resize(header_len, 0);
+
+    for i in 0..num_tables {
+        let rec = 44 + i * 20;
+        let tag = &woff[rec..rec + 4];
+        let offset = u32::from_be_bytes([woff[rec + 4], woff[rec + 5], woff[rec + 6], woff[rec + 7]]) as usize;
+        let comp_len = u32::from_be_bytes([woff[rec + 8], woff[rec + 9], woff[rec + 10], woff[rec + 11]]) as usize;
+        let orig_len = u32::from_be_bytes([woff[rec + 12], woff[rec + 13], woff[rec + 14], woff[rec + 15]]) as usize;
+        let orig_checksum = &woff[rec + 16..rec + 20];
+        let end = offset.checked_add(comp_len)?;
+        if end > woff.len() || orig_len > 32 * 1024 * 1024 {
+            return None;
+        }
+        let table_offset = out.len() as u32;
+        if comp_len < orig_len {
+            let mut decoder = ZlibDecoder::new(&woff[offset..end]);
+            let mut decompressed = Vec::with_capacity(orig_len);
+            decoder.read_to_end(&mut decompressed).ok()?;
+            if decompressed.len() != orig_len {
+                return None;
+            }
+            out.extend_from_slice(&decompressed);
+        } else if comp_len == orig_len {
+            out.extend_from_slice(&woff[offset..end]);
+        } else {
+            return None;
+        }
+        // Pad table to 4-byte boundary
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        let sfnt_rec = 12 + i * 16;
+        out[sfnt_rec..sfnt_rec + 4].copy_from_slice(tag);
+        out[sfnt_rec + 4..sfnt_rec + 8].copy_from_slice(orig_checksum);
+        out[sfnt_rec + 8..sfnt_rec + 12].copy_from_slice(&table_offset.to_be_bytes());
+        out[sfnt_rec + 12..sfnt_rec + 16].copy_from_slice(&(orig_len as u32).to_be_bytes());
+    }
+
+    Some(out)
 }
 
 fn decode_xml_bytes(buf: &[u8]) -> String {

@@ -58,10 +58,19 @@ pub struct CssStyleRule {
     pub order: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CssFontFace {
+    pub family: String,
+    pub src_href: String,
+    pub weight: u16,
+    pub italic: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ParsedStylesheet {
     pub rules: Vec<CssStyleRule>,
     pub imports: Vec<String>,
+    pub font_faces: Vec<CssFontFace>,
     pub saw_remote_import: bool,
 }
 
@@ -197,11 +206,16 @@ pub fn parse_stylesheet(css: &str, order_offset: &mut u32) -> ParsedStylesheet {
                 continue;
             }
             if pos < len && bytes[pos] == b'{' {
-                // Skip balanced block for @font-face, @page, @keyframes, @media, etc.
+                // Parse @font-face and simple @media blocks; skip @page, @keyframes, etc.
                 let block_start = pos + 1;
                 let block_end = skip_balanced_braces(bytes, &mut pos);
-                // For simple `@media screen` / `@media all`, parse inner rules
-                if header_lower.starts_with("@media")
+                if header_lower.starts_with("@font-face") && block_end > block_start {
+                    if sheet.font_faces.len() < 128 {
+                        if let Some(ff) = parse_font_face_block(&stripped[block_start..block_end]) {
+                            sheet.font_faces.push(ff);
+                        }
+                    }
+                } else if header_lower.starts_with("@media")
                     && !header_lower.contains("print")
                     && !header_lower.contains("speech")
                     && block_end > block_start
@@ -213,6 +227,12 @@ pub fn parse_stylesheet(css: &str, order_offset: &mut u32) -> ParsedStylesheet {
                             break;
                         }
                         sheet.rules.push(r);
+                    }
+                    for ff in sub.font_faces {
+                        if sheet.font_faces.len() >= 128 {
+                            break;
+                        }
+                        sheet.font_faces.push(ff);
                     }
                 }
                 continue;
@@ -318,6 +338,142 @@ fn skip_balanced_braces(bytes: &[u8], pos: &mut usize) -> usize {
         *pos += 1;
     }
     len
+}
+
+fn parse_font_face_block(body: &str) -> Option<CssFontFace> {
+    let decls = parse_declaration_list(body);
+    let mut family: Option<String> = None;
+    let mut weight: u16 = 400;
+    let mut italic = false;
+    let mut best_src: Option<(u8, String)> = None;
+
+    for d in &decls {
+        match d.property.as_str() {
+            "font-family" => {
+                let clean = d
+                    .value
+                    .trim()
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .trim();
+                if !clean.is_empty() {
+                    family = Some(clean.to_string());
+                }
+            }
+            "font-weight" => {
+                let lower = d.value.trim().to_ascii_lowercase();
+                if let Some(tok) = lower.split_whitespace().next() {
+                    if let Some(w) = parse_font_weight(tok, 400) {
+                        weight = w;
+                    }
+                }
+            }
+            "font-style" => {
+                let lower = d.value.trim().to_ascii_lowercase();
+                italic = lower.starts_with("italic") || lower.starts_with("oblique");
+            }
+            "src" => {
+                for url in extract_css_urls(&d.value) {
+                    if is_remote_href(&url) || url.to_ascii_lowercase().starts_with("data:") {
+                        continue;
+                    }
+                    let stripped = url
+                        .split('#')
+                        .next()
+                        .unwrap_or("")
+                        .split('?')
+                        .next()
+                        .unwrap_or("")
+                        .trim();
+                    if stripped.is_empty() {
+                        continue;
+                    }
+                    let lower = stripped.to_ascii_lowercase();
+                    // Prefer native SFNT (.ttf/.otf/.ttc), then .woff (unwrapped in Rust), skip unsupported .eot/.svg/.woff2.
+                    let rank = if lower.ends_with(".ttf")
+                        || lower.ends_with(".otf")
+                        || lower.ends_with(".ttc")
+                    {
+                        0u8
+                    } else if lower.ends_with(".woff") {
+                        1u8
+                    } else if lower.ends_with(".woff2")
+                        || lower.ends_with(".eot")
+                        || lower.ends_with(".svg")
+                    {
+                        continue;
+                    } else {
+                        2u8
+                    };
+                    if best_src.as_ref().map(|(r, _)| rank < *r).unwrap_or(true) {
+                        best_src = Some((rank, stripped.to_string()));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let family = family?;
+    let (_, src_href) = best_src?;
+    Some(CssFontFace {
+        family,
+        src_href,
+        weight,
+        italic,
+    })
+}
+
+fn extract_css_urls(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let bytes = raw.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    while i + 4 <= len {
+        if bytes[i].eq_ignore_ascii_case(&b'u')
+            && bytes[i + 1].eq_ignore_ascii_case(&b'r')
+            && bytes[i + 2].eq_ignore_ascii_case(&b'l')
+            && bytes[i + 3] == b'('
+        {
+            i += 4;
+            skip_ws(bytes, &mut i);
+            if i >= len {
+                break;
+            }
+            let quote = if bytes[i] == b'"' || bytes[i] == b'\'' {
+                let q = bytes[i];
+                i += 1;
+                Some(q)
+            } else {
+                None
+            };
+            let start = i;
+            while i < len {
+                let b = bytes[i];
+                if let Some(q) = quote {
+                    if b == q {
+                        break;
+                    }
+                } else if b == b')' {
+                    break;
+                }
+                i += 1;
+            }
+            let candidate = raw[start..i].trim();
+            if !candidate.is_empty() {
+                out.push(candidate.to_string());
+            }
+            while i < len && bytes[i] != b')' {
+                i += 1;
+            }
+            if i < len {
+                i += 1;
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out
 }
 
 fn extract_import_url(at_rule: &str) -> Option<String> {
@@ -1609,5 +1765,46 @@ mod tests {
         assert_eq!(child_style.margin_top, CssLength::new(CssLengthUnit::Em, 40)); // !important won over div.box p.subhead
         assert_eq!(child_style.text_indent, CssLength::zero()); // explicit 0 reset
         assert_eq!(child_style.font_weight, Some(400)); // explicit normal reset
+    }
+
+    #[test]
+    fn parses_font_face_rules_and_prefers_sfnt_over_woff_and_skips_remote() {
+        let mut order = 0;
+        let sheet = parse_stylesheet(
+            r#"
+            @font-face {
+                font-family: "Bookerly";
+                src: url("../Fonts/Bookerly-Regular.woff2") format("woff2"),
+                     url("../Fonts/Bookerly-Regular.ttf") format("truetype"),
+                     url("../Fonts/Bookerly-Regular.woff") format("woff");
+                font-weight: normal;
+                font-style: normal;
+            }
+            @font-face {
+                font-family: 'Bookerly';
+                src: url('../Fonts/Bookerly-BoldItalic.woff');
+                font-weight: bold;
+                font-style: italic;
+            }
+            @font-face {
+                font-family: "RemoteSkip";
+                src: url("//cdn.invalid/font.ttf");
+            }
+            @font-face {
+                font-family: "Woff2Only";
+                src: url("../Fonts/Only.woff2");
+            }
+            "#,
+            &mut order,
+        );
+        assert_eq!(sheet.font_faces.len(), 2);
+        assert_eq!(sheet.font_faces[0].family, "Bookerly");
+        assert_eq!(sheet.font_faces[0].src_href, "../Fonts/Bookerly-Regular.ttf");
+        assert_eq!(sheet.font_faces[0].weight, 400);
+        assert!(!sheet.font_faces[0].italic);
+        assert_eq!(sheet.font_faces[1].family, "Bookerly");
+        assert_eq!(sheet.font_faces[1].src_href, "../Fonts/Bookerly-BoldItalic.woff");
+        assert_eq!(sheet.font_faces[1].weight, 700);
+        assert!(sheet.font_faces[1].italic);
     }
 }

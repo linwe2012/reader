@@ -3,6 +3,11 @@ package com.linleon.reader.feature.reader.ir
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import org.json.JSONArray
 import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
@@ -97,6 +102,9 @@ class NativeBookIrSession private constructor(
 
     @Volatile
     private var closed = false
+
+    @Volatile
+    private var cachedEmbeddedFonts: Map<String, FontFamily>? = null
 
     val chapterCount: Int get() = manifest.chapters.size
 
@@ -710,6 +718,77 @@ class NativeBookIrSession private constructor(
             imageCache.get(mathCacheKey(source, format, display, fontSizePx, maxWidthPx, inkColorArgb))
         }
 
+    /**
+     * Extracts and caches embedded EPUB `@font-face` fonts (with WOFF 1.0 unwrapped to SFNT in
+     * Rust) into Compose [FontFamily] objects keyed by normalized lowercase `font-family` name.
+     */
+    suspend fun loadEmbeddedFontFamilies(): Map<String, FontFamily> {
+        if (closed) return emptyMap()
+        cachedEmbeddedFonts?.let { return it }
+        return withContext(Dispatchers.IO) {
+            if (closed) return@withContext emptyMap()
+            val json =
+                synchronized(this@NativeBookIrSession) {
+                    if (closed || handle == 0L || !NativeBookIrBridge.isAvailable) {
+                        null
+                    } else {
+                        NativeBookIrBridge.nativeListFontFaces(handle)
+                    }
+                } ?: return@withContext emptyMap()
+            val specs = parseEmbeddedFontFaceSpecs(json)
+            if (specs.isEmpty()) {
+                cachedEmbeddedFonts = emptyMap()
+                return@withContext emptyMap()
+            }
+            val fontsDir =
+                chapterCacheDir?.let { File(it, "fonts") }?.also { it.mkdirs() }
+                    ?: return@withContext emptyMap()
+            val byFamily = LinkedHashMap<String, MutableList<Font>>()
+            val seenVariants = HashSet<String>()
+            for (spec in specs) {
+                if (closed) break
+                val normalizedFamily = spec.family.trim().lowercase()
+                if (normalizedFamily.isEmpty() || spec.resourcePath.isBlank()) continue
+                val weight = FontWeight(spec.weight.coerceIn(100, 900))
+                val style = if (spec.italic) FontStyle.Italic else FontStyle.Normal
+                val dedupeKey = "$normalizedFamily|${weight.weight}|${spec.italic}"
+                if (!seenVariants.add(dedupeKey)) continue
+                val fontFile = File(fontsDir, "${sha256HexPrefix(spec.resourcePath)}.ttf")
+                if (!fontFile.isFile || fontFile.length() < 12L) {
+                    val bytes =
+                        synchronized(this@NativeBookIrSession) {
+                            if (closed || handle == 0L) {
+                                null
+                            } else {
+                                NativeBookIrBridge.nativeLoadResource(handle, spec.resourcePath)
+                            }
+                        } ?: continue
+                    if (!isValidSfntFont(bytes)) continue
+                    writeBytesAtomically(fontFile, bytes)
+                } else {
+                    val header =
+                        runCatching {
+                            fontFile.inputStream().use { inp ->
+                                ByteArray(12).also { buf -> inp.read(buf) }
+                            }
+                        }.getOrNull()
+                    if (header == null || !isValidSfntFont(header)) {
+                        runCatching { fontFile.delete() }
+                        continue
+                    }
+                }
+                if (fontFile.isFile) {
+                    byFamily
+                        .getOrPut(normalizedFamily) { mutableListOf() }
+                        .add(Font(file = fontFile, weight = weight, style = style))
+                }
+            }
+            val families = byFamily.mapValues { (_, fontList) -> FontFamily(fontList) }
+            cachedEmbeddedFonts = families
+            families
+        }
+    }
+
     override fun close() {
         synchronized(this) {
             if (closed) return
@@ -719,6 +798,7 @@ class NativeBookIrSession private constructor(
             if (h != 0L && NativeBookIrBridge.isAvailable) {
                 NativeBookIrBridge.nativeCloseBook(h)
             }
+            cachedEmbeddedFonts = null
             imageCache.evictAll()
             chapterCache.evictAll()
         }
@@ -993,7 +1073,7 @@ class NativeBookIrSession private constructor(
             val currentMeta = runCatching { if (metaFile.isFile) metaFile.readText() else null }.getOrNull()
             if (currentMeta != expectedMeta) {
                 if (bookDir.exists()) {
-                    bookDir.listFiles()?.forEach { runCatching { it.delete() } }
+                    bookDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
                 }
                 bookDir.mkdirs()
                 runCatching { metaFile.writeText(expectedMeta) }
@@ -1773,6 +1853,54 @@ class NativeBookIrSession private constructor(
             val opts = BitmapFactory.Options().apply { inSampleSize = sample }
             return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }.getOrNull()
         }
+
+        internal data class EmbeddedFontFaceSpec(
+            val family: String,
+            val resourcePath: String,
+            val weight: Int,
+            val italic: Boolean,
+        )
+
+        internal fun parseEmbeddedFontFaceSpecs(json: String): List<EmbeddedFontFaceSpec> =
+            runCatching {
+                val arr = JSONArray(json)
+                buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val family = obj.optString("family", "").trim()
+                        val path = obj.optString("path", "").trim()
+                        if (family.isEmpty() || path.isEmpty()) continue
+                        add(
+                            EmbeddedFontFaceSpec(
+                                family = family,
+                                resourcePath = path,
+                                weight = obj.optInt("weight", 400),
+                                italic = obj.optBoolean("italic", false),
+                            ),
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+
+        internal fun isValidSfntFont(bytes: ByteArray): Boolean {
+            if (bytes.size < 12) return false
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            val b2 = bytes[2].toInt() and 0xFF
+            val b3 = bytes[3].toInt() and 0xFF
+            val isTtf = b0 == 0x00 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00
+            val isOtf = b0 == 'O'.code && b1 == 'T'.code && b2 == 'T'.code && b3 == 'O'.code
+            val isAppleTrue = b0 == 't'.code && b1 == 'r'.code && b2 == 'u'.code && b3 == 'e'.code
+            val isTtc = b0 == 't'.code && b1 == 't'.code && b2 == 'c'.code && b3 == 'f'.code
+            return isTtf || isOtf || isAppleTrue || isTtc
+        }
+
+        private fun sha256HexPrefix(input: String): String =
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest(input.toByteArray(StandardCharsets.UTF_8))
+                .take(12)
+                .joinToString("") { "%02x".format(it) }
     }
 }
 

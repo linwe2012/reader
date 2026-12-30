@@ -13,7 +13,10 @@ pub mod txt;
 
 use std::path::Path;
 
-use crate::{BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, RendererCapabilities};
+use crate::{
+    BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, EmbeddedFontFace,
+    RendererCapabilities,
+};
 
 #[cfg(feature = "epub")]
 use self::epub::EpubBook;
@@ -170,6 +173,17 @@ impl OpenedBook {
                     .ok_or_else(|| format!("Chapter {chapter_index} out of bounds"))?;
                 Ok((ch, None))
             }
+        }
+    }
+
+    pub fn list_font_faces(&mut self) -> Vec<EmbeddedFontFace> {
+        match self {
+            #[cfg(feature = "epub")]
+            Self::Epub(b) => b.list_font_faces(),
+            #[cfg(feature = "mobi")]
+            Self::Mobi(_) => Vec::new(),
+            #[cfg(feature = "txt")]
+            Self::Text(_) => Vec::new(),
         }
     }
 

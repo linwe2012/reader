@@ -10,10 +10,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUST_DIR = ROOT / "rust"
 JNI_LIBS_ARM64 = ROOT / "feature" / "reader" / "src" / "main" / "jniLibs" / "arm64-v8a"
-NDK_ROOT = Path(
-    os.environ.get("ANDROID_NDK_HOME")
-    or "/opt/homebrew/share/android-commandlinetools/ndk/27.2.12479018"
-)
+def resolve_ndk_root() -> Path:
+    env_ndk = os.environ.get("ANDROID_NDK_HOME", "").strip()
+    if env_ndk and Path(env_ndk).is_dir():
+        return Path(env_ndk)
+    default_ndk = Path("/opt/homebrew/share/android-commandlinetools/ndk/27.2.12479018")
+    if default_ndk.is_dir():
+        return default_ndk
+    ndk_parent = Path("/opt/homebrew/share/android-commandlinetools/ndk")
+    if ndk_parent.is_dir():
+        candidates = sorted((p for p in ndk_parent.iterdir() if p.is_dir()), reverse=True)
+        if candidates:
+            return candidates[0]
+    return default_ndk
+
+
+NDK_ROOT = resolve_ndk_root()
 TOOLCHAIN_BIN = NDK_ROOT / "toolchains" / "llvm" / "prebuilt" / "darwin-x86_64" / "bin"
 
 

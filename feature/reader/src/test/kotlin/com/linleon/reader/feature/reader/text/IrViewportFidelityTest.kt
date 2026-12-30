@@ -1,5 +1,11 @@
 package com.linleon.reader.feature.reader.text
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.unit.sp
 import com.linleon.reader.feature.reader.ir.NativeBookIrSession
 import com.linleon.reader.model.BookIrChapter
 import com.linleon.reader.model.BookIrManifest
@@ -7,16 +13,23 @@ import com.linleon.reader.model.IrBlock
 import com.linleon.reader.model.IrBlockStyle
 import com.linleon.reader.model.IrBookFormatKind
 import com.linleon.reader.model.IrChapterRef
+import com.linleon.reader.model.IrCssLength
+import com.linleon.reader.model.IrCssLengthUnit
 import com.linleon.reader.model.IrFallbackReason
+import com.linleon.reader.model.IrFontFamilyKind
 import com.linleon.reader.model.IrInline
 import com.linleon.reader.model.IrInlineStyle
 import com.linleon.reader.model.IrMathFormat
+import com.linleon.reader.model.IrTextAlign
 import com.linleon.reader.model.IrTextSpan
 import com.linleon.reader.model.IrTocNode
+import com.linleon.reader.model.IrTypographyFlags
+import com.linleon.reader.model.IrTypographyRecord
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.flattenIrInlines
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -115,5 +128,58 @@ class IrViewportFidelityTest {
         assertNotEquals(fracText, supText)
         assertTrue(fracText.contains("/"))
         assertTrue(supText.contains("^"))
+    }
+
+    @Test
+    fun applyTypographyGatesPublisherStylesAndPrefersEmbeddedFonts() {
+        val base =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontSize = 18.sp,
+                lineHeight = 27.sp,
+                textAlign = TextAlign.Start,
+            )
+        val typo =
+            IrTypographyRecord(
+                blockIndex = 0,
+                presentFlags =
+                    IrTypographyFlags.FONT_SIZE or
+                        IrTypographyFlags.FONT_FAMILY or
+                        IrTypographyFlags.TEXT_INDENT or
+                        IrTypographyFlags.TEXT_ALIGN or
+                        IrTypographyFlags.FONT_STYLE,
+                fontSizeX100 = 150,
+                fontStyle = 1,
+                textAlign = IrTextAlign.JUSTIFY,
+                textIndent = IrCssLength(IrCssLengthUnit.EM, 200),
+                fontFamilyKind = IrFontFamilyKind.SERIF,
+                fontFamilyName = "Bookerly",
+            )
+        val embedded = mapOf("bookerly" to FontFamily.Cursive)
+
+        val respected = applyTypographyToTextStyle(base, typo, 18f, respectPublisherStyles = true, embeddedFonts = embedded)
+        assertEquals(27.sp, respected.fontSize)
+        assertEquals(FontFamily.Cursive, respected.fontFamily)
+        assertEquals(TextAlign.Justify, respected.textAlign)
+        assertEquals(TextIndent(firstLine = 54.sp), respected.textIndent)
+        assertEquals(FontStyle.Italic, respected.fontStyle)
+
+        val ignored = applyTypographyToTextStyle(base, typo, 18f, respectPublisherStyles = false, embeddedFonts = embedded)
+        assertEquals(18.sp, ignored.fontSize)
+        assertEquals(FontFamily.SansSerif, ignored.fontFamily)
+        assertEquals(TextAlign.Start, ignored.textAlign)
+        assertEquals(base.textIndent, ignored.textIndent)
+        assertEquals(FontStyle.Italic, ignored.fontStyle)
+    }
+
+    @Test
+    fun sfntMagicValidationAcceptsTtfOtfAndRejectsGarbage() {
+        val ttf = byteArrayOf(0x00, 0x01, 0x00, 0x00, 0, 1, 0, 0, 0, 0, 0, 0)
+        val otf = "OTTO00000000".toByteArray()
+        val woff = "wOFF00000000".toByteArray()
+        assertTrue(NativeBookIrSession.isValidSfntFont(ttf))
+        assertTrue(NativeBookIrSession.isValidSfntFont(otf))
+        assertFalse(NativeBookIrSession.isValidSfntFont(woff))
+        assertFalse(NativeBookIrSession.isValidSfntFont(byteArrayOf(1, 2, 3)))
     }
 }

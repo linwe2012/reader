@@ -1345,6 +1345,7 @@ fun ReaderScreen(
                                         }
                                     },
                                     isUsingNativeIrEngine = state.isUsingNativeIrEngine,
+                                    irEmbeddedFonts = state.irEmbeddedFonts,
                                     irImageLoader = callbacks.onLoadIrImage,
                                     irOriginalImageLoader = callbacks.onLoadIrOriginalImage,
                                     irSvgRenderer = callbacks.onRenderIrSvg,

@@ -434,6 +434,15 @@ pub struct TocNode {
     pub level: u8,
 }
 
+/// An embedded `@font-face` declaration resolved to an archive resource path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedFontFace {
+    pub family: String,
+    pub resource_path: String,
+    pub weight: u16,
+    pub italic: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookManifest {
     pub format: BookFormatKind,

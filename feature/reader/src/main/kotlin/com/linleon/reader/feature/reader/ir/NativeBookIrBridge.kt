@@ -43,6 +43,9 @@ object NativeBookIrBridge {
     ): ByteArray?
 
     @JvmStatic
+    external fun nativeListFontFaces(handle: Long): String?
+
+    @JvmStatic
     external fun nativeRenderSvg(
         svgXml: String,
         maxWidthPx: Int,
