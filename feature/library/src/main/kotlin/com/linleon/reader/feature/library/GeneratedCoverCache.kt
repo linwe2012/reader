@@ -3,6 +3,7 @@ package com.linleon.reader.feature.library
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -14,6 +15,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /** Immutable parameters uniquely defining a rendered generated cover bitmap. */
@@ -54,10 +57,12 @@ internal object GeneratedCoverCache {
     private const val RENDER_VERSION = 8
     private const val DISK_DIR_NAME = "generated_covers"
     private const val PBR_DISK_DIR_NAME = "generated_covers/pbr"
-    private const val MAX_MEMORY_BYTES = 16 * 1024 * 1024
-    private const val MAX_PBR_MEMORY_BYTES = 32 * 1024 * 1024
-    internal const val MAX_DISK_FILES = 64
-    internal const val MAX_PBR_DISK_SETS = 12
+    private const val RECENT_KEYS_FILE = "recent_keys.txt"
+    private const val MAX_RECENT_KEYS = 24
+    private const val MAX_MEMORY_BYTES = 48 * 1024 * 1024
+    private const val MAX_PBR_MEMORY_BYTES = 64 * 1024 * 1024
+    internal const val MAX_DISK_FILES = 256
+    internal const val MAX_PBR_DISK_SETS = 64
     private const val COMPACT_WIDTH_PX = 200
     private const val COMPACT_MIN_HEIGHT_PX = 220
     private const val COMPACT_MAX_HEIGHT_PX = 340
@@ -71,6 +76,7 @@ internal object GeneratedCoverCache {
     private const val MIN_TARGET_HEIGHT_PX = 96
     private const val DEFAULT_ASPECT = 0.68f
     private const val PNG_QUALITY = 100
+    private const val WEBP_QUALITY = 94
     private const val BYTES_PER_ARGB_PIXEL = 4
     private const val HASH_HEX_PREFIX_LEN = 32
     private const val LRU_TOUCH_INTERVAL_MS = 3_600_000L
@@ -92,6 +98,68 @@ internal object GeneratedCoverCache {
         }
 
     private val diskLock = Any()
+    private val recentKeys = ConcurrentHashMap.newKeySet<String>()
+    private val recentKeysOrder = ArrayDeque<String>()
+    private val recentWritesSinceFlush = AtomicInteger(0)
+
+    fun recordRecentKey(
+        context: Context,
+        key: String,
+    ) {
+        if (key.isBlank()) return
+        val shouldFlush =
+            synchronized(recentKeysOrder) {
+                recentKeysOrder.remove(key)
+                recentKeysOrder.addFirst(key)
+                while (recentKeysOrder.size > MAX_RECENT_KEYS) {
+                    val dropped = recentKeysOrder.removeLast()
+                    recentKeys.remove(dropped)
+                }
+                recentKeys.add(key) || recentWritesSinceFlush.incrementAndGet() >= 8
+            }
+        if (shouldFlush) {
+            recentWritesSinceFlush.set(0)
+            val snapshot = synchronized(recentKeysOrder) { recentKeysOrder.toList() }
+            runCatching {
+                val dir = cacheDir(context)
+                if (!dir.exists()) dir.mkdirs()
+                val target = File(dir, RECENT_KEYS_FILE)
+                val tmp = File(dir, ".$RECENT_KEYS_FILE.tmp")
+                tmp.writeText(snapshot.joinToString("\n"))
+                if (!tmp.renameTo(target)) tmp.delete()
+            }
+        }
+    }
+
+    /** Loads recently displayed custom cover previews from disk into RAM during cold start. */
+    fun prewarmRecent(
+        context: Context,
+        maxCount: Int = 16,
+    ): Int {
+        val file = File(cacheDir(context), RECENT_KEYS_FILE)
+        if (!file.isFile) return 0
+        val keys =
+            runCatching { file.readLines() }
+                .getOrDefault(emptyList())
+                .asSequence()
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .take(maxCount)
+                .toList()
+        if (keys.isEmpty()) return 0
+        var warmed = 0
+        for (key in keys) {
+            if (getMemory(key) != null) {
+                warmed++
+                continue
+            }
+            if (getPbrPreviewDisk(context, key) != null || getDisk(context, key) != null) {
+                warmed++
+            }
+        }
+        return warmed
+    }
 
     fun bucketSize(
         compact: Boolean,
@@ -180,7 +248,9 @@ internal object GeneratedCoverCache {
         context: Context,
         key: String,
     ): ImageBitmap? {
-        val file = cacheFile(context, key)
+        val dir = cacheDir(context)
+        val webpFile = File(dir, "$key.webp")
+        val file = if (webpFile.exists()) webpFile else File(dir, "$key.png")
         if (!file.exists()) return null
         // Reads are lock-free because writes use atomic temp-file rename; this lets all
         // visible covers decode in parallel instead of serializing behind diskLock.
@@ -189,6 +259,22 @@ internal object GeneratedCoverCache {
         if (now - file.lastModified() > LRU_TOUCH_INTERVAL_MS) {
             runCatching { file.setLastModified(now) }
         }
+        val image = decoded.asImageBitmap()
+        memoryCache.put(key, image)
+        return image
+    }
+
+    /** Fast single-file read of a cached PBR bundle's WebP preview (or legacy PNG preview). */
+    fun getPbrPreviewDisk(
+        context: Context,
+        key: String,
+    ): ImageBitmap? {
+        getMemory(key)?.let { return it }
+        val dir = pbrCacheDir(context)
+        val webpFile = File(dir, "${key}_preview.webp")
+        val file = if (webpFile.exists()) webpFile else File(dir, "${key}_preview.png")
+        if (!file.exists()) return null
+        val decoded = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
         val image = decoded.asImageBitmap()
         memoryCache.put(key, image)
         return image
@@ -240,7 +326,8 @@ internal object GeneratedCoverCache {
         val aFile = File(dir, "${key}_albedo.png")
         val nFile = File(dir, "${key}_normal.png")
         val oFile = File(dir, "${key}_orm.png")
-        val pFile = File(dir, "${key}_preview.png")
+        val pWebp = File(dir, "${key}_preview.webp")
+        val pFile = if (pWebp.exists()) pWebp else File(dir, "${key}_preview.png")
         if (listOf(aFile, nFile, oFile, pFile).any { !it.exists() }) return null
         val loaded =
             runCatching {
@@ -291,7 +378,8 @@ internal object GeneratedCoverCache {
             writePngAtomic(File(dir, "${key}_albedo.png"), bundle.albedo)
             writePngAtomic(File(dir, "${key}_normal.png"), bundle.normal)
             writePngAtomic(File(dir, "${key}_orm.png"), bundle.orm)
-            writePngAtomic(File(dir, "${key}_preview.png"), bundle.preview)
+            writeWebpAtomic(File(dir, "${key}_preview.webp"), bundle.preview)
+            File(dir, "${key}_preview.png").delete()
             trimPbrDiskLocked(dir)
         }
     }
@@ -304,6 +392,10 @@ internal object GeneratedCoverCache {
     fun clearAll(context: Context) {
         memoryCache.evictAll()
         pbrMemoryCache.evictAll()
+        synchronized(recentKeysOrder) {
+            recentKeysOrder.clear()
+            recentKeys.clear()
+        }
         synchronized(diskLock) {
             cacheDir(context).listFiles()?.forEach { it.delete() }
             pbrCacheDir(context).listFiles()?.forEach { it.delete() }
@@ -317,8 +409,41 @@ internal object GeneratedCoverCache {
 
     fun diskFileCount(context: Context): Int =
         synchronized(diskLock) {
-            cacheDir(context).listFiles { file -> file.isFile && file.name.endsWith(".png") }?.size ?: 0
+            cacheDir(context)
+                .listFiles { file ->
+                    file.isFile && (file.name.endsWith(".webp") || file.name.endsWith(".png"))
+                }?.size ?: 0
         }
+
+    private fun webpFormat(): Bitmap.CompressFormat =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+
+    private fun writeWebpAtomic(
+        target: File,
+        bitmap: Bitmap,
+    ): Boolean {
+        val tmp = File(target.parentFile, ".${target.name}.tmp")
+        val ok =
+            runCatching {
+                FileOutputStream(tmp).use { out ->
+                    bitmap.compress(webpFormat(), WEBP_QUALITY, out)
+                }
+                if (tmp.renameTo(target)) {
+                    target.setLastModified(System.currentTimeMillis())
+                    true
+                } else {
+                    tmp.delete()
+                    false
+                }
+            }.getOrDefault(false)
+        if (!ok) tmp.delete()
+        return ok
+    }
 
     private fun writePngAtomic(
         target: File,
@@ -352,6 +477,7 @@ internal object GeneratedCoverCache {
             File(dir, "${key}_normal.png").delete()
             File(dir, "${key}_orm.png").delete()
             File(dir, "${key}_coat.png").delete()
+            File(dir, "${key}_preview.webp").delete()
             File(dir, "${key}_preview.png").delete()
         }
     }
@@ -366,31 +492,19 @@ internal object GeneratedCoverCache {
         synchronized(diskLock) {
             val dir = cacheDir(context)
             if (!dir.exists()) dir.mkdirs()
-            val target = File(dir, "$key.png")
-            val tmp = File(dir, ".$key.tmp")
-            val wrote =
-                runCatching {
-                    FileOutputStream(tmp).use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out)
-                    }
-                    if (tmp.renameTo(target)) {
-                        target.setLastModified(System.currentTimeMillis())
-                        true
-                    } else {
-                        tmp.delete()
-                        false
-                    }
-                }.getOrDefault(false)
-            if (!wrote) {
-                tmp.delete()
-                return
-            }
+            val target = File(dir, "$key.webp")
+            val wrote = writeWebpAtomic(target, bitmap)
+            if (!wrote) return
+            File(dir, "$key.png").delete()
             trimDiskLocked(dir)
         }
     }
 
     private fun trimDiskLocked(dir: File) {
-        val files = dir.listFiles { file -> file.isFile && file.name.endsWith(".png") } ?: return
+        val files =
+            dir.listFiles { file ->
+                file.isFile && (file.name.endsWith(".webp") || file.name.endsWith(".png"))
+            } ?: return
         if (files.size <= MAX_DISK_FILES) return
         val toRemove = files.size - MAX_DISK_FILES
         files

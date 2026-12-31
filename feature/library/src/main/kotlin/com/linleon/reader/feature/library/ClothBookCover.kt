@@ -855,7 +855,10 @@ internal fun ClothboundGeneratedCover(
         LaunchedEffect(cacheKey, context, persistToDisk) {
             val fromDisk = withContext(Dispatchers.IO) { GeneratedCoverCache.getDisk(context, cacheKey) }
             if (fromDisk != null) {
-                if (isActive) image = fromDisk
+                if (isActive) {
+                    image = fromDisk
+                    GeneratedCoverCache.recordRecentKey(context, cacheKey)
+                }
                 return@LaunchedEffect
             }
             CoverMaterialCache.ensureReady(context)
@@ -876,6 +879,7 @@ internal fun ClothboundGeneratedCover(
             if (persistToDisk) {
                 withContext(Dispatchers.IO) {
                     GeneratedCoverCache.persistDisk(context, cacheKey, rendered)
+                    GeneratedCoverCache.recordRecentKey(context, cacheKey)
                 }
             }
         }

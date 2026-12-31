@@ -367,6 +367,7 @@ class MainActivity : AppCompatActivity() {
                             }.getOrDefault(emptyList())
                         val warmed =
                             prewarmLibraryCovers(
+                                context = applicationContext,
                                 books = topBooks,
                                 settings = initialSettings,
                                 displayWidthPx = resources.displayMetrics.widthPixels,

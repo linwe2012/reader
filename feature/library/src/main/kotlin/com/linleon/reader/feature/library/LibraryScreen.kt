@@ -2599,52 +2599,64 @@ fun initLibraryCoverDiskCache(cacheDir: File) {
  * tiles hit RAM on frame 1 instead of popping in one by one after the grid mounts.
  */
 suspend fun prewarmLibraryCovers(
+    context: Context,
     books: List<Book>,
     settings: ReaderSettings,
     displayWidthPx: Int,
     displayDensity: Float,
     maxCount: Int = COVER_PREWARM_MAX_COUNT,
 ): Int {
-    if (books.isEmpty() || displayWidthPx <= 0 || displayDensity <= 0f) return 0
-    val visuals = resolveLibraryCardVisuals(settings, isList = false)
-    val fixedCols = settings.sanitizedLibraryGridColumns
-    val compactGrid = fixedCols >= 3
-    val outerPadPx = (16f * displayDensity).roundToInt()
-    val availPx = (displayWidthPx - outerPadPx * 2).coerceAtLeast(1)
-    val gapPx = ((if (compactGrid) 8f else 12f) * displayDensity).roundToInt()
-    val minColPx = (148f * displayDensity).roundToInt()
-    val colCount = if (fixedCols > 0) fixedCols else maxOf(1, (availPx + gapPx) / (minColPx + gapPx))
-    val innerPadDp =
-        when {
-            visuals.frameless -> 0f
-            compactGrid -> 6f
-            else -> 8f
+    var customWarmed = 0
+    val artworkJob =
+        if (books.isEmpty() || displayWidthPx <= 0 || displayDensity <= 0f) {
+            null
+        } else {
+            val visuals = resolveLibraryCardVisuals(settings, isList = false)
+            val fixedCols = settings.sanitizedLibraryGridColumns
+            val compactGrid = fixedCols >= 3
+            val outerPadPx = (16f * displayDensity).roundToInt()
+            val availPx = (displayWidthPx - outerPadPx * 2).coerceAtLeast(1)
+            val gapPx = ((if (compactGrid) 8f else 12f) * displayDensity).roundToInt()
+            val minColPx = (148f * displayDensity).roundToInt()
+            val colCount = if (fixedCols > 0) fixedCols else maxOf(1, (availPx + gapPx) / (minColPx + gapPx))
+            val innerPadDp =
+                when {
+                    visuals.frameless -> 0f
+                    compactGrid -> 6f
+                    else -> 8f
+                }
+            val innerPadPx = (innerPadDp * displayDensity).roundToInt()
+            val targetW = (((availPx - gapPx * (colCount - 1)) / colCount) - innerPadPx * 2).coerceAtLeast(1)
+            val targetH = (targetW / visuals.coverAspectRatio).roundToInt().coerceAtLeast(1)
+            val paths =
+                books
+                    .asSequence()
+                    .mapNotNull { it.effectiveCoverPath }
+                    .distinct()
+                    .take(maxCount)
+                    .toList()
+            paths.takeIf { it.isNotEmpty() }?.let { Triple(it, targetW, targetH) }
         }
-    val innerPadPx = (innerPadDp * displayDensity).roundToInt()
-    val targetW = (((availPx - gapPx * (colCount - 1)) / colCount) - innerPadPx * 2).coerceAtLeast(1)
-    val targetH = (targetW / visuals.coverAspectRatio).roundToInt().coerceAtLeast(1)
-    val paths =
-        books
-            .asSequence()
-            .mapNotNull { it.effectiveCoverPath }
-            .distinct()
-            .take(maxCount)
-            .toList()
-    if (paths.isEmpty()) return 0
-    val nextIndex = AtomicInteger(0)
-    val workerCount = minOf(COVER_DECODE_CONCURRENCY, paths.size)
     coroutineScope {
-        repeat(workerCount) {
-            launch(Dispatchers.IO) {
-                while (true) {
-                    val idx = nextIndex.getAndIncrement()
-                    if (idx >= paths.size) break
-                    CoverBitmapCache.getOrDecodeForTarget(paths[idx], targetW, targetH, isPrefetch = false)
+        launch(Dispatchers.IO) {
+            customWarmed = GeneratedCoverCache.prewarmRecent(context, maxCount = maxCount)
+        }
+        if (artworkJob != null) {
+            val (paths, targetW, targetH) = artworkJob
+            val nextIndex = AtomicInteger(0)
+            val workerCount = minOf(COVER_DECODE_CONCURRENCY, paths.size)
+            repeat(workerCount) {
+                launch(Dispatchers.IO) {
+                    while (true) {
+                        val idx = nextIndex.getAndIncrement()
+                        if (idx >= paths.size) break
+                        CoverBitmapCache.getOrDecodeForTarget(paths[idx], targetW, targetH, isPrefetch = false)
+                    }
                 }
             }
         }
     }
-    return paths.size
+    return (artworkJob?.first?.size ?: 0) + customWarmed
 }
 
 /** Clears decoded cover thumbnails, generated cover bitmaps, and PBR cover caches (memory + disk). */

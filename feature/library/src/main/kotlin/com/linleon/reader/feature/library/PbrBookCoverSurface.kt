@@ -279,19 +279,24 @@ fun PbrBookCoverSurface(
 
     if (exactMemoryBundle == null) {
         LaunchedEffect(cacheKey, context, persistToDisk) {
+            if (displayedPreview == null) {
+                val quickPreview =
+                    withContext(Dispatchers.IO) {
+                        GeneratedCoverCache.getPbrPreviewDisk(context, cacheKey)
+                            ?: GeneratedCoverCache.getDisk(context, cacheKey)
+                    }
+                if (quickPreview != null && isActive) {
+                    displayedPreview = quickPreview
+                }
+            }
             val fromDisk = withContext(Dispatchers.IO) { GeneratedCoverCache.getPbrDisk(context, cacheKey) }
             if (fromDisk != null) {
                 if (isActive) {
                     displayedPreview = fromDisk.previewImage
                     displayedBundle = fromDisk
+                    if (!highRes) GeneratedCoverCache.recordRecentKey(context, cacheKey)
                 }
                 return@LaunchedEffect
-            }
-            if (displayedPreview == null) {
-                val diskPreview = withContext(Dispatchers.IO) { GeneratedCoverCache.getDisk(context, cacheKey) }
-                if (diskPreview != null && isActive) {
-                    displayedPreview = diskPreview
-                }
             }
             CoverMaterialCache.ensureReady(context)
             if (!isActive) return@LaunchedEffect
@@ -314,10 +319,11 @@ fun PbrBookCoverSurface(
             displayedPreview = stored.previewImage
             displayedBundle = stored
             if (persistToDisk) {
-                delay(300L)
+                delay(80L)
                 if (isActive) {
                     withContext(Dispatchers.IO) {
                         GeneratedCoverCache.persistPbrDisk(context, cacheKey, stored)
+                        if (!highRes) GeneratedCoverCache.recordRecentKey(context, cacheKey)
                     }
                 }
             }
