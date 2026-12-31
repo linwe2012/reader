@@ -585,22 +585,24 @@ fun QuietPopupMenuItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    subtitleColor: Color = chrome.accent,
+    subtitleColor: Color = Color.Unspecified,
     subtitleMaxLines: Int = 1,
-    iconTint: Color = (LocalQuietGlassContentColor.current ?: chrome.ink).copy(alpha = 0.86f),
+    iconTint: Color = Color.Unspecified,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
+    val effectiveChrome = chrome.adaptedForQuietGlass()
+    val resolvedIconTint = if (iconTint == Color.Unspecified) effectiveChrome.ink.copy(alpha = 0.86f) else iconTint
     QuietPopupMenuItem(
         text = text,
         leadingIcon = {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = resolvedIconTint,
                 modifier = Modifier.size(QUIET_POPUP_MENU_ICON_SIZE),
             )
         },
-        chrome = chrome,
+        chrome = effectiveChrome,
         onClick = onClick,
         modifier = modifier,
         subtitle = subtitle,
@@ -622,10 +624,12 @@ fun QuietPopupMenuItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    subtitleColor: Color = chrome.accent,
+    subtitleColor: Color = Color.Unspecified,
     subtitleMaxLines: Int = 1,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
+    val effectiveChrome = chrome.adaptedForQuietGlass()
+    val resolvedSubtitleColor = if (subtitleColor == Color.Unspecified) effectiveChrome.accent else subtitleColor
     val glassEnabled = LocalQuietGlassEnabled.current
     val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -641,7 +645,7 @@ fun QuietPopupMenuItem(
                             lineHeight = 20.sp,
                             fontWeight = FontWeight.Normal,
                         ),
-                    color = chrome.ink,
+                    color = effectiveChrome.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -649,7 +653,7 @@ fun QuietPopupMenuItem(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
-                        color = subtitleColor,
+                        color = resolvedSubtitleColor,
                         maxLines = subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 1.dp),
@@ -680,7 +684,7 @@ fun QuietPopupMenuItem(
                 .quietLiquidGlassActiveLens(
                     active = isPressed && isLiquid,
                     shape = RoundedCornerShape(12.dp),
-                    chrome = chrome,
+                    chrome = effectiveChrome,
                 ),
     )
 }
@@ -688,9 +692,10 @@ fun QuietPopupMenuItem(
 /** Subtle group divider for separating logical sections inside [QuietPopupMenu]. */
 @Composable
 fun QuietPopupMenuDivider(chrome: QuietChromeTokens) {
+    val effectiveChrome = chrome.adaptedForQuietGlass()
     HorizontalDivider(
         thickness = 1.dp,
-        color = chrome.borderSubtle,
+        color = effectiveChrome.borderSubtle,
         modifier = Modifier.padding(vertical = 4.dp),
     )
 }

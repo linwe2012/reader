@@ -174,6 +174,7 @@ import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.SmartFitImage
 import com.linleon.reader.core.ui.components.SourceStateBadge
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
@@ -1028,6 +1029,7 @@ fun LibraryScreen(
                                                 onDismissRequest = { showOverflowMenu = false },
                                                 chrome = chrome,
                                             ) {
+                                                val menuChrome = chrome.adaptedForQuietGlass()
                                                 if (isHeaderCollapsed) {
                                                     QuietPopupMenuItem(
                                                         text = stringResource(UiR.string.library_switch_layout_cd),
@@ -1060,10 +1062,10 @@ fun LibraryScreen(
                                                 QuietPopupMenuItem(
                                                     text = stringResource(UiR.string.import_book),
                                                     subtitle = stringResource(UiR.string.import_book_formats),
-                                                    subtitleColor = chrome.inkMuted,
+                                                    subtitleColor = menuChrome.inkMuted,
                                                     subtitleMaxLines = 2,
                                                     icon = Lucide.FilePlus,
-                                                    chrome = chrome,
+                                                    chrome = menuChrome,
                                                     onClick = {
                                                         showOverflowMenu = false
                                                         callbacks.onPickFile()
