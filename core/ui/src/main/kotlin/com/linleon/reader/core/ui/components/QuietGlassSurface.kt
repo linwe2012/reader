@@ -473,23 +473,23 @@ fun Modifier.captureQuietGlassBackdrop(
         val activeFrosted = enabled && captureFrosted
         val allocatedVitro =
             if (activeVitro) {
-                rememberGlassBackdrop().also { backdrop ->
-                    remember(backdrop) {
-                        QuietGlassDiagnostics.recordVitroBackdropAllocation()
-                        true
-                    }
+                val backdrop = rememberGlassBackdrop()
+                remember(backdrop) {
+                    QuietGlassDiagnostics.recordVitroBackdropAllocation()
+                    true
                 }
+                backdrop
             } else {
                 null
             }
         val allocatedLayer =
             if (activeFrosted) {
-                rememberGraphicsLayer().also { layer ->
-                    remember(layer) {
-                        QuietGlassDiagnostics.recordFrostedLayerAllocation()
-                        true
-                    }
+                val layer = rememberGraphicsLayer()
+                remember(layer) {
+                    QuietGlassDiagnostics.recordFrostedLayerAllocation()
+                    true
                 }
+                layer
             } else {
                 null
             }
