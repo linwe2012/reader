@@ -210,10 +210,11 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
 import com.linleon.reader.core.ui.components.QuietAlertDialog
+import com.linleon.reader.core.ui.components.QuietFloatingNavPillBar
+import com.linleon.reader.core.ui.components.QuietFloatingNavTab
 import com.linleon.reader.core.ui.components.QuietGlassConsumerRequest
 import com.linleon.reader.core.ui.components.QuietGlassEnvironment
 import com.linleon.reader.core.ui.components.QuietGlassHostKind
-import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGlassTier
 import com.linleon.reader.core.ui.components.QuietMaterialRole
@@ -4620,88 +4621,52 @@ private fun QuietReaderBottomDrawer(
                     else -> false
                 }
             }
-        QuietGlassSurface(
-            chrome = chrome,
-            shape = CircleShape,
-            color = chrome.surface,
-            contentColor = chrome.ink,
-            border = BorderStroke(0.5.dp, chrome.borderSubtle),
-            shadowElevation = 12.dp * bgAlphaScale,
-            surfaceAlphaMultiplier = bgAlphaScale,
-            liquidGlass = true,
-            useThemeAppearance = useThemePillAppearance,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-        ) {
-            val pillChrome = chrome.adaptedForQuietGlass()
-            val isBackdropDark = pillChrome.ink.luminance() > 0.5f
-            BoxWithConstraints(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                        .graphicsLayer { alpha = hudGhostAlpha },
-            ) {
-                val slotCount = bottomControls.size.coerceAtLeast(1)
-                val slotWidth = maxWidth / slotCount
-                val slotWidthPx = with(density) { slotWidth.toPx() }
-                if (activeControlIndex >= 0) {
-                    val animatedSlot by animateFloatAsState(
-                        targetValue = activeControlIndex.toFloat(),
-                        animationSpec =
-                            spring(
-                                stiffness = Spring.StiffnessMediumLow,
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                            ),
-                        label = "reader floating pill tab index",
+        val navTabs =
+            bottomControls.map { item ->
+                val isItemActive =
+                    when (item) {
+                        ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
+                        ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                        ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
+                        ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
+                        ReaderControlItem.BOOKMARK -> isBookmarked
+                        ReaderControlItem.AUTO_SCROLL -> isAutoScrolling
+                        else -> false
+                    }
+                QuietFloatingNavTab(
+                    key = item.name,
+                    onClick = { onTriggerBottomControl(item) },
+                ) { selected, selectedColor, unselectedColor, _, _, onClick, itemModifier ->
+                    val highlighted = selected || isItemActive
+                    val iconTint by animateColorAsState(
+                        targetValue = if (highlighted) selectedColor else unselectedColor,
+                        label = "reader floating nav tab tint",
                     )
-                    QuietGlassLensPill(
-                        isBackdropDark = isBackdropDark,
-                        expandProgress = 0f,
-                        accentColor = pillChrome.accent,
+                    Box(
                         modifier =
-                            Modifier
-                                .offset { IntOffset((animatedSlot * slotWidthPx).roundToInt(), 0) }
-                                .width(slotWidth)
-                                .fillMaxHeight(),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    bottomControls.forEach { item ->
-                        val isActive =
-                            when (item) {
-                                ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
-                                ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
-                                ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
-                                ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
-                                ReaderControlItem.BOOKMARK -> isBookmarked
-                                ReaderControlItem.AUTO_SCROLL -> isAutoScrolling
-                                else -> false
-                            }
-                        DrawerTabButton(
-                            active = isActive,
-                            chrome = pillChrome,
-                            floatingPill = true,
-                            onClick = { onTriggerBottomControl(item) },
-                            modifier = Modifier.weight(1f),
-                        ) { tint ->
-                            ReaderControlIcon(
-                                item = item,
-                                isBookmarked = isBookmarked,
-                                tint = tint,
-                                iconSize = 21.dp,
-                            )
-                        }
+                            itemModifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onClick,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ReaderControlIcon(
+                            item = item,
+                            isBookmarked = isBookmarked,
+                            tint = iconTint,
+                            iconSize = 21.dp,
+                        )
                     }
                 }
             }
-        }
+        QuietFloatingNavPillBar(
+            tabs = navTabs,
+            selectedIndex = activeControlIndex,
+            chrome = chrome,
+            surfaceAlphaMultiplier = bgAlphaScale,
+            contentAlpha = hudGhostAlpha,
+        )
     }
 
     if (isLiquidMode && detent == DrawerDetent.COLLAPSED && !isDragging) {
