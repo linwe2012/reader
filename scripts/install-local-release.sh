@@ -120,7 +120,7 @@ sign_apk() {
 }
 
 if [[ "$SKIP_BUILD" != true ]]; then
-  ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease
+  ./gradlew --build-cache --configuration-cache :app:assembleRelease
 fi
 
 if [[ -n "${READER_BUILD_DIR:-}" ]]; then

@@ -155,7 +155,7 @@ if [[ ${#FILES[@]} -gt 0 ]]; then
 fi
 
 # 2. Run verification suite and assemble downloadable artifacts
-./gradlew --no-daemon --build-cache --configuration-cache \
+./gradlew --build-cache --configuration-cache \
   ktlintCheck \
   detekt \
   lintDebug \
@@ -164,7 +164,7 @@ fi
   :app:assembleDebug
 
 # Build AAB separately with ABI APK splits disabled (AGP restriction with resource shrinking)
-./gradlew --no-daemon --build-cache --configuration-cache \
+./gradlew --build-cache --configuration-cache \
   -PenableAbiSplits=false \
   :app:bundleRelease
 
@@ -191,7 +191,7 @@ ls -lh "$APK_ARM64" "$APK_ARMV7" "$APK_UNIVERSAL" "$AAB_RELEASE"
 
 install_local_release_via_adb() {
   echo "Building local R8 arm64-v8a release APK for ADB install..."
-  ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease
+  ./gradlew --build-cache --configuration-cache :app:assembleRelease
 
   local unsigned_apk="${APP_BUILD_DIR}/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
   test -s "$unsigned_apk"
