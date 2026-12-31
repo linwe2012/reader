@@ -1247,18 +1247,11 @@ fun QuietGlassLensPill(
                     } ?: Color.White
                 base.copy(alpha = 0.56f)
             }
-        val restBorder =
-            if (isBackdropDark) {
-                Color.White.copy(alpha = 0.16f)
-            } else {
-                Color.Black.copy(alpha = 0.08f)
-            }
         Box(
             modifier =
                 modifier
                     .clip(CircleShape)
-                    .background(restFill)
-                    .border(0.5.dp, restBorder, CircleShape),
+                    .background(restFill),
         )
     }
 }

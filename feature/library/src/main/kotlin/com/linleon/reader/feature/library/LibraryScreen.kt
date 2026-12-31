@@ -162,7 +162,6 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnvironment
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
-import com.linleon.reader.core.ui.components.QuietActiveLensGlassSurface
 import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietGlassBackdropState
 import com.linleon.reader.core.ui.components.QuietGlassConsumerRequest
@@ -941,19 +940,28 @@ fun LibraryScreen(
                                     }
 
                                     if (useLiquidHeader && glassPillProgress > 0.01f) {
-                                        QuietActiveLensGlassSurface(
+                                        QuietGlassSurface(
                                             chrome = chrome,
                                             shape = CircleShape,
-                                            alphaScale = glassPillProgress,
-                                            shadowElevation = 10.dp * glassPillProgress,
-                                            adaptiveContentColor = true,
-                                            onAdaptiveContentColorChanged = { lensAdaptiveInk = it },
+                                            color = chrome.surface,
+                                            contentColor = chrome.ink,
+                                            border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                                            shadowElevation = 12.dp * glassPillProgress,
+                                            surfaceAlphaMultiplier = glassPillProgress,
+                                            useThemeAppearance = useThemeCollectionsAppearance,
                                             modifier =
                                                 Modifier
                                                     .align(Alignment.BottomEnd)
                                                     .padding(end = 8.dp, bottom = 2.dp)
                                                     .size(width = 96.dp, height = 44.dp),
-                                        ) {}
+                                        ) {
+                                            val currentInk = LocalQuietGlassContentColor.current
+                                            LaunchedEffect(currentInk) {
+                                                if (currentInk != null) {
+                                                    lensAdaptiveInk = currentInk
+                                                }
+                                            }
+                                        }
                                     }
 
                                     Row(
@@ -1801,12 +1809,13 @@ private fun CollectionChipsBar(
         } else {
             tokens.accent
         }
-    val chipInactiveColor = adaptiveInk?.copy(alpha = 0.78f) ?: tokens.inkMuted
+    val chipInactiveColor = adaptiveInk?.copy(alpha = 0.86f) ?: tokens.inkMuted
     val scrollState = rememberScrollState()
     val chipCount = 1 + collections.size
     val chipLeftsPx = remember(chipCount) { mutableStateListOf<Int>().apply { repeat(chipCount) { add(0) } } }
     val chipWidthsPx = remember(chipCount) { mutableStateListOf<Int>().apply { repeat(chipCount) { add(0) } } }
     var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var rowHeightPx by remember { mutableIntStateOf(0) }
     val horizontalPad = if (isGlassPill) 8.dp else spacing.md
     val horizontalPadPx = with(density) { horizontalPad.roundToPx() }
     val trailingReservePx = with(density) { trailingReserve.roundToPx() }
@@ -1863,24 +1872,51 @@ private fun CollectionChipsBar(
                         bottom = if (isGlassPill) 4.dp else spacing.xs,
                     ),
         ) {
+            val activePillBounds =
+                if (isGlassPill) {
+                    interpolateSlidingPillBounds(
+                        pagerPosition = pagerPositionProvider(),
+                        chipLeftsPx = chipLeftsPx,
+                        chipWidthsPx = chipWidthsPx,
+                    )
+                } else {
+                    null
+                }
+            if (isGlassPill && activePillBounds != null && rowHeightPx > 0) {
+                val (leftPx, widthPx) = activePillBounds
+                val isBackdropDark = (adaptiveInk ?: tokens.ink).luminance() > 0.5f
+                QuietGlassLensPill(
+                    isBackdropDark = isBackdropDark,
+                    expandProgress = 0f,
+                    accentColor = chipActiveColor,
+                    modifier =
+                        Modifier
+                            .offset { IntOffset(leftPx.roundToInt(), 0) }
+                            .width(with(density) { widthPx.toDp() })
+                            .height(with(density) { rowHeightPx.toDp() }),
+                )
+            }
             Row(
                 modifier =
-                    Modifier.drawBehind {
-                        val bounds =
-                            interpolateSlidingPillBounds(
-                                pagerPosition = pagerPositionProvider(),
-                                chipLeftsPx = chipLeftsPx,
-                                chipWidthsPx = chipWidthsPx,
-                            ) ?: return@drawBehind
-                        val (leftPx, widthPx) = bounds
-                        val radius = size.height / 2f
-                        drawRoundRect(
-                            color = activePillColor,
-                            topLeft = Offset(leftPx, 0f),
-                            size = Size(widthPx, size.height),
-                            cornerRadius = CornerRadius(radius, radius),
-                        )
-                    },
+                    Modifier
+                        .onSizeChanged { rowHeightPx = it.height }
+                        .drawBehind {
+                            if (isGlassPill) return@drawBehind
+                            val bounds =
+                                interpolateSlidingPillBounds(
+                                    pagerPosition = pagerPositionProvider(),
+                                    chipLeftsPx = chipLeftsPx,
+                                    chipWidthsPx = chipWidthsPx,
+                                ) ?: return@drawBehind
+                            val (leftPx, widthPx) = bounds
+                            val radius = size.height / 2f
+                            drawRoundRect(
+                                color = activePillColor,
+                                topLeft = Offset(leftPx, 0f),
+                                size = Size(widthPx, size.height),
+                                cornerRadius = CornerRadius(radius, radius),
+                            )
+                        },
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
