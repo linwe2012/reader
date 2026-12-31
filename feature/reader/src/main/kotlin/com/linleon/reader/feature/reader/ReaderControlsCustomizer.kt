@@ -1,5 +1,7 @@
 package com.linleon.reader.feature.reader
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -64,12 +67,16 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.QUIET_MODAL_SPRING_DAMPING
+import com.linleon.reader.core.ui.components.QUIET_MODAL_SPRING_STIFFNESS
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGlassTier
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
@@ -355,6 +362,22 @@ internal fun ReaderPopoverPanel(
     content: @Composable () -> Unit,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val enterProgress = remember { Animatable(if (policy.reduceMotion) 1f else 0f) }
+    LaunchedEffect(policy.reduceMotion) {
+        if (policy.reduceMotion) {
+            enterProgress.snapTo(1f)
+        } else {
+            enterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec =
+                    spring(
+                        dampingRatio = QUIET_MODAL_SPRING_DAMPING,
+                        stiffness = QUIET_MODAL_SPRING_STIFFNESS,
+                    ),
+            )
+        }
+    }
     val bgAlphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
     val effectiveSurfaceColor =
         if (surfaceAlpha != null) chrome.surface.copy(alpha = surfaceAlpha) else chrome.surface
@@ -365,7 +388,13 @@ internal fun ReaderPopoverPanel(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 24.dp)
                 .heightIn(min = 240.dp, max = maxHeight)
-                .clickable(
+                .graphicsLayer {
+                    val raw = enterProgress.value
+                    alpha = (raw / 0.55f).coerceIn(0f, 1f)
+                    val s = 0.86f + 0.14f * raw
+                    scaleX = s
+                    scaleY = s
+                }.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {},

@@ -1,5 +1,7 @@
 package com.linleon.reader.core.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -256,6 +259,21 @@ fun QuietModalDialog(
             isLargeArea = spec.isTextOverlay,
             isPopup = spec.glassTier == QuietGlassTier.POPUP,
         )
+        val enterProgress = remember { Animatable(if (policy.reduceMotion) 1f else 0f) }
+        LaunchedEffect(policy.reduceMotion) {
+            if (policy.reduceMotion) {
+                enterProgress.snapTo(1f)
+            } else {
+                enterProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec =
+                        spring(
+                            dampingRatio = QUIET_MODAL_SPRING_DAMPING,
+                            stiffness = QUIET_MODAL_SPRING_STIFFNESS,
+                        ),
+                )
+            }
+        }
         val heightMod = if (maxHeight != Dp.Unspecified) Modifier.heightIn(max = maxHeight) else Modifier
         QuietSurface(
             role = role,
@@ -278,7 +296,13 @@ fun QuietModalDialog(
                 modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp)
-                    .then(heightMod),
+                    .graphicsLayer {
+                        val raw = enterProgress.value
+                        alpha = (raw / 0.55f).coerceIn(0f, 1f)
+                        val s = 0.86f + 0.14f * raw
+                        scaleX = s
+                        scaleY = s
+                    }.then(heightMod),
         ) {
             Column(modifier = Modifier.fillMaxWidth(), content = content)
         }

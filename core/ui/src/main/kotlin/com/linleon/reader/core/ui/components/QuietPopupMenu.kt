@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,6 +76,17 @@ import kotlin.math.roundToInt
 
 /** Standard icon size shared by every item inside [QuietPopupMenu]. */
 val QUIET_POPUP_MENU_ICON_SIZE: Dp = 20.dp
+
+/** Shared bouncy spring tuning for anchored pop-up menus. */
+const val QUIET_POPOVER_SPRING_DAMPING: Float = 0.60f
+const val QUIET_POPOVER_SPRING_STIFFNESS: Float = 480f
+
+/** Shared bouncy spring tuning for floating popover panels and centered modal dialogs. */
+const val QUIET_MODAL_SPRING_DAMPING: Float = 0.62f
+const val QUIET_MODAL_SPRING_STIFFNESS: Float = 440f
+
+private const val QUIET_SHEET_SPRING_DAMPING: Float = 0.70f
+private const val QUIET_SHEET_SPRING_STIFFNESS: Float = 400f
 
 private val QUIET_POPUP_MENU_ICON_SLOT_SIZE: Dp = 22.dp
 private val QUIET_POPUP_MENU_MIN_WIDTH: Dp = 236.dp
@@ -156,9 +168,11 @@ fun QuietPopupOverlayHost(
     val modals = state.activeModals
     if (popup == null && modals.isEmpty()) return
     val density = LocalDensity.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     if (popup != null) {
         var menuSize by remember(popup.id) { mutableStateOf(IntSize.Zero) }
         var hostOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+        val popProgress = remember(popup.id) { Animatable(if (policy.reduceMotion) 1f else 0f) }
         val marginPx = with(density) { 12.dp.toPx() }
         val gapPx = with(density) { 6.dp.toPx() }
         val topInsetPx = WindowInsets.statusBars.getTop(density).toFloat()
@@ -220,6 +234,23 @@ fun QuietPopupOverlayHost(
                 }
             val readyToShow = hasAnchor && menuSize != IntSize.Zero
             val menuMaxHeightDp = with(density) { constrainedMaxPx.toDp() }
+            LaunchedEffect(popup.id, readyToShow, policy.reduceMotion) {
+                if (!readyToShow) return@LaunchedEffect
+                if (policy.reduceMotion) {
+                    popProgress.snapTo(1f)
+                } else {
+                    popProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec =
+                            spring(
+                                dampingRatio = QUIET_POPOVER_SPRING_DAMPING,
+                                stiffness = QUIET_POPOVER_SPRING_STIFFNESS,
+                            ),
+                    )
+                }
+            }
+            val pivotX = ((localAnchor.center.x - preferredX) / menuW.coerceAtLeast(1f)).coerceIn(0.15f, 0.85f)
+            val pivotY = if (openBelow) 0f else 1f
 
             CompositionLocalProvider(
                 LocalQuietGlassBackdrop provides popup.backdrop,
@@ -232,8 +263,14 @@ fun QuietPopupOverlayHost(
                     modifier =
                         Modifier
                             .offset { IntOffset(preferredX.roundToInt(), preferredY.roundToInt()) }
-                            .graphicsLayer { alpha = if (readyToShow) 1f else 0f }
-                            .onSizeChanged { menuSize = it }
+                            .graphicsLayer {
+                                val raw = if (readyToShow) popProgress.value else 0f
+                                val scale = 0.84f + 0.16f * raw
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(pivotX, pivotY)
+                                alpha = (raw / 0.55f).coerceIn(0f, 1f)
+                            }.onSizeChanged { menuSize = it }
                             .pointerInput(popup.id) {
                                 detectTapGestures { /* absorb taps inside menu card */ }
                             },
@@ -278,14 +315,31 @@ private fun QuietModalOverlayLayer(
 ) {
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val enterProgress = remember(modal.id) { Animatable(if (policy.reduceMotion) 1f else 0f) }
-    LaunchedEffect(modal.id, policy.reduceMotion) {
+    LaunchedEffect(modal.id, policy.reduceMotion, modal.placement) {
         if (policy.reduceMotion) {
             enterProgress.snapTo(1f)
+        } else if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
+            enterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec =
+                    spring(
+                        dampingRatio = QUIET_SHEET_SPRING_DAMPING,
+                        stiffness = QUIET_SHEET_SPRING_STIFFNESS,
+                    ),
+            )
         } else {
-            enterProgress.animateTo(1f, spring(stiffness = 380f, dampingRatio = 0.86f))
+            enterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec =
+                    spring(
+                        dampingRatio = QUIET_MODAL_SPRING_DAMPING,
+                        stiffness = QUIET_MODAL_SPRING_STIFFNESS,
+                    ),
+            )
         }
     }
-    val progress = enterProgress.value.coerceIn(0f, 1f)
+    val rawProgress = enterProgress.value
+    val scrimProgress = rawProgress.coerceIn(0f, 1f)
     BackHandler(enabled = isTopmost, onBack = modal.onDismissRequest)
     val alignment =
         if (modal.placement == QuietModalPlacement.BOTTOM_SHEET) {
@@ -297,7 +351,7 @@ private fun QuietModalOverlayLayer(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(modal.scrimColor.copy(alpha = modal.scrimColor.alpha * progress))
+                .background(modal.scrimColor.copy(alpha = modal.scrimColor.alpha * scrimProgress))
                 .pointerInput(modal.id) {
                     detectTapGestures { modal.onDismissRequest() }
                 }.imePadding(),
@@ -322,8 +376,8 @@ private fun QuietModalOverlayLayer(
                     Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
-                            alpha = progress
-                            translationY = (1f - progress) * slideOffsetPx
+                            alpha = (rawProgress / 0.50f).coerceIn(0f, 1f)
+                            translationY = (1f - rawProgress) * slideOffsetPx
                         }
                 } else {
                     Modifier
@@ -332,8 +386,8 @@ private fun QuietModalOverlayLayer(
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 24.dp)
                         .graphicsLayer {
-                            alpha = progress
-                            val s = 0.96f + 0.04f * progress
+                            alpha = (rawProgress / 0.55f).coerceIn(0f, 1f)
+                            val s = 0.86f + 0.14f * rawProgress
                             scaleX = s
                             scaleY = s
                         }
@@ -487,8 +541,36 @@ fun QuietPopupMenu(
             modifier
                 .widthIn(min = minWidth, max = maxWidth)
                 .quietLiquidPopupSheen(isDark = chrome.isDark, shape = menuShape, enabled = glassEnabled),
-        content = content,
-    )
+    ) {
+        val fallbackPopProgress = remember(expanded) { Animatable(if (policy.reduceMotion) 1f else 0f) }
+        LaunchedEffect(expanded, policy.reduceMotion) {
+            if (!expanded) return@LaunchedEffect
+            if (policy.reduceMotion) {
+                fallbackPopProgress.snapTo(1f)
+            } else {
+                fallbackPopProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec =
+                        spring(
+                            dampingRatio = QUIET_POPOVER_SPRING_DAMPING,
+                            stiffness = QUIET_POPOVER_SPRING_STIFFNESS,
+                        ),
+                )
+            }
+        }
+        Column(
+            modifier =
+                Modifier.graphicsLayer {
+                    val raw = fallbackPopProgress.value
+                    val scale = 0.88f + 0.12f * raw
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                    alpha = (raw / 0.55f).coerceIn(0f, 1f)
+                },
+            content = content,
+        )
+    }
 }
 
 /**
