@@ -36,6 +36,10 @@ import com.linleon.reader.model.DownloadRequest
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.FileChannelSeekableTextSource
 import com.linleon.reader.model.FileSeekableTextSource
+import com.linleon.reader.model.GazeCalibrationProfile
+import com.linleon.reader.model.GazeProfileRepository
+import com.linleon.reader.model.GazeProfileSelectionPolicy
+import com.linleon.reader.model.GazeProfileStoreState
 import com.linleon.reader.model.HeadingDetectionMode
 import com.linleon.reader.model.HeadingPreset
 import com.linleon.reader.model.HeadingRuleConfig
@@ -110,6 +114,7 @@ data class ReaderUiState(
     val visibleTextPageRange: TextPageRange? = null,
     val collections: List<BookCollection> = emptyList(),
     val settings: ReaderSettings = ReaderSettings(),
+    val gazeProfileState: GazeProfileStoreState = GazeProfileStoreState(),
     val showOverlay: Boolean = false,
     val focusModeEnabled: Boolean = false,
     val showTocSheet: Boolean = false,
@@ -270,6 +275,7 @@ class ReaderViewModel(
     private val debounceDelayMs: Long = DEFAULT_DEBOUNCE_MS,
     private val readingStatsRepository: com.linleon.reader.model.ReadingStatsRepository =
         com.linleon.reader.model.ReadingStatsRepository.NoOp,
+    private val gazeProfileRepository: GazeProfileRepository = GazeProfileRepository.NoOp,
     private val initialBook: Book? = null,
     private val initialSettings: ReaderSettings? = null,
 ) : ViewModel() {
@@ -321,10 +327,52 @@ class ReaderViewModel(
 
     init {
         observeSettings()
+        observeGazeProfiles()
         observeBookmarks()
         observeCollections()
         observeBookState()
         loadBook()
+    }
+
+    private fun observeGazeProfiles() {
+        viewModelScope.launch {
+            gazeProfileRepository.state.collect { profileState ->
+                _uiState.update { it.copy(gazeProfileState = profileState) }
+            }
+        }
+    }
+
+    fun saveGazeProfile(
+        profile: GazeCalibrationProfile,
+        selectAsLocked: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            gazeProfileRepository.upsertProfile(profile = profile, selectAsLocked = selectAsLocked)
+        }
+    }
+
+    fun renameGazeProfile(
+        profileId: String,
+        newLabel: String,
+    ) {
+        viewModelScope.launch {
+            gazeProfileRepository.renameProfile(profileId = profileId, newLabel = newLabel)
+        }
+    }
+
+    fun deleteGazeProfile(profileId: String) {
+        viewModelScope.launch {
+            gazeProfileRepository.deleteProfile(profileId = profileId)
+        }
+    }
+
+    fun setGazeProfilePolicy(
+        policy: GazeProfileSelectionPolicy,
+        lockedProfileId: String? = null,
+    ) {
+        viewModelScope.launch {
+            gazeProfileRepository.setSelectionPolicy(policy = policy, lockedProfileId = lockedProfileId)
+        }
     }
 
     private fun observeSettings() {

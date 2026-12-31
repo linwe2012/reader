@@ -265,6 +265,8 @@ class RoomAppDataBackupManagerTest {
             val exporter = RoomAppDataBackupManager(sourceDb, sourceSettings)
             val json = exporter.exportToJson(appVersion = "0.2.21")
             assertFalse("Passwords must never be exported", json.contains("hasStoredPassword"))
+            assertFalse("Device-local gaze profiles must never be exported", json.contains("gaze_profiles"))
+            assertFalse("Device-local gaze profiles must never be exported", json.contains("GazeCalibrationProfile"))
 
             val importer = RoomAppDataBackupManager(targetDb, targetSettings)
             val summary = importer.importFromJson(json)

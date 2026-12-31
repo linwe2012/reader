@@ -234,12 +234,16 @@ import com.linleon.reader.feature.reader.gaze.GazeCalibration
 import com.linleon.reader.feature.reader.gaze.GazeCalibrationOverlay
 import com.linleon.reader.feature.reader.gaze.GazeControlSheet
 import com.linleon.reader.feature.reader.gaze.GazeModelDownloader
+import com.linleon.reader.feature.reader.gaze.GazeProfileMatchDecision
+import com.linleon.reader.feature.reader.gaze.GazeProfileMatcher
 import com.linleon.reader.feature.reader.gaze.GazeReadingOverlay
 import com.linleon.reader.feature.reader.gaze.GazeScrollConfig
 import com.linleon.reader.feature.reader.gaze.GazeScrollMode
 import com.linleon.reader.feature.reader.gaze.GazeScrollStateMachine
+import com.linleon.reader.feature.reader.gaze.GazeSessionState
 import com.linleon.reader.feature.reader.gaze.GazeStepOutput
 import com.linleon.reader.feature.reader.gaze.GazeTrackerEngine
+import com.linleon.reader.feature.reader.gaze.StationaryGazeCalibrationOverlay
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
@@ -259,6 +263,8 @@ import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.EdgeDragAction
+import com.linleon.reader.model.GazeCalibrationProfile
+import com.linleon.reader.model.GazeProfileSelectionPolicy
 import com.linleon.reader.model.HeadingRuleConfig
 import com.linleon.reader.model.IrMathFormat
 import com.linleon.reader.model.LocalAiTranslationResult
@@ -341,6 +347,10 @@ data class ReaderScreenCallbacks(
     val onOpenBookDetail: () -> Unit = {},
     val onConvertToUtf8: () -> Unit = {},
     val onSetFocusMode: (Boolean) -> Unit = {},
+    val onSaveGazeProfile: (GazeCalibrationProfile, Boolean) -> Unit = { _, _ -> },
+    val onRenameGazeProfile: (String, String) -> Unit = { _, _ -> },
+    val onDeleteGazeProfile: (String) -> Unit = {},
+    val onSetGazeProfilePolicy: (GazeProfileSelectionPolicy, String?) -> Unit = { _, _ -> },
     val onTtsPlayPause: () -> Unit = {},
     val onTtsSkipPrevious: () -> Unit = {},
     val onTtsSkipNext: () -> Unit = {},
@@ -1010,6 +1020,7 @@ fun ReaderScreen(
     val gazeScope = rememberCoroutineScope()
     var gazeConfig by remember { mutableStateOf(GazeScrollConfig()) }
     var gazeCalibration by remember { mutableStateOf<GazeCalibration?>(null) }
+    var gazeSessionState by remember { mutableStateOf(GazeSessionState.OFF) }
     var showGazeSheet by remember { mutableStateOf(false) }
     var showGazeCalibration by remember { mutableStateOf(false) }
     var isDownloadingGazeModel by remember { mutableStateOf(false) }
@@ -1023,25 +1034,37 @@ fun ReaderScreen(
                 PackageManager.PERMISSION_GRANTED,
         )
     }
-    var gazeStepOutput by remember {
-        mutableStateOf(
-            GazeStepOutput(
-                smoothedScreenY = null,
-                cueProgress = 0f,
-                isInTriggerZone = false,
-                isLookAwayPaused = false,
-                shouldSleepCamera = false,
-                triggerDiscreteAdvance = false,
-                followScrollViewportDelta = 0f,
-                autoScrollSpeedMultiplier = 0f,
-            ),
-        )
-    }
+    var gazeStepOutput by remember { mutableStateOf(GazeStepOutput.stopped(GazeSessionState.OFF)) }
     val gazeEngine = remember(gazeContext) { GazeTrackerEngine(gazeContext.applicationContext) }
     val gazeStateMachine = remember { GazeScrollStateMachine() }
+    val gazeMatcher = remember { GazeProfileMatcher() }
+    var gazeMatchDecision by remember { mutableStateOf<GazeProfileMatchDecision?>(null) }
+    val defaultGazePositionName = stringResource(UiR.string.gaze_profile_preset_sitting)
+    var gazeCalTargetProfileId by remember { mutableStateOf<String?>(null) }
+    var gazeCalTargetLabel by remember { mutableStateOf(defaultGazePositionName) }
+    var gazeCalTargetCreatedAt by remember { mutableStateOf<Long?>(null) }
     val gazeLatestSample by gazeEngine.samples.collectAsState()
     val gazeEngineError by gazeEngine.errorMessage.collectAsState()
     val gazeCameraDeniedText = stringResource(UiR.string.gaze_permission_needed)
+
+    val activeSavedGazeProfile =
+        gazeMatchDecision?.activeProfile
+            ?: state.gazeProfileState.lockedProfile
+            ?: state.gazeProfileState.compatibleProfiles.firstOrNull()
+    val activeGazeModel = activeSavedGazeProfile?.model ?: gazeCalibration?.toCalibrationModel()
+    val activeGazeCalibrationSummary =
+        activeSavedGazeProfile?.let {
+            GazeCalibration(
+                slope = it.model.slope,
+                intercept = it.model.intercept,
+                rSquared = it.model.rSquared,
+                sampleCount = it.model.sampleCount,
+            )
+        } ?: gazeCalibration
+
+    LaunchedEffect(gazeConfig.targetAnalysisFps) {
+        gazeEngine.setTargetAnalysisFps(gazeConfig.sanitizedTargetAnalysisFps)
+    }
 
     fun startGazeActionAfterPermission(action: String) {
         gazeSetupError = null
@@ -1050,18 +1073,33 @@ fun ReaderScreen(
                 "calibrate" -> {
                     showGazeSheet = false
                     showGazeCalibration = true
+                    gazeSessionState = GazeSessionState.CALIBRATING
                 }
                 "enable" -> {
-                    gazeStateMachine.reset()
-                    if (gazeCalibration == null) {
+                    gazeStateMachine.reset(gazeEngine.currentSessionGeneration)
+                    gazeMatcher.reset()
+                    gazeMatchDecision = null
+                    if (activeGazeModel == null) {
+                        gazeCalTargetProfileId = null
+                        gazeCalTargetLabel = defaultGazePositionName
+                        gazeCalTargetCreatedAt = null
                         gazeConfig = gazeConfig.copy(enabled = true)
+                        gazeSessionState = GazeSessionState.CALIBRATING
                         showGazeSheet = false
                         showGazeCalibration = true
                     } else {
                         gazeConfig = gazeConfig.copy(enabled = true)
+                        gazeSessionState = GazeSessionState.TRACKING
                         showGazeSheet = false
                         if (state.showOverlay) callbacks.onToggleOverlay()
                     }
+                }
+                "resume" -> {
+                    gazeStateMachine.reset(gazeEngine.currentSessionGeneration)
+                    gazeMatcher.reset()
+                    gazeMatchDecision = null
+                    gazeSessionState = GazeSessionState.TRACKING
+                    showGazeSheet = false
                 }
             }
             return
@@ -1095,6 +1133,7 @@ fun ReaderScreen(
             } else if (!granted) {
                 gazeSetupError = gazeCameraDeniedText
                 gazeConfig = gazeConfig.copy(enabled = false)
+                gazeSessionState = GazeSessionState.OFF
             }
         }
 
@@ -1113,13 +1152,19 @@ fun ReaderScreen(
         }
     }
 
-    LaunchedEffect(state.settings.developerOptionsEnabled) {
+    LaunchedEffect(state.settings.developerOptionsEnabled, isForegroundOnTop) {
         if (!state.settings.developerOptionsEnabled) {
             gazeConfig = gazeConfig.copy(enabled = false)
+            gazeSessionState = GazeSessionState.OFF
             showGazeSheet = false
             showGazeCalibration = false
             gazeEngine.stop()
             gazeStateMachine.reset()
+            gazeMatcher.reset()
+            gazeMatchDecision = null
+        } else if (!isForegroundOnTop) {
+            gazeEngine.stop()
+            gazeStateMachine.onProfileSwitchedOrTakeover()
         }
     }
 
@@ -1534,12 +1579,15 @@ fun ReaderScreen(
         }
         val isGazeCameraActive =
             state.settings.developerOptionsEnabled &&
+                isForegroundOnTop &&
                 gazeCameraPermissionGranted &&
                 gazeModelReady &&
+                gazeSessionState != GazeSessionState.SLEEPING &&
                 (showGazeCalibration || (gazeConfig.enabled && hasReadableContent && !showGazeSheet))
         DisposableEffect(isGazeCameraActive, gazeLifecycleOwner) {
             if (isGazeCameraActive) {
                 gazeEngine.start(gazeLifecycleOwner, GazeModelDownloader.modelFile(gazeContext))
+                gazeStateMachine.reset(gazeEngine.currentSessionGeneration)
             } else {
                 gazeEngine.stop()
             }
@@ -1547,14 +1595,17 @@ fun ReaderScreen(
         }
         val isGazeScrollingActive =
             state.settings.developerOptionsEnabled &&
+                isForegroundOnTop &&
                 gazeConfig.enabled &&
-                gazeCalibration != null &&
+                gazeSessionState == GazeSessionState.TRACKING &&
+                activeGazeModel != null &&
                 !showGazeCalibration &&
                 !isModalSheetOrDialogOpen &&
                 hasReadableContent
         val gazeViewportHeightPx = with(autoScrollDensity) { maxHeight.toPx() }.coerceAtLeast(1f)
         val latestGazeConfig by rememberUpdatedState(gazeConfig)
         val latestGazeCalibration by rememberUpdatedState(gazeCalibration)
+        val latestGazeProfileState by rememberUpdatedState(state.gazeProfileState)
         var gazeFollowPaginatedAccum by remember { mutableFloatStateOf(0f) }
         var gazeAnchorLineYFraction by remember(state.book?.id) { mutableStateOf<Float?>(null) }
         var gazeAnchorFadeSeq by remember(state.book?.id) { mutableIntStateOf(0) }
@@ -1567,6 +1618,11 @@ fun ReaderScreen(
                 gazeAnchorLineAlpha.snapTo(0f)
             }
         }
+        LaunchedEffect(state.showOverlay) {
+            if (state.showOverlay && gazeConfig.enabled) {
+                gazeStateMachine.onProfileSwitchedOrTakeover()
+            }
+        }
         LaunchedEffect(gazeAnchorFadeSeq) {
             if (gazeAnchorFadeSeq > 0) {
                 delay(2600L)
@@ -1575,13 +1631,50 @@ fun ReaderScreen(
             }
         }
 
-        LaunchedEffect(gazeLatestSample.timestampMs, isGazeScrollingActive) {
+        LaunchedEffect(gazeLatestSample.captureTimestampMs, gazeLatestSample.timestampMs, isGazeScrollingActive) {
             if (!isGazeScrollingActive) return@LaunchedEffect
-            val cal = latestGazeCalibration ?: return@LaunchedEffect
             val cfg = latestGazeConfig
             val nowMs = if (gazeLatestSample.timestampMs > 0L) gazeLatestSample.timestampMs else SystemClock.uptimeMillis()
-            val output = gazeStateMachine.step(gazeLatestSample, cal, cfg, nowMs)
+            val store = latestGazeProfileState
+            val effectiveModel =
+                if (store.profiles.isNotEmpty()) {
+                    val decision =
+                        gazeMatcher.evaluate(
+                            sample = gazeLatestSample,
+                            profiles = store.profiles,
+                            policy = store.policy,
+                            lockedProfileId = store.lockedProfileId,
+                            autoApply = cfg.autoMatchProfiles && store.policy == GazeProfileSelectionPolicy.AUTO,
+                            nowMs = nowMs,
+                        )
+                    gazeMatchDecision = decision
+                    if (decision.switchedProfile) {
+                        gazeStateMachine.onProfileSwitchedOrTakeover()
+                    }
+                    decision.activeProfile?.model
+                } else {
+                    gazeMatchDecision = null
+                    latestGazeCalibration?.toCalibrationModel()
+                }
+            if (effectiveModel == null) {
+                gazeStepOutput = GazeStepOutput.stopped(GazeSessionState.PAUSED, isLookAwayPaused = true)
+                return@LaunchedEffect
+            }
+            val output =
+                gazeStateMachine.step(
+                    sample = gazeLatestSample,
+                    model = effectiveModel,
+                    config = cfg,
+                    nowMs = nowMs,
+                    sessionState = gazeSessionState,
+                    manualTakeoverActive = state.showOverlay,
+                )
             gazeStepOutput = output
+            if (output.shouldSleepCamera) {
+                gazeSessionState = GazeSessionState.SLEEPING
+                gazeEngine.stop()
+                return@LaunchedEffect
+            }
             if (cfg.mode == GazeScrollMode.EYE_FOLLOW_UP) {
                 if (output.isInTriggerZone && !wasGazeFollowArmed) {
                     gazeAnchorLineYFraction = cfg.triggerThresholdY
@@ -3241,35 +3334,86 @@ fun ReaderScreen(
                         config = gazeConfig,
                         stepOutput = gazeStepOutput,
                         fps = gazeLatestSample.fps,
+                        sessionState = gazeSessionState,
+                        matchDecision = gazeMatchDecision,
                         anchorLineYFraction = gazeAnchorLineYFraction,
                         anchorLineAlpha = gazeAnchorLineAlpha.value,
+                        onResumeFromSleep = { requestGazeAction("resume") },
+                        onOpenGazeControls = { showGazeSheet = true },
                     )
                 }
                 if (showGazeCalibration) {
-                    GazeCalibrationOverlay(
-                        chrome = chrome,
-                        latestSample = gazeLatestSample,
-                        errorMessage = gazeSetupError ?: gazeEngineError,
-                        onCalibrated = { cal ->
-                            gazeCalibration = cal
-                            showGazeCalibration = false
-                            gazeConfig = gazeConfig.copy(enabled = true)
-                            gazeStateMachine.reset()
-                            if (state.showOverlay) callbacks.onToggleOverlay()
-                        },
-                        onCancel = {
-                            showGazeCalibration = false
-                            if (gazeCalibration == null) {
-                                gazeConfig = gazeConfig.copy(enabled = false)
-                            }
-                        },
-                    )
+                    if (gazeConfig.useStationaryCalibration) {
+                        StationaryGazeCalibrationOverlay(
+                            chrome = chrome,
+                            latestSample = gazeLatestSample,
+                            triggerThresholdY = gazeConfig.triggerThresholdY,
+                            targetProfileId = gazeCalTargetProfileId,
+                            targetProfileLabel = gazeCalTargetLabel.ifBlank { defaultGazePositionName },
+                            targetCreatedAtEpochMs = gazeCalTargetCreatedAt,
+                            errorMessage = gazeSetupError ?: gazeEngineError,
+                            onCalibrated = { profile ->
+                                val shouldLock = state.gazeProfileState.policy != GazeProfileSelectionPolicy.AUTO
+                                callbacks.onSaveGazeProfile(profile, shouldLock)
+                                gazeCalibration =
+                                    GazeCalibration(
+                                        slope = profile.model.slope,
+                                        intercept = profile.model.intercept,
+                                        rSquared = profile.model.rSquared,
+                                        sampleCount = profile.model.sampleCount,
+                                    )
+                                showGazeCalibration = false
+                                gazeConfig = gazeConfig.copy(enabled = true)
+                                gazeSessionState = GazeSessionState.TRACKING
+                                gazeStateMachine.onProfileSwitchedOrTakeover()
+                                gazeMatcher.reset()
+                                if (state.showOverlay) callbacks.onToggleOverlay()
+                            },
+                            onCancel = {
+                                showGazeCalibration = false
+                                if (activeGazeModel == null) {
+                                    gazeConfig = gazeConfig.copy(enabled = false)
+                                    gazeSessionState = GazeSessionState.OFF
+                                } else {
+                                    gazeSessionState =
+                                        if (gazeConfig.enabled) GazeSessionState.TRACKING else GazeSessionState.OFF
+                                }
+                            },
+                        )
+                    } else {
+                        GazeCalibrationOverlay(
+                            chrome = chrome,
+                            latestSample = gazeLatestSample,
+                            errorMessage = gazeSetupError ?: gazeEngineError,
+                            onCalibrated = { cal ->
+                                gazeCalibration = cal
+                                showGazeCalibration = false
+                                gazeConfig = gazeConfig.copy(enabled = true)
+                                gazeSessionState = GazeSessionState.TRACKING
+                                gazeStateMachine.reset(gazeEngine.currentSessionGeneration)
+                                if (state.showOverlay) callbacks.onToggleOverlay()
+                            },
+                            onCancel = {
+                                showGazeCalibration = false
+                                if (activeGazeModel == null) {
+                                    gazeConfig = gazeConfig.copy(enabled = false)
+                                    gazeSessionState = GazeSessionState.OFF
+                                } else {
+                                    gazeSessionState =
+                                        if (gazeConfig.enabled) GazeSessionState.TRACKING else GazeSessionState.OFF
+                                }
+                            },
+                        )
+                    }
                 }
                 if (showGazeSheet) {
                     GazeControlSheet(
                         chrome = chrome,
                         config = gazeConfig,
-                        calibration = gazeCalibration,
+                        calibration = activeGazeCalibrationSummary,
+                        sessionState = gazeSessionState,
+                        profileState = state.gazeProfileState,
+                        activeProfileId = activeSavedGazeProfile?.id,
                         isDownloadingModel = isDownloadingGazeModel,
                         downloadProgress = gazeDownloadProgress,
                         errorMessage = gazeSetupError ?: gazeEngineError,
@@ -3278,14 +3422,70 @@ fun ReaderScreen(
                                 requestGazeAction("enable")
                             } else {
                                 gazeConfig = gazeConfig.copy(enabled = false)
+                                gazeSessionState = GazeSessionState.OFF
+                                gazeEngine.stop()
                                 gazeStateMachine.reset()
+                                gazeMatcher.reset()
+                                gazeMatchDecision = null
                             }
                         },
+                        onResumeFromSleep = { requestGazeAction("resume") },
                         onUpdateConfig = { updated ->
                             gazeConfig = updated
-                            gazeStateMachine.reset()
+                            gazeStateMachine.reset(gazeEngine.currentSessionGeneration)
                         },
-                        onStartCalibration = { requestGazeAction("calibrate") },
+                        onStartCalibration = {
+                            val existing = activeSavedGazeProfile
+                            gazeCalTargetProfileId = existing?.id
+                            gazeCalTargetLabel = existing?.label ?: defaultGazePositionName
+                            gazeCalTargetCreatedAt = existing?.createdAtEpochMs
+                            requestGazeAction("calibrate")
+                        },
+                        onAddPosition = { label ->
+                            gazeCalTargetProfileId = null
+                            gazeCalTargetLabel = label
+                            gazeCalTargetCreatedAt = null
+                            requestGazeAction("calibrate")
+                        },
+                        onSelectProfile = { profileId ->
+                            callbacks.onSetGazeProfilePolicy(GazeProfileSelectionPolicy.LOCKED, profileId)
+                            gazeConfig = gazeConfig.copy(autoMatchProfiles = false)
+                            gazeStateMachine.onProfileSwitchedOrTakeover()
+                            gazeMatcher.reset()
+                            gazeMatchDecision = null
+                        },
+                        onRenameProfile = callbacks.onRenameGazeProfile,
+                        onRecalibrateProfile = { profile ->
+                            gazeCalTargetProfileId = profile.id
+                            gazeCalTargetLabel = profile.label
+                            gazeCalTargetCreatedAt = profile.createdAtEpochMs
+                            requestGazeAction("calibrate")
+                        },
+                        onDeleteProfile = { profileId ->
+                            callbacks.onDeleteGazeProfile(profileId)
+                            gazeStateMachine.onProfileSwitchedOrTakeover()
+                            gazeMatcher.reset()
+                            gazeMatchDecision = null
+                            if (state.gazeProfileState.profiles.size <= 1) {
+                                gazeCalibration = null
+                                gazeSessionState = GazeSessionState.PAUSED
+                            }
+                        },
+                        onToggleAutoMatch = { enabled ->
+                            gazeConfig = gazeConfig.copy(autoMatchProfiles = enabled)
+                            if (enabled) {
+                                callbacks.onSetGazeProfilePolicy(GazeProfileSelectionPolicy.AUTO, null)
+                            } else {
+                                val fallbackId =
+                                    activeSavedGazeProfile?.id ?: state.gazeProfileState.profiles
+                                        .firstOrNull()
+                                        ?.id
+                                callbacks.onSetGazeProfilePolicy(GazeProfileSelectionPolicy.LOCKED, fallbackId)
+                            }
+                            gazeStateMachine.onProfileSwitchedOrTakeover()
+                            gazeMatcher.reset()
+                            gazeMatchDecision = null
+                        },
                         onDismiss = { showGazeSheet = false },
                     )
                 }

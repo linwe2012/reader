@@ -176,6 +176,7 @@ import com.linleon.reader.model.BookmarkNoteCodec
 import com.linleon.reader.model.BookmarkRepository
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.FolderScanRepository
+import com.linleon.reader.model.GazeProfileRepository
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiModelManager
@@ -224,6 +225,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var settingsRepository: ReaderSettingsRepository
+
+    @Inject
+    lateinit var gazeProfileRepository: GazeProfileRepository
 
     @Inject
     lateinit var bookImporter: BookImporter
@@ -3568,6 +3572,7 @@ class MainActivity : AppCompatActivity() {
                             localLlmAdvisor = localLlmAdvisor,
                             appContext = applicationContext,
                             readingStatsRepository = readingStatsRepository,
+                            gazeProfileRepository = gazeProfileRepository,
                             initialBook = initialBook,
                             initialSettings = initialSettings,
                         )
@@ -3994,6 +3999,10 @@ class MainActivity : AppCompatActivity() {
                         },
                         onConvertToUtf8 = readerViewModel::convertCurrentBookToUtf8,
                         onSetFocusMode = readerViewModel::setFocusMode,
+                        onSaveGazeProfile = readerViewModel::saveGazeProfile,
+                        onRenameGazeProfile = readerViewModel::renameGazeProfile,
+                        onDeleteGazeProfile = readerViewModel::deleteGazeProfile,
+                        onSetGazeProfilePolicy = readerViewModel::setGazeProfilePolicy,
                         onTtsPlayPause = {
                             if (ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.PLAYING) {
                                 ttsController.pause()

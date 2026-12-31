@@ -5,6 +5,7 @@ import com.linleon.reader.ai.CompositeLocalLlmAdvisor
 import com.linleon.reader.ai.LocalAiModelStore
 import com.linleon.reader.core.database.ReaderDatabase
 import com.linleon.reader.core.database.backup.RoomAppDataBackupManager
+import com.linleon.reader.core.database.repository.DataStoreGazeProfileRepository
 import com.linleon.reader.core.database.repository.DataStoreReaderSettingsRepository
 import com.linleon.reader.core.database.repository.RoomBookRepository
 import com.linleon.reader.core.database.repository.RoomBookmarkRepository
@@ -94,6 +95,12 @@ object AppModule {
     fun provideReaderSettingsRepository(
         @ApplicationContext context: Context,
     ): ReaderSettingsRepository = DataStoreReaderSettingsRepository(context)
+
+    @Provides
+    @Singleton
+    fun provideGazeProfileRepository(
+        @ApplicationContext context: Context,
+    ): com.linleon.reader.model.GazeProfileRepository = DataStoreGazeProfileRepository(context)
 
     @Provides
     @Singleton

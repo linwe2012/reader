@@ -81,6 +81,7 @@ class GazeScrollStateMachineTest {
         val asleep = sm.step(GazeFrameSample(faceDetected = false, eyesOpen = false, timestampMs = 6500L), cal, cfg)
         assertTrue(asleep.isLookAwayPaused)
         assertTrue(asleep.shouldSleepCamera)
+        assertEquals(GazeSessionState.SLEEPING, asleep.sessionState)
     }
 
     @Test
@@ -89,17 +90,14 @@ class GazeScrollStateMachineTest {
         val cal = GazeCalibration(slope = 1f, intercept = 0f, rSquared = 0.95f, sampleCount = 24)
         val cfg = GazeScrollConfig(enabled = true, mode = GazeScrollMode.EYE_FOLLOW_UP, triggerZoneFraction = 0.25f)
 
-        // Arm by entering bottom zone
         val armed = sm.step(GazeFrameSample(rawSignal = 0.86f, faceDetected = true, eyesOpen = true, timestampMs = 1000L), cal, cfg)
         assertTrue(armed.isInTriggerZone)
         assertEquals(0f, armed.followScrollViewportDelta, 0.001f)
 
-        // Move eyes upward -> emits positive scroll delta
         val follow = sm.step(GazeFrameSample(rawSignal = 0.66f, faceDetected = true, eyesOpen = true, timestampMs = 1150L), cal, cfg)
         assertTrue(follow.isInTriggerZone)
         assertTrue("Expected positive scroll delta, got ${follow.followScrollViewportDelta}", follow.followScrollViewportDelta > 0.15f)
 
-        // Reach upper third -> disarms
         val disarmed = sm.step(GazeFrameSample(rawSignal = 0.25f, faceDetected = true, eyesOpen = true, timestampMs = 1300L), cal, cfg)
         assertFalse(disarmed.isInTriggerZone)
     }
@@ -118,5 +116,121 @@ class GazeScrollStateMachineTest {
 
         val bottom = sm.step(GazeFrameSample(rawSignal = 0.95f, faceDetected = true, eyesOpen = true, timestampMs = 1200L), cal, cfg)
         assertTrue("Expected fast bottom speed, got ${bottom.autoScrollSpeedMultiplier}", bottom.autoScrollSpeedMultiplier > 1.7f)
+    }
+
+    @Test
+    fun blinkAndStaleFramesAndOldGenerationCannotEmitScroll() {
+        val sm = GazeScrollStateMachine(emaAlpha = 1f, maxSampleAgeMs = 500L)
+        sm.reset(sessionGeneration = 2L)
+        val cal = GazeCalibration(slope = 1f, intercept = 0f, rSquared = 0.95f, sampleCount = 24)
+        val cfg = GazeScrollConfig(enabled = true, mode = GazeScrollMode.AUTO_SCROLL_SPEED, triggerZoneFraction = 0.25f)
+
+        // Late callback from generation 1 is rejected
+        val oldGen =
+            sm.step(
+                GazeFrameSample(rawSignal = 0.95f, faceDetected = true, eyesOpen = true, timestampMs = 1000L, sessionGeneration = 1L),
+                cal,
+                cfg,
+                nowMs = 1000L,
+            )
+        assertEquals(0f, oldGen.autoScrollSpeedMultiplier, 0.001f)
+
+        // Stale frame (age 800ms > 500ms) is rejected
+        val stale =
+            sm.step(
+                GazeFrameSample(
+                    rawSignal = 0.95f,
+                    faceDetected = true,
+                    eyesOpen = true,
+                    timestampMs = 1000L,
+                    captureTimestampMs = 1000L,
+                    sessionGeneration = 2L,
+                ),
+                cal,
+                cfg,
+                nowMs = 1800L,
+            )
+        assertEquals(0f, stale.autoScrollSpeedMultiplier, 0.001f)
+        assertTrue(stale.isLookAwayPaused)
+
+        // Blink immediately stops auto-scroll speed
+        val active =
+            sm.step(
+                GazeFrameSample(rawSignal = 0.90f, faceDetected = true, eyesOpen = true, timestampMs = 2000L, sessionGeneration = 2L),
+                cal,
+                cfg,
+                nowMs = 2000L,
+            )
+        assertTrue(active.autoScrollSpeedMultiplier > 1.5f)
+
+        val blink =
+            sm.step(
+                GazeFrameSample(rawSignal = 0.90f, faceDetected = true, eyesOpen = false, timestampMs = 2100L, sessionGeneration = 2L),
+                cal,
+                cfg,
+                nowMs = 2100L,
+            )
+        assertEquals(0f, blink.autoScrollSpeedMultiplier, 0.001f)
+        assertFalse(blink.triggerDiscreteAdvance)
+    }
+
+    @Test
+    fun profileSwitchWhileArmedRequiresNeutralBeforeRearming() {
+        val sm = GazeScrollStateMachine(emaAlpha = 1f)
+        val cal = GazeCalibration(slope = 1f, intercept = 0f, rSquared = 0.95f, sampleCount = 24)
+        val cfg =
+            GazeScrollConfig(
+                enabled = true,
+                mode = GazeScrollMode.DWELL_ADVANCE,
+                triggerZoneFraction = 0.25f,
+                dwellDurationMs = 500L,
+            )
+
+        // Build dwell in bottom zone
+        sm.step(GazeFrameSample(rawSignal = 0.85f, faceDetected = true, eyesOpen = true, timestampMs = 1000L), cal, cfg)
+        val midDwell = sm.step(GazeFrameSample(rawSignal = 0.85f, faceDetected = true, eyesOpen = true, timestampMs = 1300L), cal, cfg)
+        assertTrue(midDwell.cueProgress > 0.5f)
+
+        // Switch profile -> dwell cleared and staying at 0.85 cannot fire until neutral
+        sm.onProfileSwitchedOrTakeover()
+        val afterSwitch1 = sm.step(GazeFrameSample(rawSignal = 0.85f, faceDetected = true, eyesOpen = true, timestampMs = 1600L), cal, cfg)
+        val afterSwitch2 = sm.step(GazeFrameSample(rawSignal = 0.85f, faceDetected = true, eyesOpen = true, timestampMs = 2200L), cal, cfg)
+        assertFalse(afterSwitch1.triggerDiscreteAdvance)
+        assertFalse(afterSwitch2.triggerDiscreteAdvance)
+        assertEquals(0f, afterSwitch2.cueProgress, 0.001f)
+
+        // Return to neutral (0.40) -> unlocks rearming
+        sm.step(GazeFrameSample(rawSignal = 0.40f, faceDetected = true, eyesOpen = true, timestampMs = 2400L), cal, cfg)
+        sm.step(GazeFrameSample(rawSignal = 0.85f, faceDetected = true, eyesOpen = true, timestampMs = 2600L), cal, cfg)
+        val rearmed = sm.step(GazeFrameSample(rawSignal = 0.85f, faceDetected = true, eyesOpen = true, timestampMs = 3150L), cal, cfg)
+        assertTrue(rearmed.triggerDiscreteAdvance)
+    }
+
+    @Test
+    fun manualTakeoverAndNonTrackingStatesBlockCommands() {
+        val sm = GazeScrollStateMachine(emaAlpha = 1f)
+        val cal = GazeCalibration(slope = 1f, intercept = 0f, rSquared = 0.95f, sampleCount = 24)
+        val cfg = GazeScrollConfig(enabled = true, mode = GazeScrollMode.AUTO_SCROLL_SPEED)
+        val sample = GazeFrameSample(rawSignal = 0.95f, faceDetected = true, eyesOpen = true, timestampMs = 1000L)
+
+        val duringCal = sm.step(sample, cal, cfg, sessionState = GazeSessionState.CALIBRATING)
+        assertEquals(0f, duringCal.autoScrollSpeedMultiplier, 0.001f)
+
+        val duringTakeover = sm.step(sample, cal, cfg, sessionState = GazeSessionState.TRACKING, manualTakeoverActive = true)
+        assertEquals(0f, duringTakeover.autoScrollSpeedMultiplier, 0.001f)
+        assertEquals(GazeSessionState.PAUSED, duringTakeover.sessionState)
+    }
+
+    @Test
+    fun oneEuroFilterResetsAfterLongGapAndTracksStep() {
+        val filter = OneEuroFilter(minCutoffHz = 1.4f, beta = 4.0f, maxGapMs = 450L)
+        val y0 = filter.filter(0.20f, 1000L)
+        val y1 = filter.filter(0.22f, 1100L)
+        assertEquals(0.20f, y0, 0.001f)
+        assertTrue(y1 in 0.20f..0.22f)
+
+        // Long gap (> 450ms) snaps cleanly to new observation without stale lag
+        val afterGap = filter.filter(0.85f, 2000L)
+        assertEquals(0.85f, afterGap, 0.001f)
     }
 }
