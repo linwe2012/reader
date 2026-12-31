@@ -668,7 +668,7 @@ internal fun GazeReadingOverlay(
         label = "gaze_cue",
     )
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         val triggerYFraction = config.triggerThresholdY
         val accent = chrome.accent
         val subtleTrack = chrome.ink.copy(alpha = 0.22f)
