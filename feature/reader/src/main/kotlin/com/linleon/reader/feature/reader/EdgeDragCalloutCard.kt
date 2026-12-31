@@ -1,14 +1,7 @@
 package com.linleon.reader.feature.reader
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,11 +26,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -79,6 +75,8 @@ import com.linleon.reader.core.ui.localizedShortLabel
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.ReaderGestureConfig
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
@@ -113,6 +111,7 @@ internal fun EdgeDragCalloutCard(
             },
         )
     }
+    var isUserDragging by remember { mutableStateOf(false) }
 
     var cardOrigin by remember { mutableStateOf(Offset.Zero) }
     val previewBounds = remember { mutableStateMapOf<EdgeCalloutKey, Rect>() }
@@ -137,6 +136,43 @@ internal fun EdgeDragCalloutCard(
             )
         }
 
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(UiR.string.gesture_edge_strip_width),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (focused == EdgeCalloutKey.EDGE_WIDTH) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (focused == EdgeCalloutKey.EDGE_WIDTH) chrome.accent else chrome.ink,
+                )
+                Text(
+                    text = "${config.edgeStripWidthDp} dp",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (focused == EdgeCalloutKey.EDGE_WIDTH) chrome.accent else chrome.inkMuted,
+                )
+            }
+            val widthRange =
+                ReaderGestureConfig.MIN_EDGE_STRIP_DP.toFloat()..ReaderGestureConfig.MAX_EDGE_STRIP_DP.toFloat()
+            QuietThinSlider(
+                value = config.edgeStripWidthDp.toFloat(),
+                valueRange = widthRange,
+                onDragStateChange = { dragging ->
+                    isUserDragging = dragging
+                    if (dragging) focused = EdgeCalloutKey.EDGE_WIDTH
+                },
+                onValueChange = {
+                    focused = EdgeCalloutKey.EDGE_WIDTH
+                    onWidthChange(it.roundToInt())
+                },
+                chrome = chrome,
+            )
+        }
+
+        QuietHairlineDivider(chrome)
+
         Box(
             modifier =
                 Modifier
@@ -153,6 +189,7 @@ internal fun EdgeDragCalloutCard(
                 EdgeDragPhoneSchematic(
                     config = config,
                     focused = focused,
+                    isUserDragging = isUserDragging,
                     chrome = chrome,
                     onFocus = { focused = it },
                     onRegionBounds = { key, rect -> previewBounds[key] = rect },
@@ -161,7 +198,7 @@ internal fun EdgeDragCalloutCard(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     EdgeCalloutValuePill(
                         label = stringResource(UiR.string.gesture_edge_short_top_guard),
@@ -207,19 +244,6 @@ internal fun EdgeDragCalloutCard(
                                 controlBounds[EdgeCalloutKey.RIGHT_EDGE] = coords.boundsInRoot()
                             },
                     )
-
-                    EdgeCalloutValuePill(
-                        label = stringResource(UiR.string.gesture_edge_short_width),
-                        valueText = "${config.edgeStripWidthDp} dp",
-                        active = true,
-                        focused = focused == EdgeCalloutKey.EDGE_WIDTH,
-                        chrome = chrome,
-                        onClick = { focused = EdgeCalloutKey.EDGE_WIDTH },
-                        modifier =
-                            Modifier.onGloballyPositioned { coords ->
-                                controlBounds[EdgeCalloutKey.EDGE_WIDTH] = coords.boundsInRoot()
-                            },
-                    )
                 }
             }
 
@@ -249,39 +273,6 @@ internal fun EdgeDragCalloutCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(UiR.string.gesture_edge_strip_width),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (focused == EdgeCalloutKey.EDGE_WIDTH) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (focused == EdgeCalloutKey.EDGE_WIDTH) chrome.accent else chrome.ink,
-                )
-                Text(
-                    text = "${config.edgeStripWidthDp} dp",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (focused == EdgeCalloutKey.EDGE_WIDTH) chrome.accent else chrome.inkMuted,
-                )
-            }
-            val widthRange =
-                ReaderGestureConfig.MIN_EDGE_STRIP_DP.toFloat()..ReaderGestureConfig.MAX_EDGE_STRIP_DP.toFloat()
-            QuietThinSlider(
-                value = config.edgeStripWidthDp.toFloat(),
-                valueRange = widthRange,
-                onValueChange = {
-                    focused = EdgeCalloutKey.EDGE_WIDTH
-                    onWidthChange(it.roundToInt())
-                },
-                chrome = chrome,
-            )
-        }
-
-        QuietHairlineDivider(chrome)
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
                     text = stringResource(UiR.string.gesture_top_edge_guard),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (focused == EdgeCalloutKey.TOP_GUARD) FontWeight.SemiBold else FontWeight.Normal,
@@ -298,6 +289,10 @@ internal fun EdgeDragCalloutCard(
             QuietThinSlider(
                 value = config.topEdgeGuardDp.toFloat(),
                 valueRange = guardRange,
+                onDragStateChange = { dragging ->
+                    isUserDragging = dragging
+                    if (dragging) focused = EdgeCalloutKey.TOP_GUARD
+                },
                 onValueChange = {
                     focused = EdgeCalloutKey.TOP_GUARD
                     onTopGuardChange(it.roundToInt())
@@ -308,46 +303,47 @@ internal fun EdgeDragCalloutCard(
     }
 }
 
+private const val EDGE_SLIDE_CYCLE_SECONDS = 4.6f
+private const val TOP_GUARD_PULL_CYCLE_SECONDS = 3.8f
+private const val WIDTH_PULSE_CYCLE_SECONDS = 2.4f
+
 @Composable
 private fun EdgeDragPhoneSchematic(
     config: ReaderGestureConfig,
     focused: EdgeCalloutKey,
+    isUserDragging: Boolean,
     chrome: QuietChromeTokens,
     onFocus: (EdgeCalloutKey) -> Unit,
     onRegionBounds: (EdgeCalloutKey, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "edge drag schematic")
-    val slidePhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "edge slide hand phase",
-    )
-    val pullPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 2300, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "top guard pull phase",
-    )
-    val widthPulse by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "edge width pulse",
-    )
+    // Wall-clock frame loop intentionally ignores system Animator Duration Scale
+    // so the demo plays at a calm, readable pace even when system animations are sped up (e.g. 0.5x),
+    // and pauses immediately whenever the user is dragging a slider.
+    var elapsedSeconds by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val deltaSec = ((frameNanos - lastNanos).coerceIn(0L, 100_000_000L)) / 1_000_000_000f
+                    elapsedSeconds += deltaSec
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+
+    val slidePhase =
+        (1f - cos(2.0 * PI * (elapsedSeconds / EDGE_SLIDE_CYCLE_SECONDS))).toFloat() * 0.5f
+    val pullPhase = (elapsedSeconds % TOP_GUARD_PULL_CYCLE_SECONDS) / TOP_GUARD_PULL_CYCLE_SECONDS
+    val widthPulse =
+        if (isUserDragging) {
+            1f
+        } else {
+            0.45f + 0.55f * ((1f - cos(2.0 * PI * (elapsedSeconds / WIDTH_PULSE_CYCLE_SECONDS))).toFloat() * 0.5f)
+        }
 
     val widthFrac =
         (
@@ -623,8 +619,8 @@ private fun EdgeDragPhoneSchematic(
                 )
             }
 
-            // 6. Live Animated System Notification Shade (when TOP_GUARD is focused)
-            if (focused == EdgeCalloutKey.TOP_GUARD) {
+            // 6. Live Animated System Notification Shade (when TOP_GUARD is focused and not dragging)
+            if (focused == EdgeCalloutKey.TOP_GUARD && !isUserDragging) {
                 if (config.topEdgeGuardDp > 0) {
                     val shadeMaxH = screenH * 0.48f
                     val shadeH = shadeMaxH * shadePull

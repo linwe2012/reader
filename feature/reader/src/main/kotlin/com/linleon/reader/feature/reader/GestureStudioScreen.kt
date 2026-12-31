@@ -461,18 +461,20 @@ private fun GesturePreviewCard(
 
                     displayConfig.leftEdgeDrag.pickerIcon()?.let { icon ->
                         EdgeStripIndicator(
-                            icon,
-                            displayConfig.leftEdgeDrag.localizedShortLabel(),
-                            chrome,
-                            Modifier.align(Alignment.CenterStart),
+                            icon = icon,
+                            contentDescription = displayConfig.leftEdgeDrag.localizedShortLabel(),
+                            stripWidthDp = displayConfig.edgeStripWidthDp,
+                            chrome = chrome,
+                            modifier = Modifier.align(Alignment.CenterStart),
                         )
                     }
                     displayConfig.rightEdgeDrag.pickerIcon()?.let { icon ->
                         EdgeStripIndicator(
-                            icon,
-                            displayConfig.rightEdgeDrag.localizedShortLabel(),
-                            chrome,
-                            Modifier.align(Alignment.CenterEnd),
+                            icon = icon,
+                            contentDescription = displayConfig.rightEdgeDrag.localizedShortLabel(),
+                            stripWidthDp = displayConfig.edgeStripWidthDp,
+                            chrome = chrome,
+                            modifier = Modifier.align(Alignment.CenterEnd),
                         )
                     }
                     if (displayConfig.topEdgeGuardDp > 0) {
@@ -883,13 +885,20 @@ private fun HorizontalSplitHandle(
 private fun EdgeStripIndicator(
     icon: ImageVector,
     contentDescription: String,
+    stripWidthDp: Int,
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
 ) {
+    val widthFrac =
+        (
+            (stripWidthDp - ReaderGestureConfig.MIN_EDGE_STRIP_DP).toFloat() /
+                (ReaderGestureConfig.MAX_EDGE_STRIP_DP - ReaderGestureConfig.MIN_EDGE_STRIP_DP).coerceAtLeast(1)
+        ).coerceIn(0f, 1f)
+    val visualWidth = (10f + widthFrac * 14f).dp
     Box(
         modifier =
             modifier
-                .width(14.dp)
+                .width(visualWidth)
                 .fillMaxHeight()
                 .background(chrome.accent.copy(alpha = EDGE_STRIP_ALPHA)),
         contentAlignment = Alignment.Center,
