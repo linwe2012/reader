@@ -1,9 +1,11 @@
 name: CI
 
 on:
-  push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Daily at 4:00 AM EST (5:00 AM EDT) to verify main and keep Gradle caches warm.
+    - cron: '0 9 * * *'
 
 permissions:
   contents: read

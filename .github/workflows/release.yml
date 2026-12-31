@@ -37,12 +37,10 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0'
       - uses: gradle/actions/setup-gradle@v6
-      - name: Run verification suite
-        run: ./gradlew --no-daemon --build-cache --configuration-cache ktlintCheck detekt lintDebug :core:model:test testDebugUnitTest
-      - name: Build release APKs (arm64-v8a, armeabi-v7a, universal)
-        run: ./gradlew --no-daemon --build-cache --configuration-cache :app:assembleRelease
+      - name: Run verification suite and build release APKs (arm64-v8a, armeabi-v7a, universal)
+        run: ./gradlew --build-cache --configuration-cache ktlintCheck detekt lintDebug :core:model:test testDebugUnitTest :app:assembleRelease
       - name: Build Android App Bundle (without APK ABI splits)
-        run: ./gradlew --no-daemon --build-cache --configuration-cache -PenableAbiSplits=false :app:bundleRelease
+        run: ./gradlew --build-cache --configuration-cache -PenableAbiSplits=false :app:bundleRelease
       - name: Sign and verify release APKs and AAB
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
