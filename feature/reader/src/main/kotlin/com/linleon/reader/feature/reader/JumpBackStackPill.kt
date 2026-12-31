@@ -1,16 +1,8 @@
 package com.linleon.reader.feature.reader
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,12 +35,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronUp
@@ -60,7 +56,12 @@ import com.linleon.reader.core.ui.R as UiR
 
 private const val STACK_PERCENT_SCALE = 100.0
 private const val SWIPE_EXPAND_THRESHOLD_DP = 24f
+private const val DRAG_FULL_TRAVEL_DP = 110f
 private const val MAX_PEEK_LAYERS = 2
+private const val MAX_ANIMATED_VISIBLE_ITEMS = 5
+private val PILL_HEIGHT = 44.dp
+private val PILL_GAP = 8.dp
+private val PILL_STRIDE = PILL_HEIGHT + PILL_GAP
 
 /** One rendered jump-back pill in the unified return stack. [historyIndex] is null for a standalone search anchor. */
 internal data class JumpStackItem(
@@ -70,9 +71,10 @@ internal data class JumpStackItem(
 )
 
 /**
- * Floating jump-back stack pill. Collapsed mode displays the most recent jump on top with subtle
- * peeking silhouette caps behind it (never nested Liquid Glass); swiping up or tapping the count
- * badge fans out every saved jump vertically so the user can jump to or dismiss any single entry.
+ * Bottom-up floating jump-back stack pill. Collapsed mode keeps the newest jump at the front with
+ * subtle peeking silhouette caps behind it (never nested Liquid Glass). Swiping up or tapping the
+ * count badge lifts the topmost (newest) pill straight upward while older entries fan out below it
+ * down to the bottom anchor (oldest at the bottom, newest at the top).
  */
 @Composable
 internal fun JumpBackStackPill(
@@ -94,16 +96,26 @@ internal fun JumpBackStackPill(
     }
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { SWIPE_EXPAND_THRESHOLD_DP.dp.toPx() }
-    var dragDeltaY by remember(expanded, items.size) { mutableFloatStateOf(0f) }
-    val animatedDragY by animateFloatAsState(
-        targetValue = dragDeltaY,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = Spring.DampingRatioNoBouncy),
-        label = "jump_stack_drag_y",
-    )
-    val stackAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally
-    val boxAlignment = if (alignStart) Alignment.BottomStart else Alignment.BottomCenter
+    val dragFullTravelPx = with(density) { DRAG_FULL_TRAVEL_DP.dp.toPx() }
     val canExpand = items.size > 1
     val showExpanded = expanded && canExpand
+    var dragDeltaY by remember(showExpanded, items.size) { mutableFloatStateOf(0f) }
+
+    val baseTarget = if (showExpanded) 1f else 0f
+    val dragOffsetProgress =
+        if (canExpand) {
+            (-dragDeltaY / dragFullTravelPx).coerceIn(-0.45f, 0.45f)
+        } else {
+            0f
+        }
+    val animatedProgress by animateFloatAsState(
+        targetValue = (baseTarget + dragOffsetProgress).coerceIn(0f, 1.06f),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.82f),
+        label = "jump_stack_expand_progress",
+    )
+    val clampedProgress = animatedProgress.coerceIn(0f, 1f)
+    val boxAlignment = if (alignStart) Alignment.BottomStart else Alignment.BottomCenter
+    val stackHorizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally
 
     val dragModifier =
         if (canExpand) {
@@ -120,7 +132,7 @@ internal fun JumpBackStackPill(
                         dragDeltaY = 0f
                     },
                     onVerticalDrag = { _, dragAmount ->
-                        dragDeltaY = (dragDeltaY + dragAmount).coerceIn(-swipeThresholdPx * 2.5f, swipeThresholdPx * 2.5f)
+                        dragDeltaY = (dragDeltaY + dragAmount).coerceIn(-dragFullTravelPx, dragFullTravelPx)
                     },
                 )
             }
@@ -128,43 +140,50 @@ internal fun JumpBackStackPill(
             Modifier
         }
 
-    AnimatedContent(
-        targetState = showExpanded,
-        transitionSpec = {
-            if (targetState) {
-                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
-                    (fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 5 })
-            } else {
-                (fadeIn(tween(160)) + slideInVertically(tween(200)) { -it / 5 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutVertically(tween(160)) { it / 3 })
-            }.using(SizeTransform(clip = false))
-        },
-        contentAlignment = boxAlignment,
-        modifier = modifier.then(dragModifier),
-        label = "jump_back_stack_mode",
-    ) { isExpanded ->
-        if (isExpanded) {
-            // Older entries fan upward above the most recent entry, which stays nearest the thumb.
-            val displayItems = items.reversed()
+    // Fast path for a single jump-back entry: plain pill with zero stack chrome.
+    if (!canExpand) {
+        val singleItem = items.first()
+        Box(modifier = modifier, contentAlignment = boxAlignment) {
+            SingleJumpBackPill(
+                item = singleItem,
+                chrome = chrome,
+                stackCount = null,
+                isExpandedToggle = false,
+                onToggleExpand = null,
+                useGlass = true,
+                onClick = { onSelectItem(singleItem) },
+                onDismiss = onDismissAll,
+            )
+        }
+        return
+    }
+
+    // When fully expanded with more than 5 items, switch to a scrollable bottom-up column so every entry is reachable.
+    val useScrollableColumn = showExpanded && clampedProgress > 0.98f && items.size > MAX_ANIMATED_VISIBLE_ITEMS
+    if (useScrollableColumn) {
+        Column(
+            modifier =
+                modifier
+                    .then(dragModifier)
+                    .heightIn(max = PILL_STRIDE * MAX_ANIMATED_VISIBLE_ITEMS),
+            verticalArrangement = Arrangement.spacedBy(PILL_GAP),
+            horizontalAlignment = stackHorizontalAlignment,
+        ) {
             Column(
-                modifier =
-                    Modifier
-                        .heightIn(max = 264.dp)
-                        .verticalScroll(rememberScrollState())
-                        .graphicsLayer {
-                            translationY = animatedDragY.coerceAtLeast(0f) * 0.45f
-                        },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = stackAlignment,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(PILL_GAP),
+                horizontalAlignment = stackHorizontalAlignment,
             ) {
-                displayItems.forEachIndexed { displayIdx, item ->
-                    val isNewest = displayIdx == displayItems.lastIndex
+                // Bottom-up order: items[0] (newest) is at the top, oldest at the bottom.
+                items.forEachIndexed { idx, item ->
+                    val isNewest = idx == 0
                     SingleJumpBackPill(
                         item = item,
                         chrome = chrome,
                         stackCount = if (isNewest) items.size else null,
                         isExpandedToggle = isNewest,
                         onToggleExpand = if (isNewest) ({ onExpandedChange(false) }) else null,
+                        useGlass = true,
                         onClick = {
                             onExpandedChange(false)
                             onSelectItem(item)
@@ -173,42 +192,111 @@ internal fun JumpBackStackPill(
                     )
                 }
             }
-        } else {
-            val frontItem = items.first()
-            val peekCount = (items.size - 1).coerceIn(0, MAX_PEEK_LAYERS)
-            val peekLiftPx = with(density) { 6.dp.toPx() }
-            val peekInsetPx = with(density) { 12.dp.toPx() }
-            Box(contentAlignment = boxAlignment) {
-                for (layer in peekCount downTo 1) {
-                    val scaleX = 1f - layer * 0.06f
-                    val baseAlpha = if (layer == 1) 0.78f else 0.50f
-                    val liftPx = (-layer * peekLiftPx) + (animatedDragY.coerceAtMost(0f) * 0.25f * layer)
-                    Box(
-                        modifier =
-                            Modifier
-                                .matchParentSize()
-                                .padding(horizontal = with(density) { (peekInsetPx * layer).toDp() })
-                                .graphicsLayer {
-                                    translationY = liftPx
-                                    this.scaleX = scaleX
-                                    alpha = baseAlpha
-                                }.clip(CircleShape)
-                                .background(chrome.surface)
-                                .border(1.dp, chrome.borderSubtle, CircleShape),
-                    )
+        }
+        return
+    }
+
+    val animatedItems = items.take(MAX_ANIMATED_VISIBLE_ITEMS)
+    val lastIdx = animatedItems.lastIndex
+    val peekLiftPx = with(density) { 6.dp.toPx() }
+    val peekInsetStepDp = 12.dp
+    val stridePx = with(density) { PILL_STRIDE.toPx() }
+    val collapsedExtraHeight = 6.dp * minOf(MAX_PEEK_LAYERS, lastIdx)
+    val expandedTotalHeight = PILL_HEIGHT + PILL_STRIDE * lastIdx
+    val containerHeight =
+        collapsedExtraHeight + PILL_HEIGHT + (expandedTotalHeight - (collapsedExtraHeight + PILL_HEIGHT)) * clampedProgress
+    var frontPillWidthPx by remember { mutableIntStateOf(0) }
+    val frontPillWidthDp = with(density) { frontPillWidthPx.toDp() }
+
+    Box(
+        modifier =
+            modifier
+                .then(dragModifier)
+                .height(containerHeight.coerceAtLeast(PILL_HEIGHT)),
+        contentAlignment = boxAlignment,
+    ) {
+        // Draw oldest first and newest (index 0) last so the topmost pill stays frontmost in z-order.
+        for (idx in lastIdx downTo 0) {
+            val item = animatedItems[idx]
+            val isNewest = idx == 0
+            val peekLayer = idx.coerceAtMost(MAX_PEEK_LAYERS)
+            val collapsedY = if (isNewest) 0f else -peekLayer * peekLiftPx
+            // Bottom-up stack: newest (idx 0) rises all the way to the top; oldest (lastIdx) stays at bottom (y = 0).
+            val expandedY = -(lastIdx - idx) * stridePx
+            val currentY = collapsedY + (expandedY - collapsedY) * animatedProgress
+            val collapsedScaleX = if (isNewest) 1f else (1f - peekLayer * 0.06f)
+            val currentScaleX = collapsedScaleX + (1f - collapsedScaleX) * clampedProgress
+            val capAlpha =
+                when {
+                    isNewest -> 0f
+                    else -> ((if (peekLayer == 1) 0.78f else 0.50f) * (1f - ((clampedProgress - 0.12f) / 0.35f).coerceIn(0f, 1f)))
                 }
-                SingleJumpBackPill(
-                    item = frontItem,
-                    chrome = chrome,
-                    stackCount = if (items.size > 1) items.size else null,
-                    isExpandedToggle = false,
-                    onToggleExpand = if (items.size > 1) ({ onExpandedChange(true) }) else null,
-                    onClick = { onSelectItem(frontItem) },
-                    onDismiss = onDismissAll,
+            val pillAlpha =
+                if (isNewest) {
+                    1f
+                } else {
+                    ((clampedProgress - 0.18f) / 0.42f).coerceIn(0f, 1f)
+                }
+            val allowGlass = isNewest || clampedProgress > 0.48f
+
+            // Non-overlapping peeking silhouette cap when collapsed (avoids stacking live Liquid Glass).
+            if (!isNewest && capAlpha > 0.02f) {
+                val capWidthDp =
+                    (frontPillWidthDp - peekInsetStepDp * 2 * peekLayer * (1f - clampedProgress))
+                        .coerceAtLeast(120.dp)
+                Box(
                     modifier =
-                        Modifier.graphicsLayer {
-                            translationY = animatedDragY.coerceAtMost(0f) * 0.45f
-                        },
+                        Modifier
+                            .zIndex(animatedItems.size - idx - 0.5f)
+                            .height(PILL_HEIGHT)
+                            .then(if (frontPillWidthPx > 0) Modifier.width(capWidthDp) else Modifier.defaultMinSize(minWidth = 148.dp))
+                            .graphicsLayer {
+                                translationY = currentY
+                                scaleX = currentScaleX
+                                alpha = capAlpha
+                            }.clip(CircleShape)
+                            .background(chrome.surface)
+                            .border(1.dp, chrome.borderSubtle, CircleShape),
+                )
+            }
+
+            if (isNewest || pillAlpha > 0.02f) {
+                SingleJumpBackPill(
+                    item = item,
+                    chrome = chrome,
+                    stackCount = if (isNewest) items.size else null,
+                    isExpandedToggle = isNewest && showExpanded,
+                    onToggleExpand = if (isNewest) ({ onExpandedChange(!showExpanded) }) else null,
+                    useGlass = allowGlass,
+                    onClick = {
+                        if (isNewest && !showExpanded) {
+                            onSelectItem(item)
+                        } else {
+                            onExpandedChange(false)
+                            onSelectItem(item)
+                        }
+                    },
+                    onDismiss = {
+                        if (isNewest && !showExpanded) {
+                            onDismissAll()
+                        } else {
+                            onDismissItem(item)
+                        }
+                    },
+                    modifier =
+                        Modifier
+                            .zIndex((animatedItems.size - idx).toFloat())
+                            .then(
+                                if (isNewest) {
+                                    Modifier.onSizeChanged { frontPillWidthPx = it.width }
+                                } else {
+                                    Modifier
+                                },
+                            ).graphicsLayer {
+                                translationY = currentY
+                                scaleX = if (isNewest) 1f else currentScaleX
+                                alpha = pillAlpha
+                            },
                 )
             }
         }
@@ -222,6 +310,7 @@ private fun SingleJumpBackPill(
     stackCount: Int?,
     isExpandedToggle: Boolean,
     onToggleExpand: (() -> Unit)?,
+    useGlass: Boolean,
     onClick: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -242,16 +331,7 @@ private fun SingleJumpBackPill(
             if (isExpandedToggle) UiR.string.reader_jump_back_collapse else UiR.string.reader_jump_back_expand,
         )
 
-    QuietSurface(
-        role = QuietMaterialRole.CHROME_BAR,
-        chrome = chrome,
-        shape = CircleShape,
-        color = chrome.surface.copy(alpha = 0.96f),
-        contentColor = chrome.ink,
-        shadowElevation = 6.dp,
-        useThemeAppearance = true,
-        modifier = modifier,
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -259,7 +339,7 @@ private fun SingleJumpBackPill(
             Row(
                 modifier =
                     Modifier
-                        .height(44.dp)
+                        .height(PILL_HEIGHT)
                         .clip(CircleShape)
                         .clickable(onClick = onClick)
                         .padding(start = 12.dp, end = if (stackCount != null) 8.dp else 12.dp),
@@ -330,6 +410,31 @@ private fun SingleJumpBackPill(
                     modifier = Modifier.size(14.dp),
                 )
             }
+        }
+    }
+
+    if (useGlass) {
+        QuietSurface(
+            role = QuietMaterialRole.CHROME_BAR,
+            chrome = chrome,
+            shape = CircleShape,
+            color = chrome.surface.copy(alpha = 0.96f),
+            contentColor = chrome.ink,
+            shadowElevation = 6.dp,
+            useThemeAppearance = true,
+            modifier = modifier,
+        ) {
+            rowContent()
+        }
+    } else {
+        Box(
+            modifier =
+                modifier
+                    .clip(CircleShape)
+                    .background(chrome.surface.copy(alpha = 0.92f))
+                    .border(1.dp, chrome.borderSubtle, CircleShape),
+        ) {
+            rowContent()
         }
     }
 }
