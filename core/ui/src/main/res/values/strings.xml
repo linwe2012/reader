@@ -1488,7 +1488,7 @@
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms (system %3$s×)</string>
     <string name="settings_pbr_effective_status">Current library open: %1$d ms → %2$s</string>
     <string name="reader_layout_short_status_bar">Status bar</string>
-    <string name="reader_layout_short_brightness">Brightness strip</string>
+    <string name="reader_layout_short_brightness">Brightness pill</string>
     <string name="reader_layout_short_footer">Reading status</string>
     <string name="reader_layout_short_bottom_bar">Bottom tab bar</string>
     <string name="reader_layout_short_nav_bar">System nav bar</string>
@@ -1585,4 +1585,6 @@
     <string name="gesture_edge_desc_width">Sets how wide the left and right slide strips are (%1$d dp). Wider strips are easier to grab; narrower strips leave more room for page taps.</string>
     <string name="gesture_edge_desc_top_guard_active">Keeps a %1$d dp safe strip at the top so pulling down always opens your system notification shade.</string>
     <string name="gesture_edge_desc_top_guard_off">Top OS guard is off (0 dp). Pulling down from the very top may trigger reader gestures instead of the notification shade.</string>
+    <string name="reader_customize_tab_layout">Layout</string>
+    <string name="reader_customize_tab_gestures">Gestures</string>
 </resources>

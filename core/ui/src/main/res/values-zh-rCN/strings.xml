@@ -1488,7 +1488,7 @@
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms（系统 %3$s×）</string>
     <string name="settings_pbr_effective_status">当前书库翻开：%1$d ms → %2$s</string>
     <string name="reader_layout_short_status_bar">状态栏</string>
-    <string name="reader_layout_short_brightness">亮度滑条</string>
+    <string name="reader_layout_short_brightness">亮度悬浮丸</string>
     <string name="reader_layout_short_footer">阅读状态底栏</string>
     <string name="reader_layout_short_bottom_bar">底部标签栏</string>
     <string name="reader_layout_short_nav_bar">系统导航栏</string>
@@ -1585,4 +1585,6 @@
     <string name="gesture_edge_desc_width">设置左右边缘滑动触发带的宽度（%1$d dp）。越宽越易触发，越窄则保留更多翻页点击区。</string>
     <string name="gesture_edge_desc_top_guard_active">在屏幕顶部保留 %1$d dp 防误触带，确保下拉时顺畅打开系统通知栏而不误触阅读手势。</string>
     <string name="gesture_edge_desc_top_guard_off">顶部防误触已关闭（0 dp），从屏幕顶端下拉可能误触阅读器手势而非系统通知栏。</string>
+    <string name="reader_customize_tab_layout">布局</string>
+    <string name="reader_customize_tab_gestures">手势</string>
 </resources>

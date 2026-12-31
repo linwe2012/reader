@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +41,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -59,9 +68,11 @@ import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGlassTier
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.core.ui.R as UiR
 
 /** Reader controls that users can freely place in the Top Bar, Bottom Tab Bar, or ⋯ Overflow Menu. */
@@ -427,7 +438,7 @@ internal fun ReaderPopoverPanel(
     }
 }
 
-/** Modal Quiet Reader customizer with interactive mini-reader drag-and-drop layout editor. */
+/** Modal Quiet Reader customizer with two tabs: Reader Layout and Reader Gestures. */
 @Composable
 internal fun CustomizeReaderControlsDialog(
     settings: ReaderSettings,
@@ -437,17 +448,30 @@ internal fun CustomizeReaderControlsDialog(
     onDismiss: () -> Unit,
     onOpenGestureStudio: () -> Unit = {},
 ) {
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val dialogMaxHeight =
+        with(LocalDensity.current) {
+            (windowHeightPx.toDp() * 0.86f).coerceIn(420.dp, 760.dp)
+        }
     QuietModalDialog(
         onDismissRequest = onDismiss,
         chrome = chrome,
         role = QuietMaterialRole.MODAL_DIALOG,
         shape = RoundedCornerShape(24.dp),
+        maxHeight = dialogMaxHeight,
     ) {
         val chrome = chrome.adaptedForQuietGlass()
+        var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+        val gesturePagerState =
+            rememberPagerState(
+                initialPage = if (settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL) 1 else 0,
+                pageCount = { 2 },
+            )
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .height(dialogMaxHeight)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -457,7 +481,7 @@ internal fun CustomizeReaderControlsDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(UiR.string.reader_customize_layout),
+                    text = stringResource(UiR.string.reader_customize_reader),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = chrome.ink,
@@ -472,21 +496,50 @@ internal fun CustomizeReaderControlsDialog(
                 }
             }
 
-            Column(
+            QuietSegmentedControl(
+                items =
+                    listOf(
+                        stringResource(UiR.string.reader_customize_tab_layout),
+                        stringResource(UiR.string.reader_customize_tab_gestures),
+                    ),
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+                chrome = chrome,
+            )
+
+            Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .weight(1f),
             ) {
-                ReaderLayoutSettingsContent(
-                    settings = settings,
-                    chrome = chrome,
-                    isTextBook = isTextBook,
-                    onUpdateSettings = onUpdateSettings,
-                    onOpenGestureStudio = onOpenGestureStudio,
-                )
+                if (selectedTab == 0) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ReaderLayoutSettingsContent(
+                            settings = settings,
+                            chrome = chrome,
+                            isTextBook = isTextBook,
+                            onUpdateSettings = onUpdateSettings,
+                            onOpenGestureStudio = onOpenGestureStudio,
+                            showGestureStudioShortcut = false,
+                        )
+                    }
+                } else {
+                    GestureStudioContent(
+                        settings = settings,
+                        chrome = chrome,
+                        onUpdateSettings = onUpdateSettings,
+                        pagerState = gesturePagerState,
+                        horizontalPadding = 0.dp,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
 
             Row(
@@ -495,7 +548,15 @@ internal fun CustomizeReaderControlsDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
-                    onClick = { onUpdateSettings { it.withResetReaderLayoutDefaults() } },
+                    onClick = {
+                        onUpdateSettings { current ->
+                            if (selectedTab == 0) {
+                                current.withResetReaderLayoutDefaults()
+                            } else {
+                                current.withResetGestureDefaults(gesturePagerState.currentPage == 1)
+                            }
+                        }
+                    },
                 ) {
                     Text(stringResource(UiR.string.reader_layout_reset_defaults), color = chrome.inkMuted)
                 }

@@ -1488,7 +1488,7 @@
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms (système %3$s×)</string>
     <string name="settings_pbr_effective_status">Ouverture actuelle : %1$d ms → %2$s</string>
     <string name="reader_layout_short_status_bar">Barre d\'état</string>
-    <string name="reader_layout_short_brightness">Curseur luminosité</string>
+    <string name="reader_layout_short_brightness">Pilule luminosité</string>
     <string name="reader_layout_short_footer">Statut lecture</string>
     <string name="reader_layout_short_bottom_bar">Barre d\'onglets</string>
     <string name="reader_layout_short_nav_bar">Barre système</string>
@@ -1585,4 +1585,6 @@
     <string name="gesture_edge_desc_width">Définit la largeur des bandes latérales (%1$d dp). Plus large facilite le geste ; plus fin laisse plus d\'espace pour tourner les pages.</string>
     <string name="gesture_edge_desc_top_guard_active">Conserve une bande libre de %1$d dp en haut afin que glisser vers le bas ouvre toujours le volet de notifications.</string>
     <string name="gesture_edge_desc_top_guard_off">La garde supérieure est désactivée (0 dp). Glisser depuis le haut peut déclencher un geste du lecteur au lieu des notifications.</string>
+    <string name="reader_customize_tab_layout">Disposition</string>
+    <string name="reader_customize_tab_gestures">Gestes</string>
 </resources>

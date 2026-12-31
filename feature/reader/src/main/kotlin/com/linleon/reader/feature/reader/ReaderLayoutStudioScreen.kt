@@ -63,6 +63,7 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Sun
 import com.linleon.reader.core.ui.components.LocalQuietOpaqueSurfaceColor
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
@@ -183,6 +184,7 @@ internal fun ReaderLayoutSettingsContent(
     isTextBook: Boolean,
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onOpenGestureStudio: () -> Unit,
+    showGestureStudioShortcut: Boolean = true,
 ) {
     ReaderChromeCalloutCard(
         settings = settings,
@@ -214,12 +216,14 @@ internal fun ReaderLayoutSettingsContent(
         }
     }
 
-    QuietGroupCard(chrome = chrome) {
-        GestureSettingsNavRow(
-            presetLabel = settings.gestureConfig.preset.localizedLabel(),
-            chrome = chrome,
-            onClick = onOpenGestureStudio,
-        )
+    if (showGestureStudioShortcut) {
+        QuietGroupCard(chrome = chrome) {
+            GestureSettingsNavRow(
+                presetLabel = settings.gestureConfig.preset.localizedLabel(),
+                chrome = chrome,
+                onClick = onOpenGestureStudio,
+            )
+        }
     }
 }
 
@@ -423,16 +427,16 @@ private fun CondensedReaderSchematic(
                 }
             }
 
-            // 3. Condensed middle reading area + left-edge brightness strip
+            // 3. Condensed middle reading area + left-edge openable brightness pill
             Box(
                 modifier =
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(vertical = 6.dp),
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 4.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = 18.dp, end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
                 ) {
                     Box(
@@ -464,29 +468,30 @@ private fun CondensedReaderSchematic(
                             .background(lineColor),
                     )
                 }
+                val brightnessPillShape = RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp)
                 Box(
                     modifier =
                         Modifier
                             .align(Alignment.CenterStart)
-                            .width(7.dp)
-                            .height(54.dp)
+                            .width(12.dp)
+                            .height(22.dp)
                             .alpha(brightnessAlpha)
-                            .clip(CircleShape)
-                            .background(chrome.card)
-                            .border(0.75.dp, if (showBrightness) chrome.accent else chrome.border, CircleShape)
-                            .padding(1.5.dp)
-                            .onGloballyPositioned { coords ->
+                            .clip(brightnessPillShape)
+                            .background(if (showBrightness) chrome.accentSoft else chrome.card)
+                            .border(
+                                0.75.dp,
+                                if (showBrightness) chrome.accent else chrome.border,
+                                brightnessPillShape,
+                            ).onGloballyPositioned { coords ->
                                 onRegionBounds(ChromeCalloutKey.BRIGHTNESS, coords.boundsInRoot())
                             },
-                    contentAlignment = Alignment.BottomCenter,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(0.62f)
-                                .clip(CircleShape)
-                                .background(chrome.accent),
+                    Icon(
+                        imageVector = Lucide.Sun,
+                        contentDescription = null,
+                        tint = if (showBrightness) chrome.accent else chrome.inkMuted,
+                        modifier = Modifier.size(7.dp),
                     )
                 }
             }

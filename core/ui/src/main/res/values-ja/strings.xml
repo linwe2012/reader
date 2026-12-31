@@ -1482,7 +1482,7 @@
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms（システム %3$s×）</string>
     <string name="settings_pbr_effective_status">現在のライブラリ開封: %1$d ms → %2$s</string>
     <string name="reader_layout_short_status_bar">ステータスバー</string>
-    <string name="reader_layout_short_brightness">明るさバー</string>
+    <string name="reader_layout_short_brightness">明るさピル</string>
     <string name="reader_layout_short_footer">読書ステータス</string>
     <string name="reader_layout_short_bottom_bar">下部タブバー</string>
     <string name="reader_layout_short_nav_bar">システムナビ</string>
@@ -1579,4 +1579,6 @@
     <string name="gesture_edge_desc_width">左右の反応帯の幅（%1$d dp）を設定します。広いほど操作しやすく、狭いほどタップ領域を広く保てます。</string>
     <string name="gesture_edge_desc_top_guard_active">上端に %1$d dp の保護帯を設け、下スワイプで常にシステムの通知バーを開けるようにします。</string>
     <string name="gesture_edge_desc_top_guard_off">上端ガードはオフ（0 dp）です。上端からの下スワイプで通知バーの代わりに読書ジェスチャーが反応する場合があります。</string>
+    <string name="reader_customize_tab_layout">レイアウト</string>
+    <string name="reader_customize_tab_gestures">ジェスチャー</string>
 </resources>

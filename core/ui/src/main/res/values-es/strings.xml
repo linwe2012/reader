@@ -1488,7 +1488,7 @@
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms (sistema %3$s×)</string>
     <string name="settings_pbr_effective_status">Apertura actual: %1$d ms → %2$s</string>
     <string name="reader_layout_short_status_bar">Barra de estado</string>
-    <string name="reader_layout_short_brightness">Brillo lateral</string>
+    <string name="reader_layout_short_brightness">Botón de brillo</string>
     <string name="reader_layout_short_footer">Estado lectura</string>
     <string name="reader_layout_short_bottom_bar">Barra de pestañas</string>
     <string name="reader_layout_short_nav_bar">Barra del sistema</string>
@@ -1585,4 +1585,6 @@
     <string name="gesture_edge_desc_width">Define el ancho de las franjas laterales (%1$d dp). Más ancho facilita el gesto; más estrecho deja más zona para tocar páginas.</string>
     <string name="gesture_edge_desc_top_guard_active">Mantiene una franja segura de %1$d dp arriba para que deslizar hacia abajo abra siempre las notificaciones del sistema.</string>
     <string name="gesture_edge_desc_top_guard_off">La protección superior está desactivada (0 dp). Deslizar desde arriba puede activar gestos del lector en lugar de las notificaciones.</string>
+    <string name="reader_customize_tab_layout">Diseño</string>
+    <string name="reader_customize_tab_gestures">Gestos</string>
 </resources>
