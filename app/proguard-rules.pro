@@ -42,5 +42,11 @@
 -dontwarn com.google.mediapipe.**
 -dontwarn com.google.protobuf.**
 
+# Google Flogger (used by MediaPipe Graph.<clinit> via StackBasedCallerFinder;
+# R8 obfuscation/inlining breaks FluentLogger.forEnclosingClass() stack inspection)
+-keep class com.google.common.flogger.** { *; }
+-keepattributes EnclosingMethod,InnerClasses,Signature
+-dontwarn com.google.common.flogger.**
+
 # Keep source file and line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable

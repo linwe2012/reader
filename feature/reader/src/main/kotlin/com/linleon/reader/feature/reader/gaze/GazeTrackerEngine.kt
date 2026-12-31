@@ -12,7 +12,6 @@ import android.util.Log
 import android.util.Range
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2Interop
-import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -65,7 +64,6 @@ class GazeTrackerEngine(
     @Volatile
     private var smoothedFps: Float = 0f
 
-    @OptIn(ExperimentalCamera2Interop::class)
     @SuppressLint("UnsafeOptInUsageError")
     fun start(
         lifecycleOwner: LifecycleOwner,
@@ -98,7 +96,11 @@ class GazeTrackerEngine(
         }.onFailure { err ->
             Log.e(TAG, "Failed to initialize FaceLandmarker", err)
             started.set(false)
-            _errorMessage.value = err.message ?: "Failed to initialize face landmarker"
+            _errorMessage.value =
+                err.message
+                    ?: err.cause?.message
+                    ?: err.cause?.javaClass?.simpleName
+                    ?: err.javaClass.simpleName
             analysisExecutor.shutdown()
             executor = null
             return
