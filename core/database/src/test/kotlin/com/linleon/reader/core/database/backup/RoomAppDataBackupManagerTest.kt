@@ -17,6 +17,8 @@ import com.linleon.reader.core.database.repository.DataStoreReaderSettingsReposi
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ReaderThemePreset
+import com.linleon.reader.model.TextReplacementPresets
+import com.linleon.reader.model.TextReplacementRule
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -93,6 +95,17 @@ class RoomAppDataBackupManagerTest {
                     nightWarmthLevel = 0.62f,
                     accentColorHex = "#4C6A5B",
                     chineseScriptMode = ChineseScriptMode.TRADITIONAL_TW,
+                    textReplacementRules =
+                        listOf(
+                            TextReplacementPresets.byId(TextReplacementPresets.ID_PS_NOTES)!!,
+                            TextReplacementRule(
+                                id = "custom-1",
+                                name = "Strip ad",
+                                pattern = "AD_TAG",
+                                replacement = "",
+                                bookId = "book-old",
+                            ),
+                        ),
                     scrollBackgroundTextureWithText = true,
                     readerOverlayBlurEnabled = true,
                     readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
@@ -274,6 +287,9 @@ class RoomAppDataBackupManagerTest {
             assertEquals(0.62f, restoredSettings.nightWarmthLevel, 0.001f)
             assertEquals("#4C6A5B", restoredSettings.accentColorHex)
             assertEquals(ChineseScriptMode.TRADITIONAL_TW, restoredSettings.chineseScriptMode)
+            assertEquals(2, restoredSettings.textReplacementRules.size)
+            assertEquals(TextReplacementPresets.ID_PS_NOTES, restoredSettings.textReplacementRules[0].id)
+            assertEquals("book-old", restoredSettings.textReplacementRules[1].bookId)
             assertTrue(restoredSettings.scrollBackgroundTextureWithText)
             assertTrue(restoredSettings.readerOverlayBlurEnabled)
             assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, restoredSettings.readerOverlayGlassStyle)

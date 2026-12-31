@@ -638,6 +638,7 @@ fun TextBookReaderView(
     ttsFontScaleMultiplier: Float = 1f,
     onTtsPinchFontScale: ((Float) -> Unit)? = null,
     onUserScrollDuringTts: (() -> Unit)? = null,
+    textReplacementRules: List<com.linleon.reader.model.TextReplacementRule> = emptyList(),
     onUserInteraction: (() -> Unit)? = null,
     isStageSettled: Boolean = true,
     isLayoutDragging: Boolean = false,
@@ -1738,6 +1739,7 @@ fun TextBookReaderView(
                                             annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                             highlightBgColor = highlightBgColor,
                                             chineseScriptMode = settings.chineseScriptMode,
+                                            textReplacementRules = textReplacementRules,
                                             activeTtsSentence = activeTtsSentence,
                                             ttsHighlightBgColor = ttsHighlightBgColor,
                                             hitTargetKey = if (isActivePage) "p_${pageIdx}_${block.index}" else "",
@@ -2468,6 +2470,7 @@ fun TextBookReaderView(
                                         annotations = annotationsByLine[block.lineIndex].orEmpty(),
                                         highlightBgColor = highlightBgColor,
                                         chineseScriptMode = settings.chineseScriptMode,
+                                        textReplacementRules = textReplacementRules,
                                         activeTtsSentence = activeTtsSentence,
                                         ttsHighlightBgColor = ttsHighlightBgColor,
                                         measurementKey = start + index,
@@ -2595,6 +2598,7 @@ fun TextBookReaderView(
                 headingSizeScale = settings.sanitizedHeadingSizeScale,
                 respectPublisherStyles = settings.publisherStyles,
                 chineseScriptMode = settings.chineseScriptMode,
+                textReplacementRules = textReplacementRules,
                 isUsingNativeIrEngine = isUsingNativeIrEngine,
                 irEmbeddedFonts = irEmbeddedFonts,
                 irImageLoader = irImageLoader,
@@ -3339,6 +3343,7 @@ private fun FootnotePreviewPopup(
     headingSizeScale: Float,
     respectPublisherStyles: Boolean = true,
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode,
+    textReplacementRules: List<com.linleon.reader.model.TextReplacementRule> = emptyList(),
     isUsingNativeIrEngine: Boolean,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     irImageLoader: (suspend (String) -> Bitmap?)?,
@@ -3411,6 +3416,7 @@ private fun FootnotePreviewPopup(
                             headingSizeScale = headingSizeScale,
                             respectPublisherStyles = respectPublisherStyles,
                             chineseScriptMode = chineseScriptMode,
+                            textReplacementRules = textReplacementRules,
                             isUsingNativeIrEngine = isUsingNativeIrEngine,
                             irEmbeddedFonts = irEmbeddedFonts,
                             irImageLoader = irImageLoader,
@@ -3630,6 +3636,7 @@ private fun SingleBlockView(
     annotations: List<TextInlineAnnotation> = emptyList(),
     highlightBgColor: Color = Color(0x55F2C94C),
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode = com.linleon.reader.model.ChineseScriptMode.ORIGINAL,
+    textReplacementRules: List<com.linleon.reader.model.TextReplacementRule> = emptyList(),
     activeTtsSentence: TtsSentence? = null,
     ttsHighlightBgColor: Color = Color(0x443B6EA5),
     hitTargetKey: String = "",
@@ -3663,6 +3670,7 @@ private fun SingleBlockView(
         annotations.isEmpty() &&
         activeTtsSentence == null &&
         chineseScriptMode == com.linleon.reader.model.ChineseScriptMode.ORIGINAL &&
+        textReplacementRules.isEmpty() &&
         block.spans.isEmpty() &&
         (format != BookFormat.MARKDOWN || isUsingNativeIrEngine)
     ) {
@@ -3802,6 +3810,7 @@ private fun SingleBlockView(
                         },
                     allowMarkdownFallback = false,
                     chineseScriptMode = chineseScriptMode,
+                    textReplacementRules = textReplacementRules,
                     lineIndex = block.lineIndex,
                     annotations = annotations,
                     highlightBgColor = highlightBgColor,
@@ -3893,6 +3902,7 @@ private fun SingleBlockView(
                     baseFontSizeSp = if (resolvedStyle.fontSize.isSp) resolvedStyle.fontSize.value else baseFontSizeSp,
                     allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
                     chineseScriptMode = chineseScriptMode,
+                    textReplacementRules = textReplacementRules,
                     lineIndex = block.lineIndex,
                     annotations = annotations,
                     highlightBgColor = highlightBgColor,
@@ -3945,6 +3955,7 @@ private fun SingleBlockView(
                         baseFontSizeSp = if (resolvedListStyle.fontSize.isSp) resolvedListStyle.fontSize.value else baseFontSizeSp,
                         allowMarkdownFallback = !isUsingNativeIrEngine,
                         chineseScriptMode = chineseScriptMode,
+                        textReplacementRules = textReplacementRules,
                         lineIndex = block.lineIndex,
                         annotations = annotations,
                         highlightBgColor = highlightBgColor,
@@ -3997,6 +4008,7 @@ private fun SingleBlockView(
                     baseFontSizeSp = if (resolvedQuoteStyle.fontSize.isSp) resolvedQuoteStyle.fontSize.value else baseFontSizeSp,
                     allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
                     chineseScriptMode = chineseScriptMode,
+                    textReplacementRules = textReplacementRules,
                     lineIndex = block.lineIndex,
                     annotations = annotations,
                     highlightBgColor = highlightBgColor,
@@ -4318,6 +4330,7 @@ private fun SingleBlockView(
                                 headerStyle,
                                 availableWidthDp,
                                 chineseScriptMode,
+                                textReplacementRules,
                                 density,
                                 block.hasExplicitHeader,
                             ) {
@@ -4329,7 +4342,12 @@ private fun SingleBlockView(
                                         var maxPx = 0
                                         for (rowIdx in richRows.indices) {
                                             val cell = richRows[rowIdx].getOrNull(colIdx) ?: continue
-                                            val converted = ChineseScriptConverter.convert(cell.text, chineseScriptMode)
+                                            val replaced =
+                                                com.linleon.reader.model.TextReplacementEngine.apply(
+                                                    cell.text,
+                                                    textReplacementRules,
+                                                )
+                                            val converted = ChineseScriptConverter.convert(replaced, chineseScriptMode)
                                             if (converted.isEmpty()) continue
                                             val isHeader = isTableCellHeader(block, rowIdx, richRows.size, cell)
                                             val layout =
@@ -4420,6 +4438,7 @@ private fun SingleBlockView(
                                                     baseFontSizeSp = cellFontSizeSp,
                                                     allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
                                                     chineseScriptMode = chineseScriptMode,
+                                                    textReplacementRules = textReplacementRules,
                                                     lineIndex = block.lineIndex,
                                                     annotations = emptyList(),
                                                     highlightBgColor = highlightBgColor,
@@ -5495,6 +5514,7 @@ private fun RichInlineText(
     baseFontSizeSp: Float,
     allowMarkdownFallback: Boolean,
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode,
+    textReplacementRules: List<com.linleon.reader.model.TextReplacementRule> = emptyList(),
     lineIndex: Int,
     annotations: List<TextInlineAnnotation>,
     highlightBgColor: Color,
@@ -5509,8 +5529,11 @@ private fun RichInlineText(
     modifier: Modifier = Modifier,
 ) {
     val displayText =
-        remember(text, chineseScriptMode) {
-            ChineseScriptConverter.convert(text, chineseScriptMode)
+        remember(text, chineseScriptMode, textReplacementRules) {
+            val replaced =
+                com.linleon.reader.model.TextReplacementEngine
+                    .apply(text, textReplacementRules)
+            ChineseScriptConverter.convert(replaced, chineseScriptMode)
         }
     val baseAnnotated =
         remember(displayText, spans, allowMarkdownFallback, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts) {

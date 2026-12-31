@@ -31,6 +31,7 @@ import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TextReplacementRuleCodec
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
 import kotlinx.coroutines.Dispatchers
@@ -471,6 +472,7 @@ class RoomAppDataBackupManager(
             .put("hyphenation", s.hyphenation)
             .put("wrapCodeBlocks", s.wrapCodeBlocks)
             .put("chineseScriptMode", s.chineseScriptMode.name)
+            .put("textReplacementRules", TextReplacementRuleCodec.encode(s.textReplacementRules))
             .put("columnMode", s.columnMode.name)
             .put("readingMode", s.readingMode.name)
             .put("comicReadingMode", s.comicReadingMode.name)
@@ -737,6 +739,9 @@ class RoomAppDataBackupManager(
             hyphenation = o.optBoolean("hyphenation", base.hyphenation),
             wrapCodeBlocks = o.optBoolean("wrapCodeBlocks", base.wrapCodeBlocks),
             chineseScriptMode = o.optEnum("chineseScriptMode", base.chineseScriptMode),
+            textReplacementRules =
+                o.optStringOrNull("textReplacementRules")?.let(TextReplacementRuleCodec::decode)
+                    ?: base.textReplacementRules,
             columnMode = o.optEnum("columnMode", base.columnMode),
             readingMode = o.optEnum("readingMode", base.readingMode),
             comicReadingMode = o.optEnum("comicReadingMode", base.comicReadingMode),

@@ -42,6 +42,7 @@ import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
+import com.linleon.reader.model.TextReplacementRuleCodec
 import com.linleon.reader.model.TtsCloudConfig
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlayerGlassStyle
@@ -178,6 +179,7 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_CHINESE_SCRIPT_MODE]
                     ?.let { runCatching { ChineseScriptMode.valueOf(it) }.getOrNull() }
                     ?: defaults.chineseScriptMode,
+            textReplacementRules = TextReplacementRuleCodec.decode(prefs[KEY_TEXT_REPLACEMENT_RULES]),
             columnMode =
                 prefs[KEY_COLUMN_MODE]
                     ?.let { runCatching { ColumnMode.valueOf(it) }.getOrNull() }
@@ -728,6 +730,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_HYPHENATION] = settings.hyphenation
         prefs[KEY_WRAP_CODE_BLOCKS] = settings.wrapCodeBlocks
         prefs[KEY_CHINESE_SCRIPT_MODE] = settings.chineseScriptMode.name
+        prefs[KEY_TEXT_REPLACEMENT_RULES] = TextReplacementRuleCodec.encode(settings.textReplacementRules)
         prefs[KEY_COLUMN_MODE] = settings.columnMode.name
         prefs[KEY_READING_MODE] = settings.readingMode.name
         prefs[KEY_COMIC_READING_MODE] = settings.comicReadingMode.name
@@ -967,6 +970,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_HYPHENATION = booleanPreferencesKey("hyphenation")
         private val KEY_WRAP_CODE_BLOCKS = booleanPreferencesKey("wrap_code_blocks")
         private val KEY_CHINESE_SCRIPT_MODE = stringPreferencesKey("chinese_script_mode")
+        private val KEY_TEXT_REPLACEMENT_RULES = stringPreferencesKey("text_replacement_rules")
         private val KEY_COLUMN_MODE = stringPreferencesKey("column_mode")
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_COMIC_READING_MODE = stringPreferencesKey("comic_reading_mode")

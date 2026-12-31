@@ -53,6 +53,7 @@ import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TapGridCell
+import com.linleon.reader.model.TextReplacementRule
 import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -663,9 +664,14 @@ fun ReaderNavigatorHost(
                 injectScriptIntoWebViews(rootView, script)
             }
 
-            // Apply non-destructive Simplified/Traditional Chinese conversion for reflowable EPUBs.
+            // Apply non-destructive text replacement rules and Simplified/Traditional Chinese conversion for reflowable EPUBs.
+            val activeReplacementRules =
+                remember(settings.textReplacementRules, bookId) {
+                    settings.activeReplacementRulesForBook(bookId.takeIf { it.isNotBlank() })
+                }
             LaunchedEffect(
                 settings.chineseScriptMode,
+                activeReplacementRules,
                 activeHref,
                 openedPublication.isFixedLayout,
                 controller.navigator,
@@ -673,20 +679,25 @@ fun ReaderNavigatorHost(
                 val epubNav = controller.navigator as? EpubNavigatorFragment ?: return@LaunchedEffect
                 if (openedPublication.isFixedLayout) return@LaunchedEffect
                 val mode = settings.chineseScriptMode
-                if (mode == ChineseScriptMode.ORIGINAL) {
+                if (mode == ChineseScriptMode.ORIGINAL && activeReplacementRules.isEmpty()) {
                     val rootView = epubNav.view?.takeIf { epubNav.isAdded } ?: return@LaunchedEffect
                     injectScriptIntoWebViews(rootView, EpubChineseScriptBridge.buildRestoreScript())
                     return@LaunchedEffect
                 }
-                withContext(Dispatchers.IO) {
-                    ChineseScriptConverter.ensureInitialized(context)
+                if (mode != ChineseScriptMode.ORIGINAL) {
+                    withContext(Dispatchers.IO) {
+                        ChineseScriptConverter.ensureInitialized(context)
+                    }
                 }
                 delay(CHINESE_SCRIPT_DOM_SETTLE_MS)
                 val rootView = epubNav.view?.takeIf { epubNav.isAdded } ?: return@LaunchedEffect
                 val effectScope = this
-                val extractScript = EpubChineseScriptBridge.buildExtractTextsScript()
+                val extractScript =
+                    EpubChineseScriptBridge.buildExtractTextsScript(
+                        includeNonCjk = activeReplacementRules.isNotEmpty(),
+                    )
                 injectScriptIntoWebViews(rootView, extractScript) { webView, rawResult ->
-                    convertAndApplyToWebView(effectScope, epubNav, webView, rawResult, mode)
+                    convertAndApplyToWebView(effectScope, epubNav, webView, rawResult, mode, activeReplacementRules)
                 }
             }
         }
@@ -807,6 +818,7 @@ private fun convertAndApplyToWebView(
     webView: WebView,
     rawResult: String?,
     mode: ChineseScriptMode,
+    replacementRules: List<TextReplacementRule> = emptyList(),
 ) {
     if (!isWebViewReady(scope, epubNav, webView)) return
     val texts = EpubChineseScriptBridge.parseExtractedTexts(rawResult)
@@ -814,7 +826,7 @@ private fun convertAndApplyToWebView(
     scope.launch {
         val replacements =
             withContext(Dispatchers.Default) {
-                EpubChineseScriptBridge.convertBatch(texts, mode)
+                EpubChineseScriptBridge.convertBatch(texts, mode, replacementRules)
             }
         val applyScript =
             if (replacements.isEmpty()) {

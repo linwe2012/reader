@@ -350,6 +350,7 @@ data class ReaderSettings(
     val hyphenation: Boolean = true,
     val wrapCodeBlocks: Boolean = false,
     val chineseScriptMode: ChineseScriptMode = ChineseScriptMode.ORIGINAL,
+    val textReplacementRules: List<TextReplacementRule> = emptyList(),
     val columnMode: ColumnMode = ColumnMode.AUTO,
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
     val comicReadingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
@@ -871,6 +872,8 @@ data class ReaderSettings(
         } else {
             libraryCardItems
         }
+
+    fun activeReplacementRulesForBook(bookId: String?): List<TextReplacementRule> = textReplacementRules.filter { it.appliesToBook(bookId) }
 
     fun coverStyleFor(bookId: String): BookCoverStyle = bookCoverStyles[bookId] ?: BookCoverStyle()
 

@@ -2,6 +2,8 @@ package com.linleon.reader.feature.reader.style
 
 import com.linleon.reader.feature.reader.text.ChineseScriptConverter
 import com.linleon.reader.model.ChineseScriptMode
+import com.linleon.reader.model.TextReplacementEngine
+import com.linleon.reader.model.TextReplacementRule
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -24,8 +26,17 @@ object EpubChineseScriptBridge {
      * elements, records each node's original value in `window.__readerOrigTextNodes`, and returns
      * a deduplicated JSON array of CJK-containing strings (capped at [maxBatchSize]).
      */
-    fun buildExtractTextsScript(maxBatchSize: Int = DEFAULT_MAX_BATCH_SIZE): String {
+    fun buildExtractTextsScript(
+        maxBatchSize: Int = DEFAULT_MAX_BATCH_SIZE,
+        includeNonCjk: Boolean = false,
+    ): String {
         val limit = maxBatchSize.coerceAtLeast(1)
+        val filterCheck =
+            if (includeNonCjk) {
+                "if (!orig.trim()) continue;"
+            } else {
+                "if (!cjk.test(orig)) continue;"
+            }
         return """
             (function() {
               try {
@@ -55,7 +66,7 @@ object EpubChineseScriptBridge {
                   if (skipped) continue;
                   var hasOrig = origMap.has(node);
                   var orig = hasOrig ? origMap.get(node) : (node.nodeValue || '');
-                  if (!cjk.test(orig)) continue;
+                  $filterCheck
                   if (!hasOrig) origMap.set(node, orig);
                   if (!seen[orig]) {
                     seen[orig] = true;
@@ -78,12 +89,14 @@ object EpubChineseScriptBridge {
     fun convertBatch(
         texts: List<String>,
         mode: ChineseScriptMode,
+        replacementRules: List<TextReplacementRule> = emptyList(),
     ): Map<String, String> {
-        if (mode == ChineseScriptMode.ORIGINAL || texts.isEmpty()) return emptyMap()
+        if ((mode == ChineseScriptMode.ORIGINAL && replacementRules.isEmpty()) || texts.isEmpty()) return emptyMap()
         val replacements = LinkedHashMap<String, String>()
         for (text in texts) {
             if (text.isEmpty() || replacements.containsKey(text)) continue
-            val converted = ChineseScriptConverter.convert(text, mode)
+            val purified = TextReplacementEngine.apply(text, replacementRules)
+            val converted = ChineseScriptConverter.convert(purified, mode)
             if (converted != text) {
                 replacements[text] = converted
             }

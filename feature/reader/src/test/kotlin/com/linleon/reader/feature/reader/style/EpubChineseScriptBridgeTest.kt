@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader.style
 
 import com.linleon.reader.feature.reader.text.ChineseScriptConverter
 import com.linleon.reader.model.ChineseScriptMode
+import com.linleon.reader.model.TextReplacementRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,6 +41,31 @@ class EpubChineseScriptBridgeTest {
                 ChineseScriptMode.SIMPLIFIED,
             )
         assertEquals(mapOf(traditional to simplified), backMap)
+    }
+
+    @Test
+    fun convertBatchAppliesReplacementRulesWithAndWithoutScriptConversion() {
+        val rules =
+            listOf(
+                TextReplacementRule(
+                    id = "r1",
+                    name = "Remove watermark",
+                    pattern = "[AD]",
+                    replacement = "",
+                    isRegex = false,
+                ),
+            )
+        val replacedOnly =
+            EpubChineseScriptBridge.convertBatch(
+                listOf("Hello [AD] world", "Unchanged"),
+                ChineseScriptMode.ORIGINAL,
+                rules,
+            )
+        assertEquals(mapOf("Hello [AD] world" to "Hello  world"), replacedOnly)
+
+        val extractAll = EpubChineseScriptBridge.buildExtractTextsScript(includeNonCjk = true)
+        assertTrue(extractAll.contains("if (!orig.trim()) continue;"))
+        assertFalse(extractAll.contains("if (!cjk.test(orig)) continue;"))
     }
 
     @Test

@@ -78,3 +78,13 @@ Reflowable books (EPUB 2/3, AZW3/KF8, MOBI) are parsed in a portable Rust worksp
   - **Interactive inline links & footnotes:** Jump directly to in-chapter `#id` anchors, footnote popovers, and external links from `IrTextSpan.linkHref`.
   - **Native stacked Ruby/Furigana layout** and full GFM Markdown (pipe tables, task lists, nested inline styles).
 
+## Phase 13. WebDAV backup & sync
+
+Add optional, user-configured WebDAV sync (Nextcloud, Nutstore/坚果云, Synology NAS, or any standard WebDAV endpoint) on top of the existing JSON backup format.
+
+- **Account setup & credentials:** Server URL, username, app password (stored encrypted via Android Keystore), remote folder path, and connection test.
+- **Manual & automatic backup:** Upload and restore the full Reader backup bundle (reading progress, bookmarks, highlights, notes, collections, reader settings, and text replacement rules) with timestamped snapshots.
+- **Conflict handling:** Compare local vs. remote progress timestamps per book and offer clear "keep newest", "use remote", or "keep local" resolution without silently overwriting highlights or notes.
+
+**Check** — Configure a WebDAV endpoint, back up on device A, restore on device B, verify progress/bookmarks/highlights/rules match, then advance a book on device B and verify conflict-safe sync back to device A.
+

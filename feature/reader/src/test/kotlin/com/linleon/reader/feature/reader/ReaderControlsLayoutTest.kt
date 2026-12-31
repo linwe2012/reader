@@ -45,4 +45,23 @@ class ReaderControlsLayoutTest {
         assertEquals(listOf("voice", "bookmark", "style"), movedToMenu.readerBottomBarItems)
         assertEquals("chapters", resolveMenuOnlyControls(movedToMenu, isTextBook = false).first().id)
     }
+
+    @Test
+    fun lookupAndHeadingsAreHiddenFromOverflowAndMenuControls() {
+        val settings =
+            ReaderSettings(
+                showReaderBottomTabBar = false,
+                readerBottomBarItems = listOf("lookup", "headings", "chapters"),
+                readerMenuOrder = listOf("lookup", "headings", "search"),
+            )
+        val menuIds = resolveMenuOnlyControls(settings, isTextBook = true).map { it.id }
+        val overflowIds = resolveOverflowControls(settings, isTextBook = true).map { it.id }
+        assertEquals(false, "lookup" in menuIds)
+        assertEquals(false, "headings" in menuIds)
+        assertEquals(false, "lookup" in overflowIds)
+        assertEquals(false, "headings" in overflowIds)
+
+        val unchanged = moveControlTo(settings, "lookup", ReaderControlPlacement.TOP, targetIndex = 0)
+        assertEquals(settings, unchanged)
+    }
 }

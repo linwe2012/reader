@@ -99,7 +99,7 @@ internal fun ReaderLayoutEditorBody(
         remember(settings.readerTopBarItems, isTextBook) {
             settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter { !it.textBookOnly || isTextBook }
+                .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) }
         }
     val bottomItems =
         remember(settings.readerBottomBarItems, settings.showReaderBottomTabBar, isTextBook) {
@@ -108,7 +108,7 @@ internal fun ReaderLayoutEditorBody(
             } else {
                 settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter { !it.textBookOnly || isTextBook }
+                    .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) }
             }
         }
     val foldedBottomIds =

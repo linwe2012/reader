@@ -176,6 +176,7 @@ import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Moon
@@ -249,6 +250,7 @@ import com.linleon.reader.feature.reader.text.ImageViewerCloseButton
 import com.linleon.reader.feature.reader.text.TextBookReaderView
 import com.linleon.reader.feature.reader.text.TextPageRange
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
+import com.linleon.reader.feature.reader.text.TextToolsSheet
 import com.linleon.reader.model.AppThemeMode
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
@@ -506,6 +508,7 @@ fun ReaderScreen(
     var activePopover by remember { mutableStateOf<ReaderDrawerTab?>(null) }
     var floatingLightExpanded by remember { mutableStateOf(false) }
     var showCustomizeControls by remember { mutableStateOf(false) }
+    var showTextToolsSheet by remember { mutableStateOf(false) }
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf<NoteEditorDraft?>(null) }
@@ -724,7 +727,7 @@ fun ReaderScreen(
         remember(state.settings.readerTopBarItems, isPlainTextBook) {
             state.settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isPlainTextBook) }
+                .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isPlainTextBook) }
         }
     val bottomControls =
         remember(
@@ -737,9 +740,16 @@ fun ReaderScreen(
             } else {
                 state.settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isPlainTextBook) }
+                    .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isPlainTextBook) }
             }
         }
+    val activeReplacementRules =
+        remember(state.settings.textReplacementRules, book?.id?.value) {
+            state.settings.activeReplacementRulesForBook(book?.id?.value)
+        }
+    val textToolsActiveCount =
+        (if (state.settings.chineseScriptMode != com.linleon.reader.model.ChineseScriptMode.ORIGINAL) 1 else 0) +
+            activeReplacementRules.size
     val overflowControls =
         remember(
             topControls,
@@ -1412,6 +1422,7 @@ fun ReaderScreen(
         val ttsShadow = state.settings.sanitizedTtsPlayerShadow
         val isModalSheetOrDialogOpen =
             showCustomizeControls ||
+                showTextToolsSheet ||
                 (state.showHeadingRulesSheet && isPlainTextBook && headingRuleConfig != null) ||
                 noteDraft != null ||
                 state.lookupText != null ||
@@ -1868,6 +1879,7 @@ fun ReaderScreen(
                                     },
                                     ttsDoubleTapToJump = state.settings.ttsDoubleTapToJumpSentence,
                                     ttsFontScaleMultiplier = animatedTtsFontScale,
+                                    textReplacementRules = activeReplacementRules,
                                     onTtsPinchFontScale = { factor ->
                                         ttsFontScaleMultiplier = (ttsFontScaleMultiplier * factor).coerceIn(0.75f, 1.8f)
                                     },
@@ -2287,6 +2299,8 @@ fun ReaderScreen(
                     },
                     onCloseExtraDim = { extraDimExpanded = false },
                     onOpenCustomizeControls = { showCustomizeControls = true },
+                    textToolsActiveCount = textToolsActiveCount,
+                    onOpenTextTools = { showTextToolsSheet = true },
                     canSwitchRenderEngine =
                         book?.format == BookFormat.EPUB ||
                             book?.format == BookFormat.AZW3 ||
@@ -3027,6 +3041,18 @@ fun ReaderScreen(
                 )
             }
 
+            if (showTextToolsSheet) {
+                TextToolsSheet(
+                    settings = state.settings,
+                    bookId = book?.id?.value,
+                    isTextBook = isPlainTextBook,
+                    chrome = chrome,
+                    onUpdateSettings = callbacks.onUpdateSettings,
+                    onOpenHeadingRules = { callbacks.onSetHeadingRulesVisible(true) },
+                    onDismiss = { showTextToolsSheet = false },
+                )
+            }
+
             if (state.showHeadingRulesSheet && isPlainTextBook && headingRuleConfig != null) {
                 HeadingRulesSheet(
                     rawText = state.rawText,
@@ -3326,6 +3352,8 @@ private fun QuietReaderTopOverlayBar(
     onExtraDimChange: (Boolean, Float) -> Unit = { _, _ -> },
     onCloseExtraDim: () -> Unit = {},
     onOpenCustomizeControls: () -> Unit,
+    textToolsActiveCount: Int = 0,
+    onOpenTextTools: () -> Unit = {},
     onRedownload: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNotes: () -> Unit = {},
@@ -3853,6 +3881,32 @@ private fun QuietReaderTopOverlayBar(
                                 onClick = {
                                     onShowOverflowChange(false)
                                     onOpenNotes()
+                                },
+                            )
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.reader_text_tools_title),
+                                icon = Lucide.Languages,
+                                iconTint = if (textToolsActiveCount > 0) chrome.accent else chrome.inkMuted,
+                                chrome = chrome,
+                                trailingContent =
+                                    if (textToolsActiveCount > 0) {
+                                        {
+                                            Text(
+                                                text =
+                                                    stringResource(
+                                                        UiR.string.reader_text_tools_active_count,
+                                                        textToolsActiveCount,
+                                                    ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = chrome.accent,
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                onClick = {
+                                    onShowOverflowChange(false)
+                                    onOpenTextTools()
                                 },
                             )
                             if (canSwitchRenderEngine) {

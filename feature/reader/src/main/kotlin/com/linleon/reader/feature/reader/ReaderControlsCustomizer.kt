@@ -141,6 +141,13 @@ internal fun applyControlPlacement(
     placement: ReaderControlPlacement,
 ): ReaderSettings = moveControlTo(settings, controlId, placement, targetIndex = null)
 
+internal val HIDDEN_CONTROL_ITEMS: Set<ReaderControlItem> =
+    setOf(
+        ReaderControlItem.FOCUS,
+        ReaderControlItem.LOOKUP,
+        ReaderControlItem.HEADINGS,
+    )
+
 internal fun resolveMenuOnlyControls(
     settings: ReaderSettings,
     isTextBook: Boolean,
@@ -148,7 +155,7 @@ internal fun resolveMenuOnlyControls(
     val placed = (settings.readerTopBarItems + settings.readerBottomBarItems).toSet()
     val available =
         ReaderControlItem.entries.filter {
-            it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) && it.id !in placed
+            it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) && it.id !in placed
         }
     val byId = available.associateBy { it.id }
     val ordered = settings.readerMenuOrder.mapNotNull { byId[it] }.distinct()
@@ -165,7 +172,7 @@ internal fun resolveOverflowControls(
     val foldedBottom =
         settings.readerBottomBarItems
             .mapNotNull(ReaderControlItem::fromId)
-            .filter { it != ReaderControlItem.FOCUS && (!it.textBookOnly || isTextBook) }
+            .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) }
             .distinct()
     val foldedSet = foldedBottom.toSet()
     return foldedBottom + menuItems.filter { it !in foldedSet }
@@ -177,7 +184,7 @@ internal fun moveControlTo(
     target: ReaderControlPlacement,
     targetIndex: Int? = null,
 ): ReaderSettings {
-    val allIds = ReaderControlItem.entries.filterNot { it == ReaderControlItem.FOCUS }.map { it.id }
+    val allIds = ReaderControlItem.entries.filterNot { it in HIDDEN_CONTROL_ITEMS }.map { it.id }
     if (controlId !in allIds) return settings
     val cleanTop = settings.readerTopBarItems.filterNot { it == controlId }.distinct()
     val cleanBottom = settings.readerBottomBarItems.filterNot { it == controlId }.distinct()

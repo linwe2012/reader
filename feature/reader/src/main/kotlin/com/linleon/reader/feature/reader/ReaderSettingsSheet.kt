@@ -1602,10 +1602,9 @@ private fun LayoutTabContent(
     }
 
     val alignTitle = stringResource(UiR.string.reader_align_short)
-    val scriptTitle = stringResource(UiR.string.reader_script_short)
     val colsTitle = stringResource(UiR.string.reader_cols_short)
     val hyphenTitle = stringResource(UiR.string.reader_hyphen_short)
-    val segmentLabelWidth = rememberMaxTextWidthDp(listOf(alignTitle, scriptTitle, colsTitle), compactLabelStyle)
+    val segmentLabelWidth = rememberMaxTextWidthDp(listOf(alignTitle, colsTitle), compactLabelStyle)
 
     QuietGroupCard(
         chrome = chrome,
@@ -1642,30 +1641,6 @@ private fun LayoutTabContent(
                 onSelect = { idx ->
                     onUpdateSettings { it.copy(textAlignment = alignments[idx]).withPublisherStylesForBook(bookId, bookFormat, false) }
                 },
-                chrome = chrome,
-                fillWidth = true,
-                verticalPadding = 6.dp,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        val scriptModes = com.linleon.reader.model.ChineseScriptMode.entries
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = scriptTitle,
-                style = compactLabelStyle,
-                color = chrome.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(segmentLabelWidth),
-            )
-            QuietSegmentedControl(
-                items = scriptModes.map { it.shortLabel },
-                selectedIndex = scriptModes.indexOf(settings.chineseScriptMode).coerceAtLeast(0),
-                onSelect = { idx -> onUpdateSettings { it.copy(chineseScriptMode = scriptModes[idx]) } },
                 chrome = chrome,
                 fillWidth = true,
                 verticalPadding = 6.dp,
