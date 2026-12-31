@@ -3460,7 +3460,9 @@ class MainActivity : AppCompatActivity() {
                                         initialSettings = prefetchedSettings ?: appSettings,
                                         isAppDark = isAppDark,
                                         isForegroundOnTop = isStageOnTop,
-                                        isOpeningTransition = bookStageController.phase == BookStagePhase.OPENING,
+                                        isOpeningTransition =
+                                            bookStageController.phase == BookStagePhase.OPENING &&
+                                                !bookStageController.isOpeningReadyForInteraction,
                                         applyImmersiveSystemBars = isStageOnTop,
                                         isStageSettled = bookStageController.phase == BookStagePhase.OPEN,
                                         navController = navController,

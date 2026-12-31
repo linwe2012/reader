@@ -411,4 +411,67 @@ class BookStageControllerTest {
             ),
         )
     }
+
+    @Test
+    fun isOpeningReadyForInteractionUnlocksAtNinetyPercentExpand() {
+        val controller = BookStageController()
+        val scope = CoroutineScope(SupervisorJob() + PausedDispatcher())
+        val gridOrigin =
+            ResolvedLaunchOrigin(
+                bookId = sampleBook.id.value,
+                mode = LibraryViewMode.GRID,
+                localBounds = Rect(left = 20f, top = 40f, right = 220f, bottom = 340f),
+            )
+
+        controller.open(
+            book = sampleBook,
+            origin = gridOrigin,
+            speed = BookAnimationSpeed.STANDARD,
+            reduceMotion = false,
+            scope = scope,
+        )
+        assertEquals(BookStagePhase.OPENING, controller.phase)
+        assertFalse(controller.isOpeningReadyForInteraction)
+
+        kotlinx.coroutines.runBlocking {
+            controller.rawProgress.snapTo(0.89f)
+        }
+        assertFalse(controller.isOpeningReadyForInteraction)
+
+        kotlinx.coroutines.runBlocking {
+            controller.rawProgress.snapTo(OPENING_INTERACTIVE_EXPAND_THRESHOLD)
+        }
+        assertTrue(controller.isOpeningReadyForInteraction)
+    }
+
+    @Test
+    fun finishOpeningImmediatelySettlesOpeningStageAndIgnoresClosing() {
+        val controller = BookStageController()
+        val scope = CoroutineScope(SupervisorJob() + PausedDispatcher())
+
+        controller.open(
+            book = sampleBook,
+            origin = sampleOrigin,
+            speed = BookAnimationSpeed.STANDARD,
+            reduceMotion = false,
+            scope = scope,
+        )
+        assertEquals(BookStagePhase.OPENING, controller.phase)
+
+        controller.finishOpeningImmediately(scope)
+
+        assertEquals(BookStagePhase.OPEN, controller.phase)
+        assertTrue(controller.isOpeningReadyForInteraction)
+        assertFalse(controller.isTransitioning)
+
+        controller.close(
+            latestOrigin = sampleOrigin,
+            speed = BookAnimationSpeed.STANDARD,
+            reduceMotion = false,
+            scope = scope,
+        )
+        assertEquals(BookStagePhase.CLOSING, controller.phase)
+        controller.finishOpeningImmediately(scope)
+        assertEquals(BookStagePhase.CLOSING, controller.phase)
+    }
 }

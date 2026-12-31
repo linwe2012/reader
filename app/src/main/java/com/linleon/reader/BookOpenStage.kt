@@ -39,11 +39,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -282,17 +284,15 @@ class BookStageController {
         get() = activeBook != null && phase != BookStagePhase.CLOSED
 
     /**
-     * Render-thread normalized 0..1 shelf recede factor for scaling/dimming/blurring the library backdrop.
-     * Always call strictly inside `graphicsLayer` or `drawBehind` lambdas for zero recompositions.
+     * Normalized 0..1 page expansion progress across Spine, Grid/List, and fallback paths.
      */
-    fun shelfRecedeProgress(): Float {
-        if (useFallbackAnimation) return 0f
-        return when (phase) {
+    fun openingExpandProgress(): Float =
+        when (phase) {
             BookStagePhase.CLOSED -> 0f
             BookStagePhase.OPEN -> 1f
             BookStagePhase.OPENING, BookStagePhase.SCRUBBING, BookStagePhase.CLOSING -> {
                 val raw = rawProgress.value.coerceIn(0f, 1f)
-                if (activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
+                if (!useFallbackAnimation && activeOrigin?.mode == LibraryViewMode.SPINE_SHELF) {
                     if (useSpineClosePath) {
                         SpineMotionTiming.close(raw).expand
                     } else {
@@ -303,6 +303,23 @@ class BookStageController {
                 }
             }
         }
+
+    /**
+     * True once an opening transition has expanded past [OPENING_INTERACTIVE_EXPAND_THRESHOLD] (90%),
+     * allowing touches to pass directly to the live reader and releasing offscreen FBO compositing.
+     */
+    val isOpeningReadyForInteraction: Boolean by derivedStateOf {
+        phase == BookStagePhase.OPEN ||
+            (phase == BookStagePhase.OPENING && openingExpandProgress() >= OPENING_INTERACTIVE_EXPAND_THRESHOLD)
+    }
+
+    /**
+     * Render-thread normalized 0..1 shelf recede factor for scaling/dimming/blurring the library backdrop.
+     * Always call strictly inside `graphicsLayer` or `drawBehind` lambdas for zero recompositions.
+     */
+    fun shelfRecedeProgress(): Float {
+        if (useFallbackAnimation) return 0f
+        return openingExpandProgress()
     }
 
     /**
@@ -448,6 +465,18 @@ class BookStageController {
                 }
                 phase = BookStagePhase.OPEN
             }
+    }
+
+    /**
+     * Immediately settles an in-flight [BookStagePhase.OPENING] animation to [BookStagePhase.OPEN]
+     * when the user starts interacting with the reader during the final tail window.
+     */
+    fun finishOpeningImmediately(scope: CoroutineScope) {
+        if (phase != BookStagePhase.OPENING) return
+        activeJob?.cancel()
+        activeJob = null
+        phase = BookStagePhase.OPEN
+        scope.launch { rawProgress.snapTo(1f) }
     }
 
     fun beginPredictiveBack(
@@ -873,11 +902,13 @@ fun BookOpenStage(
         val stageWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val stageHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
 
+        val stageScope = rememberCoroutineScope()
         val latestCatchClosing by rememberUpdatedState(onCatchClosingBook)
         val catchClosingCallback: () -> Unit = { latestCatchClosing(book) }
+        val isOpeningInteractive = phase == BookStagePhase.OPENING && controller.isOpeningReadyForInteraction
+        val finishOpeningCallback: () -> Unit = { controller.finishOpeningImmediately(stageScope) }
 
         if (controller.useFallbackAnimation || reduceMotion || origin == null) {
-            val isOpening = phase == BookStagePhase.OPENING
             Box(
                 modifier =
                     Modifier
@@ -897,18 +928,12 @@ fun BookOpenStage(
                         ).transitionTouchInterceptor(
                             bookId = book.id.value,
                             phase = phase,
+                            isOpeningInteractive = isOpeningInteractive,
                             onCatchClosing = catchClosingCallback,
+                            onFinishOpening = finishOpeningCallback,
                         ),
             ) {
-                if (isOpening) {
-                    BookFirstPagePlaceholder(
-                        readerBackgroundColor = readerBackgroundColor,
-                        readerInkColor = readerInkColor,
-                        paperTexture = paperTexture,
-                    )
-                } else {
-                    movableReaderContent(book)
-                }
+                movableReaderContent(book)
             }
             return@BoxWithConstraints
         }
@@ -927,6 +952,7 @@ fun BookOpenStage(
                 isOpening = isOpening,
                 useClosePath = controller.useSpineClosePath,
                 atRest = phase == BookStagePhase.OPEN,
+                isOpeningInteractive = isOpeningInteractive,
                 openProgress = openProgressProvider,
                 stageWidthPx = stageWidthPx,
                 stageHeightPx = stageHeightPx,
@@ -947,6 +973,7 @@ fun BookOpenStage(
                 enablePageLightingOverlay = enablePageLightingOverlay,
                 maxCoverRenderHeightPx = maxCoverRenderHeightPx,
                 onCatchClosing = catchClosingCallback,
+                onFinishOpening = finishOpeningCallback,
                 readerContent = movableReaderContent,
             )
         } else {
@@ -955,6 +982,7 @@ fun BookOpenStage(
                 origin = origin,
                 phase = phase,
                 atRest = phase == BookStagePhase.OPEN,
+                isOpeningInteractive = isOpeningInteractive,
                 openProgress = openProgressProvider,
                 stageWidthPx = stageWidthPx,
                 stageHeightPx = stageHeightPx,
@@ -970,6 +998,7 @@ fun BookOpenStage(
                 enablePageLightingOverlay = enablePageLightingOverlay,
                 maxCoverRenderHeightPx = maxCoverRenderHeightPx,
                 onCatchClosing = catchClosingCallback,
+                onFinishOpening = finishOpeningCallback,
                 readerContent = movableReaderContent,
             )
         }
@@ -988,6 +1017,7 @@ private fun GridOrListBook3DOverlay(
     origin: ResolvedLaunchOrigin,
     phase: BookStagePhase,
     atRest: Boolean,
+    isOpeningInteractive: Boolean,
     openProgress: () -> Float,
     stageWidthPx: Float,
     stageHeightPx: Float,
@@ -1003,6 +1033,7 @@ private fun GridOrListBook3DOverlay(
     enablePageLightingOverlay: Boolean,
     maxCoverRenderHeightPx: Float,
     onCatchClosing: () -> Unit,
+    onFinishOpening: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1153,38 +1184,32 @@ private fun GridOrListBook3DOverlay(
                             customTexture = paperTexture.customTexture,
                         ),
             ) {
+                val useDirectReaderRender = atRest || isOpeningInteractive
                 Box(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer {
+                            .transitionTouchInterceptor(
+                                bookId = book.id.value,
+                                phase = phase,
+                                isOpeningInteractive = isOpeningInteractive,
+                                onCatchClosing = onCatchClosing,
+                                onFinishOpening = onFinishOpening,
+                            ).graphicsLayer {
                                 compositingStrategy =
-                                    if (atRest) CompositingStrategy.Auto else CompositingStrategy.Offscreen
+                                    if (useDirectReaderRender) CompositingStrategy.Auto else CompositingStrategy.Offscreen
                             },
                 ) {
                     readerContent(book)
                 }
-                if (!atRest) {
-                    if (!sheet) {
-                        PageLightingAndShadowOverlay(
-                            alphaProvider = { motionFrame.at(openProgress()).castShadowAlpha },
-                            coverAngleProvider = { motionFrame.at(openProgress()).coverAngle },
-                            lightConfigProvider = openLightProvider,
-                            coverAspect = coverAspect,
-                            isDarkPaper = readerBackgroundColor.luminance() < 0.42f,
-                            enableAgsl = enablePageLightingOverlay,
-                        )
-                    }
-                    // Catch taps on the shrinking book to reopen mid-close and block stray reader taps.
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .transitionTouchInterceptor(
-                                    bookId = book.id.value,
-                                    phase = phase,
-                                    onCatchClosing = onCatchClosing,
-                                ),
+                if (!useDirectReaderRender && !sheet) {
+                    PageLightingAndShadowOverlay(
+                        alphaProvider = { motionFrame.at(openProgress()).castShadowAlpha },
+                        coverAngleProvider = { motionFrame.at(openProgress()).coverAngle },
+                        lightConfigProvider = openLightProvider,
+                        coverAspect = coverAspect,
+                        isDarkPaper = readerBackgroundColor.luminance() < 0.42f,
+                        enableAgsl = enablePageLightingOverlay,
                     )
                 }
             }
@@ -1389,6 +1414,7 @@ private fun SpineBook3DOverlay(
     isOpening: Boolean,
     useClosePath: Boolean,
     atRest: Boolean,
+    isOpeningInteractive: Boolean,
     openProgress: () -> Float,
     stageWidthPx: Float,
     stageHeightPx: Float,
@@ -1409,6 +1435,7 @@ private fun SpineBook3DOverlay(
     enablePageLightingOverlay: Boolean,
     maxCoverRenderHeightPx: Float,
     onCatchClosing: () -> Unit,
+    onFinishOpening: () -> Unit,
     readerContent: @Composable (Book) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1654,38 +1681,32 @@ private fun SpineBook3DOverlay(
                             customTexture = paperTexture.customTexture,
                         ),
             ) {
+                val useDirectReaderRender = atRest || isOpeningInteractive
                 Box(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer {
+                            .transitionTouchInterceptor(
+                                bookId = book.id.value,
+                                phase = phase,
+                                isOpeningInteractive = isOpeningInteractive,
+                                onCatchClosing = onCatchClosing,
+                                onFinishOpening = onFinishOpening,
+                            ).graphicsLayer {
                                 compositingStrategy =
-                                    if (atRest) CompositingStrategy.Auto else CompositingStrategy.Offscreen
+                                    if (useDirectReaderRender) CompositingStrategy.Auto else CompositingStrategy.Offscreen
                             },
                 ) {
                     readerContent(book)
                 }
-                if (!atRest) {
-                    if (!sheet) {
-                        PageLightingAndShadowOverlay(
-                            alphaProvider = { motionFrame.at(openProgress()).castShadowAlpha },
-                            coverAngleProvider = { motionFrame.at(openProgress()).coverAngle },
-                            lightConfigProvider = openLightProvider,
-                            coverAspect = coverAspect,
-                            isDarkPaper = readerBackgroundColor.luminance() < 0.42f,
-                            enableAgsl = enablePageLightingOverlay,
-                        )
-                    }
-                    // Catch taps on the shrinking book to reopen mid-close and block stray reader taps.
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .transitionTouchInterceptor(
-                                    bookId = book.id.value,
-                                    phase = phase,
-                                    onCatchClosing = onCatchClosing,
-                                ),
+                if (!useDirectReaderRender && !sheet) {
+                    PageLightingAndShadowOverlay(
+                        alphaProvider = { motionFrame.at(openProgress()).castShadowAlpha },
+                        coverAngleProvider = { motionFrame.at(openProgress()).coverAngle },
+                        lightConfigProvider = openLightProvider,
+                        coverAspect = coverAspect,
+                        isDarkPaper = readerBackgroundColor.luminance() < 0.42f,
+                        enableAgsl = enablePageLightingOverlay,
                     )
                 }
             }
@@ -2023,15 +2044,23 @@ private fun springStiffnessForDuration(durationMs: Int): Float {
 private fun Modifier.transitionTouchInterceptor(
     bookId: String,
     phase: BookStagePhase,
+    isOpeningInteractive: Boolean = false,
     onCatchClosing: () -> Unit,
+    onFinishOpening: () -> Unit = {},
 ): Modifier =
     if (phase == BookStagePhase.CLOSING || phase == BookStagePhase.OPENING) {
-        this.pointerInput(bookId, phase) {
+        this.pointerInput(bookId, phase, isOpeningInteractive) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                down.consume()
-                if (phase == BookStagePhase.CLOSING) {
-                    onCatchClosing()
+                if (phase == BookStagePhase.OPENING && isOpeningInteractive) {
+                    // Let the touch pass straight through to the live reader and immediately
+                    // settle the remaining tail of the opening transform.
+                    onFinishOpening()
+                } else {
+                    down.consume()
+                    if (phase == BookStagePhase.CLOSING) {
+                        onCatchClosing()
+                    }
                 }
             }
         }
@@ -3180,7 +3209,8 @@ private const val MIN_SPRING_DURATION_MS = 120
 private const val CRITICALLY_DAMPED_SETTLE_FACTOR = 7.2f
 private const val MIN_SPRING_STIFFNESS = 12f
 private const val MAX_SPRING_STIFFNESS = 2000f
-private const val SPRING_VISIBILITY_THRESHOLD = 0.002f
+private const val SPRING_VISIBILITY_THRESHOLD = 0.006f
+internal const val OPENING_INTERACTIVE_EXPAND_THRESHOLD = 0.90f
 private const val PREDICTIVE_BACK_MAX_SCRUB = 0.24f
 internal const val BOOK_STAGE_CAMERA_DISTANCE_MULT = 60f
 internal const val SPINE_STAGE_CAMERA_DISTANCE_MULT = 60f
