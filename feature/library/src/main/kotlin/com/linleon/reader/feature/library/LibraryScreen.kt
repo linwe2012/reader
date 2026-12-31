@@ -162,6 +162,7 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnvironment
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.QuietActiveLensGlassSurface
 import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietGlassBackdropState
 import com.linleon.reader.core.ui.components.QuietGlassConsumerRequest
@@ -830,15 +831,14 @@ fun LibraryScreen(
                             )
                         val showPlusIcon = overflowState.showPlusIcon && !isHeaderCollapsed
                         val chrome = headerChrome
-                        val liquidHeaderRecipe =
-                            resolveQuietLiquidGlassRecipe(LocalQuietGlassConfig.current.liquidVariant, chrome.isDark)
+                        var actionLensAdaptiveInk by remember(chrome.ink) { mutableStateOf(chrome.ink) }
                         val actionIconTint =
                             if (useLiquidHeader) {
-                                lerp(chrome.ink, liquidHeaderRecipe.contentInk, glassPillProgress)
+                                lerp(chrome.ink, actionLensAdaptiveInk, glassPillProgress)
                             } else {
                                 chrome.ink
                             }
-                        val useThemeCollectionsAppearance = true
+                        val useThemeCollectionsAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
 
                         Surface(
                             color = headerBg.copy(alpha = headerSurfaceAlpha),
@@ -901,7 +901,7 @@ fun LibraryScreen(
                                                 shape = CircleShape,
                                                 color = chrome.surface,
                                                 contentColor = chrome.ink,
-                                                border = null,
+                                                border = BorderStroke(0.5.dp, chrome.borderSubtle),
                                                 shadowElevation = 12.dp * glassPillProgress,
                                                 surfaceAlphaMultiplier = glassPillProgress,
                                                 useThemeAppearance = useThemeCollectionsAppearance,
@@ -946,14 +946,12 @@ fun LibraryScreen(
                                     }
 
                                     if (useLiquidHeader && glassPillProgress > 0.01f) {
-                                        QuietGlassSurface(
+                                        QuietActiveLensGlassSurface(
                                             chrome = chrome,
                                             shape = CircleShape,
-                                            color = chrome.surface,
-                                            contentColor = chrome.ink,
+                                            alphaScale = glassPillProgress,
                                             shadowElevation = 10.dp * glassPillProgress,
-                                            surfaceAlphaMultiplier = glassPillProgress,
-                                            useThemeAppearance = true,
+                                            onAdaptiveContentColorChanged = { actionLensAdaptiveInk = it },
                                             modifier =
                                                 Modifier
                                                     .align(Alignment.BottomEnd)
@@ -3382,8 +3380,7 @@ fun LibraryBottomBar(
                     val innerMaxWidth = (maxWidth - 8.dp).coerceAtLeast(0.dp)
                     val slotWidth = innerMaxWidth / tabCount
                     val slotWidthPx = with(density) { slotWidth.toPx() }
-                    val useUnifiedLiquid = glassEnabled && liquidGlass
-                    val restPillAlpha = if (useTopLens && !useUnifiedLiquid) (1f - lensExpand).coerceIn(0f, 1f) else 1f
+                    val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
 
                     // Base floating glass bar + flat active pill + tab icons/labels
                     Box(
@@ -3392,7 +3389,7 @@ fun LibraryBottomBar(
                                 .fillMaxWidth()
                                 .captureQuietGlassLensBackdrop(
                                     barLensBackdrop,
-                                    enabled = !useUnifiedLiquid && useTopLens && (isLensActive || lensExpand > 0.01f),
+                                    enabled = useTopLens && (isLensActive || lensExpand > 0.01f),
                                 ),
                     ) {
                         QuietGlassSurface(
@@ -3400,9 +3397,9 @@ fun LibraryBottomBar(
                             shape = CircleShape,
                             color = chrome.surface,
                             contentColor = chrome.ink,
-                            border = if (useUnifiedLiquid) null else BorderStroke(0.5.dp, chrome.borderSubtle),
+                            border = BorderStroke(0.5.dp, chrome.borderSubtle),
                             shadowElevation = 14.dp,
-                            useThemeAppearance = true,
+                            useThemeAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance(),
                             modifier = Modifier.matchParentSize(),
                         ) {
                             val currentInk = LocalQuietGlassContentColor.current
@@ -3513,7 +3510,7 @@ fun LibraryBottomBar(
 
                     // Active clear Liquid Glass lens floating ABOVE the captured bar & icons during press/drag/slide.
                     // Sized via requiredSize (never graphicsLayer scale) so the captured backdrop stays 1:1 unstretched.
-                    if (!useUnifiedLiquid && useTopLens && lensExpand > 0.01f) {
+                    if (useTopLens && lensExpand > 0.01f) {
                         val lensHeight = 48.dp * lensScaleY
                         val lensWidth = maxOf(slotWidth * lensScaleX, lensHeight)
                         Box(

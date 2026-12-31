@@ -502,13 +502,13 @@ class LibraryLiquidGlassHostTest {
         composeRule.onNodeWithText("Regular").assertIsDisplayed()
         composeRule.onNodeWithText("Clear").assertIsDisplayed()
 
-        // Obsolete 4-tab optical editor tabs and sliders must not exist
-        composeRule.onNodeWithText("Regular glass").assertDoesNotExist()
-        composeRule.onNodeWithText("Active lens").assertDoesNotExist()
-        composeRule.onNodeWithText("Large area").assertDoesNotExist()
-        composeRule.onNodeWithText("Modals").assertDoesNotExist()
-        composeRule.onNodeWithText("Bezel width").assertDoesNotExist()
-        composeRule.onNodeWithText("Rainbow dispersion").assertDoesNotExist()
+        // 4-tab optical editor tabs and sliders are displayed alongside the 2-variant selector
+        composeRule.onNodeWithText("Regular glass").assertIsDisplayed()
+        composeRule.onNodeWithText("Active lens").assertIsDisplayed()
+        composeRule.onNodeWithText("Large area").assertIsDisplayed()
+        composeRule.onNodeWithText("Modals").assertIsDisplayed()
+        composeRule.onNodeWithText("Blur radius").assertExists()
+        composeRule.onNodeWithText("Bezel width").assertExists()
 
         // Selecting Clear updates only liquidGlassVariant while preserving legacy prefs and overlay style
         composeRule.onNodeWithText("Clear").performClick()
@@ -522,5 +522,6 @@ class LibraryLiquidGlassHostTest {
         composeRule.waitForIdle()
         assertEquals(TtsPlayerGlassStyle.FROSTED, latestSettings.readerOverlayGlassStyle)
         composeRule.onNodeWithText("Liquid Glass style").assertDoesNotExist()
+        composeRule.onNodeWithText("Regular glass").assertDoesNotExist()
     }
 }

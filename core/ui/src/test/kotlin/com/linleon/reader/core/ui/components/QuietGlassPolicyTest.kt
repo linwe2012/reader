@@ -399,4 +399,72 @@ class QuietGlassPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun phase2StyleTransitionsAndResolveStyleModeEnforceZeroAllocationGating() {
+        assertEquals(QuietGlassStyleMode.SOLID, resolveQuietGlassStyleMode(glassEnabled = false, liquidGlass = false))
+        assertEquals(QuietGlassStyleMode.SOLID, resolveQuietGlassStyleMode(glassEnabled = false, liquidGlass = true))
+        assertEquals(QuietGlassStyleMode.FROSTED, resolveQuietGlassStyleMode(glassEnabled = true, liquidGlass = false))
+        assertEquals(QuietGlassStyleMode.LIQUID, resolveQuietGlassStyleMode(glassEnabled = true, liquidGlass = true))
+
+        // Phase 2 transition sequence: LIQUID -> SOLID -> FROSTED -> LIQUID
+        val liquid =
+            resolveQuietGlassDecision(
+                request =
+                    QuietGlassConsumerRequest(
+                        role = QuietMaterialRole.CHROME_BAR,
+                        style = QuietGlassStyleMode.LIQUID,
+                        interactiveLens = true,
+                    ),
+                capability = liquidCapable,
+            )
+        assertEquals(QuietGlassEffectivePath.VITRO_LIQUID, liquid.effectivePath)
+        assertTrue(liquid.needsVitroCapture)
+        assertTrue(liquid.allowActiveLens)
+        assertTrue(liquid.allowAdaptiveTint)
+
+        val solid =
+            resolveQuietGlassDecision(
+                request =
+                    QuietGlassConsumerRequest(
+                        role = QuietMaterialRole.CHROME_BAR,
+                        style = QuietGlassStyleMode.SOLID,
+                        interactiveLens = true,
+                    ),
+                capability = liquidCapable,
+            )
+        assertEquals(QuietGlassEffectivePath.SOLID, solid.effectivePath)
+        assertFalse(solid.needsVitroCapture)
+        assertFalse(solid.needsFrostedCapture)
+        assertFalse(solid.allowActiveLens)
+        assertFalse(solid.allowAdaptiveTint)
+
+        val frosted =
+            resolveQuietGlassDecision(
+                request =
+                    QuietGlassConsumerRequest(
+                        role = QuietMaterialRole.CHROME_BAR,
+                        style = QuietGlassStyleMode.FROSTED,
+                        interactiveLens = true,
+                    ),
+                capability = liquidCapable,
+            )
+        assertEquals(QuietGlassEffectivePath.FROSTED_LAYER, frosted.effectivePath)
+        assertFalse(frosted.needsVitroCapture)
+        assertTrue(frosted.needsFrostedCapture)
+        assertFalse(frosted.allowActiveLens)
+        assertFalse(frosted.allowAdaptiveTint)
+
+        val backToLiquid =
+            resolveQuietGlassDecision(
+                request =
+                    QuietGlassConsumerRequest(
+                        role = QuietMaterialRole.CHROME_BAR,
+                        style = QuietGlassStyleMode.LIQUID,
+                        interactiveLens = true,
+                    ),
+                capability = liquidCapable,
+            )
+        assertEquals(liquid, backToLiquid)
+    }
 }

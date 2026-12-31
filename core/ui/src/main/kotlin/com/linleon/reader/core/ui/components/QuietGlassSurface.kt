@@ -1063,10 +1063,67 @@ fun QuietGlassSurface(
                 )
             } else if (activeVitroBackdrop != null && policy.allowLiveRefraction && !envFrozen) {
                 var surfaceSizePx by remember { mutableStateOf(IntSize.Zero) }
+                val isClearRegular = styleConfig.liquidVariant == LiquidGlassVariant.CLEAR && effectiveTier == QuietGlassTier.REGULAR
                 CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
                     val glassState = rememberGlassEffectState()
+                    val baseDim =
+                        when {
+                            backdropDimAlpha > 0.001f -> backdropDimAlpha
+                            effectiveTier == QuietGlassTier.POPUP -> styleConfig.liquidPopupDimLevel
+                            effectiveTier == QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDimLevel
+                            else -> styleConfig.liquidDimLevel
+                        }
+                    val effectiveDimAlpha = (baseDim * if (isClearRegular) 0.55f else 1f).coerceIn(0f, 0.85f) * alphaScale
+                    val clampedSheen = sheenStrength.coerceIn(0f, 1.8f)
+                    val rawBlurDp =
+                        if (blurRadius == DEFAULT_GLASS_BLUR_RADIUS) {
+                            when (effectiveTier) {
+                                QuietGlassTier.POPUP -> styleConfig.liquidPopupBlurRadiusDp
+                                QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeBlurRadiusDp
+                                QuietGlassTier.REGULAR -> styleConfig.liquidBlurRadiusDp
+                            }
+                        } else {
+                            (blurRadius.value * 0.35f).coerceIn(0f, 40f)
+                        }
+                    val baseBlurDp = (rawBlurDp * if (isClearRegular) 0.60f else 1f).coerceIn(0f, 40f)
+                    val tintSource =
+                        when (effectiveTier) {
+                            QuietGlassTier.POPUP -> styleConfig.resolvePopupTintColor(chrome.isDark)
+                            else -> styleConfig.resolveTintColor(isDark = chrome.isDark, fallback = color)
+                        }
+                    val rawTintAlpha =
+                        when {
+                            lightAlpha != DEFAULT_LIGHT_GLASS_ALPHA || darkAlpha != DEFAULT_DARK_GLASS_ALPHA -> {
+                                val raw = if (chrome.isDark) darkAlpha else lightAlpha
+                                if (isTextOverlay) {
+                                    raw.coerceIn(0.12f, 0.90f) * alphaScale
+                                } else {
+                                    (raw * 0.66f).coerceIn(0.24f, 0.74f) * alphaScale
+                                }
+                            }
+                            effectiveTier == QuietGlassTier.POPUP ->
+                                styleConfig.liquidPopupTintStrength.coerceIn(0f, 0.95f) * alphaScale
+                            effectiveTier == QuietGlassTier.LARGE_AREA ->
+                                (1f - styleConfig.liquidLargeTransparency).coerceIn(0f, 0.95f) * alphaScale
+                            else ->
+                                (1f - styleConfig.liquidTransparency).coerceIn(0f, 0.95f) * alphaScale
+                        }
+                    val glassTintAlpha = (rawTintAlpha * if (isClearRegular) 0.55f else 1f).coerceIn(0f, 0.95f)
+                    val rawRefractionHeightDp =
+                        when (effectiveTier) {
+                            QuietGlassTier.POPUP -> styleConfig.liquidPopupRefractionHeightDp
+                            QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefractionHeightDp
+                            QuietGlassTier.REGULAR -> styleConfig.liquidRefractionHeightDp
+                        }.coerceIn(0f, 32f)
+                    val refractionNorm =
+                        when (effectiveTier) {
+                            QuietGlassTier.POPUP -> styleConfig.liquidPopupRefraction
+                            QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefraction
+                            QuietGlassTier.REGULAR -> styleConfig.liquidRefraction
+                        }.coerceIn(0f, 1f)
+                    val rawRefractionAmountDp = (refractionNorm * 36f).coerceIn(0f, 36f)
                     val geometry =
-                        remember(surfaceSizePx, cornerShape, density, recipe.maxRefractionDp) {
+                        remember(surfaceSizePx, cornerShape, density, rawRefractionHeightDp, rawRefractionAmountDp) {
                             if (surfaceSizePx.width > 0 && surfaceSizePx.height > 0) {
                                 val sizeF = Size(surfaceSizePx.width.toFloat(), surfaceSizePx.height.toFloat())
                                 val shortSideDp = with(density) { min(surfaceSizePx.width, surfaceSizePx.height).toDp().value }
@@ -1075,71 +1132,114 @@ fun QuietGlassSurface(
                                 computeQuietGlassGeometry(
                                     shortSideDp = shortSideDp,
                                     cornerRadiusDp = cornerDp,
-                                    requestedRefractionHeightDp = recipe.maxRefractionDp,
-                                    requestedRefractionAmountDp = recipe.maxRefractionDp,
+                                    requestedRefractionHeightDp = rawRefractionHeightDp,
+                                    requestedRefractionAmountDp = rawRefractionAmountDp,
                                 )
                             } else {
                                 null
                             }
                         }
-                    val refractionHeightDp = (geometry?.refractionHeightDp ?: recipe.maxRefractionDp).coerceIn(0f, recipe.maxRefractionDp)
-                    val refractionAmountDp = (geometry?.refractionAmountDp ?: recipe.maxRefractionDp).coerceIn(0f, recipe.maxRefractionDp)
+                    val refractionHeightDp = geometry?.refractionHeightDp ?: rawRefractionHeightDp
+                    val refractionAmountDp = geometry?.refractionAmountDp ?: rawRefractionAmountDp
+                    val dispersionNorm =
+                        when (effectiveTier) {
+                            QuietGlassTier.POPUP -> styleConfig.liquidPopupDispersion
+                            QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDispersion
+                            QuietGlassTier.REGULAR -> styleConfig.liquidDispersion
+                        }.coerceIn(0f, 1f)
+                    val highlightBase =
+                        when (effectiveTier) {
+                            QuietGlassTier.POPUP -> styleConfig.liquidPopupHighlight
+                            QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeHighlight
+                            QuietGlassTier.REGULAR -> styleConfig.liquidHighlight
+                        }.coerceIn(0f, 1.5f)
+                    val reduceMotion = policy.reduceMotion
+                    val lockThemePolarity =
+                        useThemeAppearance ||
+                            effectiveTier == QuietGlassTier.LARGE_AREA ||
+                            effectiveTier == QuietGlassTier.POPUP ||
+                            reduceMotion
+                    val resolvedAppearance =
+                        if (lockThemePolarity) {
+                            if (chrome.isDark) GlassAppearance.Dark else GlassAppearance.Light
+                        } else {
+                            GlassAppearance.Automatic
+                        }
+                    val baseGlassPreset = if (isClearRegular) Glass.Clear else Glass.Regular
                     val glassConfig =
-                        remember(recipe, refractionHeightDp, refractionAmountDp) {
-                            Glass.Regular.copy(
-                                blurRadius = recipe.blurRadius,
+                        remember(
+                            baseGlassPreset,
+                            baseBlurDp,
+                            clampedSheen,
+                            effectiveDimAlpha,
+                            tintSource,
+                            glassTintAlpha,
+                            effectiveShadow,
+                            alphaScale,
+                            refractionHeightDp,
+                            refractionAmountDp,
+                            dispersionNorm,
+                            highlightBase,
+                            reduceMotion,
+                            resolvedAppearance,
+                        ) {
+                            baseGlassPreset.copy(
+                                blurRadius = baseBlurDp.dp,
                                 refractionHeight = refractionHeightDp.dp,
                                 refractionAmount = refractionAmountDp.dp,
-                                dispersion = recipe.dispersion,
-                                dimming = 0f,
-                                tint = Color.Unspecified,
-                                highlightIntensity = 0f,
-                                shadowRadius = 0.dp,
-                                shadowOpacity = 0f,
-                                appearance = if (recipe.isDark) GlassAppearance.Dark else GlassAppearance.Light,
+                                dispersion = (dispersionNorm * 0.6f).coerceIn(0f, 0.6f),
+                                dimming = effectiveDimAlpha,
+                                tint = if (glassTintAlpha > 0.01f) tintSource.copy(alpha = glassTintAlpha) else Color.Unspecified,
+                                highlightIntensity =
+                                    (highlightBase * (0.8f + clampedSheen * 0.2f) * (if (reduceMotion) 0.75f else 1f))
+                                        .coerceIn(0f, 1.5f),
+                                shadowRadius = (effectiveShadow.value * 1.4f).coerceAtLeast(0f).dp,
+                                shadowOpacity = if (effectiveShadow > 0.dp) (0.22f * alphaScale).coerceIn(0f, 0.35f) else 0f,
+                                appearance = resolvedAppearance,
                             )
                         }
+                    val rawDarkBackdrop =
+                        when {
+                            effectiveDimAlpha >= 0.35f -> true
+                            lockThemePolarity -> chrome.isDark
+                            else -> {
+                                QuietGlassDiagnostics.recordAdaptiveSample()
+                                glassState.contentColor.luminance() > 0.5f
+                            }
+                        }
+                    var debouncedDarkBackdrop by remember(chrome.isDark) { mutableStateOf(chrome.isDark) }
+                    LaunchedEffect(rawDarkBackdrop, lockThemePolarity) {
+                        if (lockThemePolarity) {
+                            debouncedDarkBackdrop = rawDarkBackdrop
+                        } else if (rawDarkBackdrop != debouncedDarkBackdrop) {
+                            delay(420L)
+                            debouncedDarkBackdrop = rawDarkBackdrop
+                        }
+                    }
+                    val adaptiveContentColor by animateColorAsState(
+                        targetValue = if (debouncedDarkBackdrop) Color(0xFFF6F3EE) else Color(0xFF181614),
+                        animationSpec = if (reduceMotion || lockThemePolarity) snap() else tween(durationMillis = 380),
+                        label = "quiet_glass_adaptive_ink",
+                    )
                     Box(
                         modifier =
                             Modifier
                                 .matchParentSize()
                                 .onSizeChanged { surfaceSizePx = it }
-                                .clip(shape),
+                                .glassEffect(
+                                    backdrop = activeVitroBackdrop,
+                                    glass = glassConfig,
+                                    shape = cornerShape,
+                                    state = glassState,
+                                ),
+                    )
+                    CompositionLocalProvider(
+                        LocalContentColor provides adaptiveContentColor,
+                        LocalQuietGlassContentColor provides adaptiveContentColor,
+                        LocalInsideQuietGlassSurface provides true,
+                        LocalInsideLiquidGlass provides true,
                     ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .matchParentSize()
-                                    .graphicsLayer {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                            renderEffect =
-                                                RenderEffect
-                                                    .createColorFilterEffect(ColorMatrixColorFilter(matrixValues))
-                                                    .asComposeRenderEffect()
-                                        }
-                                    }.glassEffect(
-                                        backdrop = activeVitroBackdrop,
-                                        glass = glassConfig,
-                                        shape = cornerShape,
-                                        state = glassState,
-                                    ),
-                        )
-                        Box(
-                            modifier =
-                                Modifier
-                                    .matchParentSize()
-                                    .drawBehind {
-                                        drawRect(
-                                            brush =
-                                                Brush.verticalGradient(
-                                                    colors = listOf(highlightTopColor, Color.Transparent),
-                                                    startY = 0f,
-                                                    endY = highlightHeightPx,
-                                                ),
-                                            size = Size(size.width, highlightHeightPx),
-                                        )
-                                    },
-                        )
+                        content()
                     }
                 }
             } else {
@@ -1203,14 +1303,24 @@ fun QuietGlassSurface(
                                 )
                             },
                 )
+                CompositionLocalProvider(
+                    LocalContentColor provides recipe.contentInk,
+                    LocalQuietGlassContentColor provides recipe.contentInk,
+                    LocalInsideQuietGlassSurface provides true,
+                    LocalInsideLiquidGlass provides true,
+                ) {
+                    content()
+                }
             }
-            CompositionLocalProvider(
-                LocalContentColor provides recipe.contentInk,
-                LocalQuietGlassContentColor provides recipe.contentInk,
-                LocalInsideQuietGlassSurface provides true,
-                LocalInsideLiquidGlass provides true,
-            ) {
-                content()
+            if (testBackdrop != null) {
+                CompositionLocalProvider(
+                    LocalContentColor provides recipe.contentInk,
+                    LocalQuietGlassContentColor provides recipe.contentInk,
+                    LocalInsideQuietGlassSurface provides true,
+                    LocalInsideLiquidGlass provides true,
+                ) {
+                    content()
+                }
             }
         }
     } else {
@@ -1302,47 +1412,108 @@ fun QuietGlassLensPill(
     maxRefractionHeightDp: Float = 14f,
     maxRefractionAmountDp: Float = 24f,
 ) {
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val expand = if (policy.reduceMotion || envFrozen) 0f else expandProgress.coerceIn(0f, 1f)
+    val backdrop = LocalQuietGlassBackdrop.current
+    // When a dedicated local lensBackdrop is supplied, never fall back to the outer screen
+    // backdrop before lensBackdrop.isCapturing commits — sampling an ancestor RenderNode
+    // creates a recursive HWUI RenderNode cycle.
+    val effectiveVitroBackdrop =
+        if (lensBackdrop != null) {
+            lensBackdrop.takeIf { it.isCapturing }?.vitroBackdrop
+        } else {
+            backdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
+        }
     val styleConfig = LocalQuietGlassConfig.current
-    if (glassEnabled && liquidGlass) {
-        // Phase 1 unified Liquid Glass: flat clipped foreground selection fill (no nested Clear lens).
-        val recipe = resolveQuietLiquidGlassRecipe(styleConfig.liquidVariant, isBackdropDark)
+    if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.01f) {
+        QuietGlassDiagnostics.recordLensPass()
+        val lensHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp)
+        val lensRefractionNorm = styleConfig.liquidLensRefraction.coerceIn(0f, 1f)
+        val lensDispersionNorm = styleConfig.liquidLensDispersion.coerceIn(0f, 1f)
+        val lensHighlightBase = styleConfig.liquidLensHighlight.coerceIn(0f, 1.5f)
+        val glassAppearance = if (isBackdropDark) GlassAppearance.Dark else GlassAppearance.Light
+        val glassConfig =
+            remember(
+                lensHeightDp,
+                lensRefractionNorm,
+                lensDispersionNorm,
+                lensHighlightBase,
+                expand,
+                glassAppearance,
+                maxRefractionAmountDp,
+            ) {
+                Glass.Clear.copy(
+                    blurRadius = 0.dp,
+                    refractionHeight = (expand * lensHeightDp).coerceIn(0f, maxRefractionHeightDp).dp,
+                    refractionAmount = (expand * lensRefractionNorm * 44f).coerceIn(0f, maxRefractionAmountDp).dp,
+                    dispersion = (expand * lensDispersionNorm * 0.60f).coerceIn(0f, 0.60f),
+                    dimming = 0f,
+                    tint = Color.Unspecified,
+                    highlightIntensity = (expand * lensHighlightBase * 0.55f).coerceIn(0f, 0.90f),
+                    shadowRadius = (expand * 6f).dp,
+                    shadowOpacity = (expand * 0.14f).coerceIn(0f, 0.18f),
+                    appearance = glassAppearance,
+                )
+            }
+        val activeRim =
+            remember(isBackdropDark, expand) {
+                if (isBackdropDark) {
+                    diagonalGlassRimBrush(
+                        topAlpha = 0.24f * expand,
+                        midAlpha = 0.03f * expand,
+                        bottomAlpha = 0.12f * expand,
+                    )
+                } else {
+                    diagonalGlassRimBrush(
+                        topAlpha = 0.42f * expand,
+                        midAlpha = 0.08f * expand,
+                        bottomAlpha = 0.22f * expand,
+                    )
+                }
+            }
+        CompositionLocalProvider(LocalGlassDarkTheme provides isBackdropDark) {
+            Box(
+                modifier =
+                    modifier
+                        .glassEffect(
+                            backdrop = effectiveVitroBackdrop,
+                            glass = glassConfig,
+                            shape = CircleShape,
+                        ).border(0.6.dp, activeRim, CircleShape),
+            )
+        }
+    } else {
+        val restFill =
+            if (isBackdropDark) {
+                val base =
+                    accentColor?.let {
+                        androidx.compose.ui.graphics
+                            .lerp(Color.Black, it, 0.16f)
+                    } ?: Color.Black
+                base.copy(alpha = 0.30f)
+            } else {
+                val base =
+                    accentColor?.let {
+                        androidx.compose.ui.graphics
+                            .lerp(Color.White, it, 0.12f)
+                    } ?: Color.White
+                base.copy(alpha = 0.56f)
+            }
+        val restBorder =
+            if (isBackdropDark) {
+                Color.White.copy(alpha = 0.16f)
+            } else {
+                Color.Black.copy(alpha = 0.08f)
+            }
         Box(
             modifier =
                 modifier
                     .clip(CircleShape)
-                    .background(recipe.selectionFillColor),
+                    .background(restFill)
+                    .border(0.5.dp, restBorder, CircleShape),
         )
-        return
     }
-    val restFill =
-        if (isBackdropDark) {
-            val base =
-                accentColor?.let {
-                    androidx.compose.ui.graphics
-                        .lerp(Color.Black, it, 0.16f)
-                } ?: Color.Black
-            base.copy(alpha = 0.30f)
-        } else {
-            val base =
-                accentColor?.let {
-                    androidx.compose.ui.graphics
-                        .lerp(Color.White, it, 0.12f)
-                } ?: Color.White
-            base.copy(alpha = 0.56f)
-        }
-    val restBorder =
-        if (isBackdropDark) {
-            Color.White.copy(alpha = 0.16f)
-        } else {
-            Color.Black.copy(alpha = 0.08f)
-        }
-    Box(
-        modifier =
-            modifier
-                .clip(CircleShape)
-                .background(restFill)
-                .border(0.5.dp, restBorder, CircleShape),
-    )
 }
 
 /**
@@ -1415,8 +1586,8 @@ fun ApplyGlassWindowBlur(
 
 /**
  * Resolves the translucent container color for separate-window popups, menus, dialogs, and modal
- * sheets. In Liquid Glass mode, uses the configured Large Area (or Regular) transparency and
- * dimness so the live blurred backdrop reads clearly through the glass.
+ * sheets. In Liquid Glass mode, uses the configured Modals / Large Area (or Regular) transparency
+ * and dimness so the live blurred backdrop reads clearly through the glass.
  */
 @Composable
 fun quietLiquidPopupContainerColor(
@@ -1430,13 +1601,32 @@ fun quietLiquidPopupContainerColor(
     if (!LocalQuietGlassLiquid.current) {
         return quietGlassContainerColor(baseColor = baseColor, isDark = isDark, enabled = true)
     }
-    val recipe = resolveQuietLiquidGlassRecipe(LocalQuietGlassConfig.current.liquidVariant, isDark)
-    return recipe.neutralAnchor.copy(alpha = (1f - recipe.transmission).coerceIn(0.42f, 0.95f))
+    val styleConfig = LocalQuietGlassConfig.current
+    if (isPopup) {
+        val baseSurface = styleConfig.resolvePopupTintColor(isDark)
+        val alpha = (styleConfig.liquidPopupTintStrength + styleConfig.liquidPopupDimLevel * 0.2f).coerceIn(0.42f, 0.95f)
+        return baseSurface.copy(alpha = alpha)
+    }
+    val tintStrength =
+        if (isLargeArea) {
+            (1f - styleConfig.liquidLargeTransparency).coerceIn(0f, 0.95f)
+        } else {
+            (1f - styleConfig.liquidTransparency).coerceIn(0f, 0.95f)
+        }
+    val dimLevel =
+        if (isLargeArea) {
+            styleConfig.liquidLargeDimLevel.coerceIn(0f, 1f)
+        } else {
+            styleConfig.liquidDimLevel.coerceIn(0f, 1f)
+        }
+    val baseSurface = styleConfig.resolveTintColor(isDark = isDark, fallback = baseColor)
+    val alpha = (tintStrength + dimLevel * 0.25f).coerceIn(0.32f, 0.92f)
+    return baseSurface.copy(alpha = alpha)
 }
 
 /**
  * Resolves the border stroke for separate-window popups, menus, dialogs, and sheets. In Liquid
- * Glass mode, renders a quiet top inner highlight rim.
+ * Glass mode, renders a specular rim scaled by the active tier's highlight setting.
  */
 @Composable
 fun quietLiquidPopupBorder(
@@ -1449,18 +1639,21 @@ fun quietLiquidPopupBorder(
     if (!enabled || !LocalQuietGlassLiquid.current) {
         return BorderStroke(1.dp, quietGlassBorderColor(isDark = isDark, fallback = fallback, enabled = enabled))
     }
-    val recipe = resolveQuietLiquidGlassRecipe(LocalQuietGlassConfig.current.liquidVariant, isDark)
-    return BorderStroke(
-        width = recipe.innerHighlightWidth,
-        brush =
-            Brush.verticalGradient(
-                colors = listOf(Color.White.copy(alpha = recipe.innerHighlightAlpha), Color.Transparent),
-            ),
-    )
+    val styleConfig = LocalQuietGlassConfig.current
+    val highlight =
+        when {
+            isPopup -> styleConfig.liquidPopupHighlight
+            isLargeArea -> styleConfig.liquidLargeHighlight
+            else -> styleConfig.liquidHighlight
+        }.coerceIn(0f, 1.5f)
+    val topAlpha = ((if (isDark) 0.34f else 0.72f) * highlight).coerceIn(0.06f, 0.90f)
+    val midAlpha = ((if (isDark) 0.10f else 0.24f) * highlight).coerceIn(0.02f, 0.45f)
+    val bottomAlpha = ((if (isDark) 0.20f else 0.44f) * highlight).coerceIn(0.04f, 0.65f)
+    return BorderStroke(1.dp, diagonalGlassRimBrush(topAlpha, midAlpha, bottomAlpha))
 }
 
 /**
- * Adds the quiet top-edge Liquid Glass inner highlight to separate-window popups, menus,
+ * Adds a subtle top-edge specular Liquid Glass highlight to separate-window popups, menus,
  * dialogs, and modal sheets.
  */
 @Composable
@@ -1470,14 +1663,16 @@ fun Modifier.quietLiquidPopupSheen(
     enabled: Boolean = LocalQuietGlassEnabled.current,
 ): Modifier {
     if (!enabled || !LocalQuietGlassLiquid.current) return this
-    val recipe = resolveQuietLiquidGlassRecipe(LocalQuietGlassConfig.current.liquidVariant, isDark)
+    val styleConfig = LocalQuietGlassConfig.current
+    val highlight = styleConfig.liquidLargeHighlight.coerceIn(0f, 1.5f)
+    val topAlpha = ((if (isDark) 0.12f else 0.30f) * highlight).coerceIn(0.02f, 0.45f)
     return this.background(
         brush =
             Brush.verticalGradient(
                 colorStops =
                     arrayOf(
-                        0.0f to Color.White.copy(alpha = recipe.innerHighlightAlpha),
-                        0.06f to Color.Transparent,
+                        0.0f to Color.White.copy(alpha = topAlpha),
+                        0.16f to Color.Transparent,
                         1.0f to Color.Transparent,
                     ),
             ),
@@ -1526,9 +1721,15 @@ fun Modifier.quietLiquidGlassActiveLens(
     val expand = if (policy.reduceMotion || envFrozen) 0f else expandProgress.coerceIn(0f, 1f)
     if (!active || expand <= 0.01f) return this
     val outerBackdrop = LocalQuietGlassBackdrop.current
+    // When a dedicated local lensBackdrop is supplied, never fall back to the outer screen
+    // backdrop before lensBackdrop.isCapturing commits — sampling an ancestor RenderNode
+    // creates a recursive HWUI RenderNode cycle (RenderThread SIGSEGV).
     val effectiveVitroBackdrop =
-        lensBackdrop?.takeIf { it.isCapturing }?.vitroBackdrop
-            ?: outerBackdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
+        if (lensBackdrop != null) {
+            lensBackdrop.takeIf { it.isCapturing }?.vitroBackdrop
+        } else {
+            outerBackdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
+        }
     val styleConfig = LocalQuietGlassConfig.current
     val rimBrush =
         diagonalGlassRimBrush(
