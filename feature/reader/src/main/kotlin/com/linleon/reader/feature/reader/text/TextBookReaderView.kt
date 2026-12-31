@@ -177,6 +177,7 @@ import com.linleon.reader.feature.reader.ColdLaunchPerf
 import com.linleon.reader.feature.reader.LiveGuideBand
 import com.linleon.reader.feature.reader.ReaderLiveGuideGeometry
 import com.linleon.reader.feature.reader.TextInlineAnnotation
+import com.linleon.reader.feature.reader.computeEdgeDragDelta
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.pageturn.LocalOnPageMediaLoaded
 import com.linleon.reader.feature.reader.pageturn.PagePaperStyleConfig
@@ -2521,7 +2522,7 @@ fun TextBookReaderView(
                             .fillMaxHeight()
                             .pointerInput(leftAction) {
                                 detectVerticalDragGestures { _, dragAmount ->
-                                    val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                    val delta = computeEdgeDragDelta(dragAmount, size.height)
                                     val edgeHandler = latestOnEdgeDragDelta
                                     if (edgeHandler != null) {
                                         edgeHandler(leftAction, delta)
@@ -2543,7 +2544,7 @@ fun TextBookReaderView(
                             .fillMaxHeight()
                             .pointerInput(rightAction) {
                                 detectVerticalDragGestures { _, dragAmount ->
-                                    val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                    val delta = computeEdgeDragDelta(dragAmount, size.height)
                                     val edgeHandler = latestOnEdgeDragDelta
                                     if (edgeHandler != null) {
                                         edgeHandler(rightAction, delta)
@@ -6412,7 +6413,6 @@ private const val SENTENCE_DOUBLE_TAP_MS = 320L
 private const val BOOKMARK_RIBBON_HIT_START_FROM_END_DP = 80f
 private const val BOOKMARK_RIBBON_HIT_END_FROM_END_DP = 24f
 private const val BOOKMARK_RIBBON_HIT_H_DP = 56f
-private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val WINDOW_PREFETCH_PAGES = 12
 private const val WINDOW_PREFETCH_BLOCKS = 40
 private const val PAGE_TURN_CAMERA_DISTANCE_MULT = 18f

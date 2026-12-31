@@ -134,6 +134,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -1108,6 +1109,8 @@ fun ReaderScreen(
         }
     }
 
+    val edgeBrightnessContext = LocalContext.current
+
     fun handleEdgeDragDelta(
         action: EdgeDragAction,
         delta: Float,
@@ -1116,8 +1119,11 @@ fun ReaderScreen(
             EdgeDragAction.NONE -> Unit
             EdgeDragAction.BRIGHTNESS ->
                 callbacks.onUpdateSettings { current ->
-                    val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
-                    current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
+                    val base =
+                        current.brightnessOverride ?: readCurrentSystemBrightness(edgeBrightnessContext, DEFAULT_BRIGHTNESS)
+                    current.copy(
+                        brightnessOverride = applyPerceptualBrightnessDelta(base, delta, MIN_BRIGHTNESS),
+                    )
                 }
             EdgeDragAction.EXTRA_DIM ->
                 callbacks.onUpdateSettings { current ->
@@ -1510,10 +1516,7 @@ fun ReaderScreen(
                                     onLocatorChanged = ::handleReaderLocatorChanged,
                                     onToggleOverlay = callbacks.onToggleOverlay,
                                     onBrightnessDelta = { delta ->
-                                        callbacks.onUpdateSettings { current ->
-                                            val base = current.brightnessOverride ?: DEFAULT_BRIGHTNESS
-                                            current.copy(brightnessOverride = (base + delta).coerceIn(MIN_BRIGHTNESS, 1f))
-                                        }
+                                        handleEdgeDragDelta(EdgeDragAction.BRIGHTNESS, delta)
                                     },
                                     onSelectionLookup = callbacks.onOpenLookup,
                                     textWindow = state.textWindow,

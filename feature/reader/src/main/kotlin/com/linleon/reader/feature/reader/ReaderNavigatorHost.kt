@@ -705,7 +705,7 @@ fun ReaderNavigatorHost(
                         .fillMaxHeight()
                         .pointerInput(leftAction) {
                             detectVerticalDragGestures { _, dragAmount ->
-                                val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                val delta = computeEdgeDragDelta(dragAmount, size.height)
                                 val edgeHandler = latestOnEdgeDragDelta
                                 if (edgeHandler != null) {
                                     edgeHandler(leftAction, delta)
@@ -727,7 +727,7 @@ fun ReaderNavigatorHost(
                         .fillMaxHeight()
                         .pointerInput(rightAction) {
                             detectVerticalDragGestures { _, dragAmount ->
-                                val delta = -dragAmount / BRIGHTNESS_DRAG_DIVISOR
+                                val delta = computeEdgeDragDelta(dragAmount, size.height)
                                 val edgeHandler = latestOnEdgeDragDelta
                                 if (edgeHandler != null) {
                                     edgeHandler(rightAction, delta)
@@ -1111,7 +1111,6 @@ private fun buildTapSentenceHitTestScript(
     })();
     """.trimIndent()
 
-private const val BRIGHTNESS_DRAG_DIVISOR = 600f
 private const val DOUBLE_TAP_WINDOW_MS = 250L
 private const val SENTENCE_DOUBLE_TAP_MS = 320L
 private const val CHINESE_SCRIPT_DOM_SETTLE_MS = 250L
