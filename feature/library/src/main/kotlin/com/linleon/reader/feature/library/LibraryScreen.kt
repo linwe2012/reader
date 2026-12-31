@@ -203,6 +203,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -3062,19 +3063,24 @@ fun LibraryBottomBar(
                 val latestSelectedIndex by rememberUpdatedState(selectedIndex)
                 val latestTabs by rememberUpdatedState(tabs)
                 val wiggle = LocalQuietGlassConfig.current.liquidWiggle.coerceIn(0f, 1f)
-                val indexDamping = 0.90f - 0.14f * wiggle
-                val expandDamping = 0.88f - 0.12f * wiggle
                 var isBarPressed by remember { mutableStateOf(false) }
                 var dragIndex by remember { mutableStateOf<Float?>(null) }
                 var dragSpeedSlotsPerSec by remember { mutableFloatStateOf(0f) }
                 var dragEventSeq by remember { mutableIntStateOf(0) }
                 val isDragging = dragIndex != null
+                val indexDamping =
+                    if (isDragging) {
+                        0.84f - 0.08f * wiggle
+                    } else {
+                        (0.76f - 0.24f * wiggle).coerceIn(0.48f, 0.85f)
+                    }
+                val expandDamping = (0.78f - 0.18f * wiggle).coerceIn(0.58f, 0.82f)
                 val targetIndex = dragIndex ?: selectedIndex.toFloat()
                 val indexStiffness =
                     if (isDragging) {
                         (380f - 160f * wiggle).coerceAtLeast(200f)
                     } else {
-                        Spring.StiffnessMediumLow
+                        290f
                     }
                 val animatedIndex by animateFloatAsState(
                     targetValue = targetIndex,
@@ -3096,7 +3102,7 @@ fun LibraryBottomBar(
                         dragSpeedSlotsPerSec = 0f
                     }
                 }
-                // Tiny damped elastic settle wiggle when snapping into a tab after dragging or tapping.
+                // Damped elastic settle bounce triggered right as the pill arrives and stops at its target tab.
                 val settleWiggle = remember { Animatable(0f) }
                 var wasDragging by remember { mutableStateOf(false) }
                 var prevSelectedIndex by remember { mutableIntStateOf(selectedIndex) }
@@ -3105,12 +3111,17 @@ fun LibraryBottomBar(
                     val tabChanged = selectedIndex != prevSelectedIndex
                     wasDragging = isDragging
                     prevSelectedIndex = selectedIndex
-                    if (!glassPolicy.reduceMotion && wiggle > 0.01f && (dragEnded || (tabChanged && !isDragging))) {
-                        val impulse = (0.045f + 0.045f * wiggle).coerceAtMost(0.09f)
-                        settleWiggle.snapTo(impulse)
+                    if (isDragging) {
+                        settleWiggle.snapTo(0f)
+                    } else if (!glassPolicy.reduceMotion && wiggle > 0.01f && (dragEnded || tabChanged)) {
+                        val destIndex = selectedIndex.toFloat()
+                        snapshotFlow { kotlin.math.abs(animatedIndex - destIndex) }.first { it < 0.14f }
+                        val impulse = (0.06f + 0.10f * wiggle).coerceAtMost(0.16f)
+                        val bounceDamping = (0.42f - 0.12f * wiggle).coerceIn(0.28f, 0.45f)
+                        settleWiggle.snapTo(-impulse)
                         settleWiggle.animateTo(
                             targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.36f, stiffness = 520f),
+                            animationSpec = spring(dampingRatio = bounceDamping, stiffness = 240f),
                         )
                     }
                 }
@@ -3124,7 +3135,7 @@ fun LibraryBottomBar(
                         } else {
                             spring(
                                 dampingRatio = expandDamping,
-                                stiffness = Spring.StiffnessMediumLow,
+                                stiffness = 300f,
                             )
                         },
                     label = "floating_pill_lens_expand",
@@ -3276,7 +3287,7 @@ fun LibraryBottomBar(
                                         .width(slotWidth)
                                         .height(48.dp)
                                         .graphicsLayer {
-                                            val restScaleX = (1f + settlePulse).coerceIn(0.90f, 1.12f)
+                                            val restScaleX = (1f + settlePulse).coerceIn(0.84f, 1.18f)
                                             scaleX = restScaleX
                                             scaleY = 1f / restScaleX
                                             alpha = restPillAlpha
