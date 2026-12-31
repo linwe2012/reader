@@ -476,6 +476,7 @@ fun Modifier.captureQuietGlassBackdrop(
                 rememberGlassBackdrop().also { backdrop ->
                     remember(backdrop) {
                         QuietGlassDiagnostics.recordVitroBackdropAllocation()
+                        true
                     }
                 }
             } else {
@@ -486,6 +487,7 @@ fun Modifier.captureQuietGlassBackdrop(
                 rememberGraphicsLayer().also { layer ->
                     remember(layer) {
                         QuietGlassDiagnostics.recordFrostedLayerAllocation()
+                        true
                     }
                 }
             } else {
