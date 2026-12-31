@@ -1,6 +1,7 @@
 <resources>
     <string name="library_title">Library</string>
-    <string name="import_book">Import book (EPUB, PDF, MD, TXT)</string>
+    <string name="import_book">Import book</string>
+    <string name="import_book_formats">EPUB · PDF · MOBI · AZW3 · CBZ · MD · TXT</string>
     <string name="import_folder">Import folder</string>
     <string name="folder_scan_rules">Folder scan rules</string>
     <string name="settings_and_updates">Settings</string>
@@ -1587,4 +1588,36 @@
     <string name="gesture_edge_desc_top_guard_off">Top OS guard is off (0 dp). Pulling down from the very top may trigger reader gestures instead of the notification shade.</string>
     <string name="reader_customize_tab_layout">Layout</string>
     <string name="reader_customize_tab_gestures">Gestures</string>
+    <string name="gaze_menu_title">Eye tracking (Beta)</string>
+    <string name="gaze_sheet_title">Eye-tracking scroll (Beta)</string>
+    <string name="gaze_enable_label">Enable eye-tracking scroll</string>
+    <string name="gaze_enable_subtitle">Uses front camera at low FPS on-device</string>
+    <string name="gaze_downloading_model">Downloading eye-tracking model (%1$d%%)…</string>
+    <string name="gaze_permission_needed">Camera permission is needed for eye tracking.</string>
+    <string name="gaze_mode_title">Scroll mode</string>
+    <string name="gaze_mode_dwell">Bottom-zone dwell</string>
+    <string name="gaze_mode_dwell_desc">Look at the bottom zone until the marker fills to advance. Look up to cancel.</string>
+    <string name="gaze_mode_follow">Eye-guided pull</string>
+    <string name="gaze_mode_follow_desc">Look at the bottom zone to arm, then move your eyes up to pull the page with your gaze.</string>
+    <string name="gaze_mode_speed">Gaze-paced auto-scroll</string>
+    <string name="gaze_mode_speed_desc">Adjusts continuous scroll speed by gaze height and pauses when you look away.</string>
+    <string name="gaze_marker_title">Visual marker</string>
+    <string name="gaze_marker_dashed">Dashed line</string>
+    <string name="gaze_marker_zoom">Zooming bar</string>
+    <string name="gaze_marker_edge">Bottom edge bar</string>
+    <string name="gaze_trigger_zone_label">Bottom trigger zone: %1$d%%</string>
+    <string name="gaze_dwell_time_label">Dwell time: %1$.1fs</string>
+    <string name="gaze_debug_visualizer_label">Show live gaze indicator</string>
+    <string name="gaze_calibrate_btn">Calibrate</string>
+    <string name="gaze_recalibrate_btn">Recalibrate</string>
+    <string name="gaze_calibrated_status">Calibrated (fit %1$d%%)</string>
+    <string name="gaze_uncalibrated_status">Not calibrated yet</string>
+    <string name="gaze_cal_title">Follow the glowing dot</string>
+    <string name="gaze_cal_subtitle">Keep your head steady and track the dot with your eyes as it moves top to bottom.</string>
+    <string name="gaze_cal_eyes_locked">Eyes locked</string>
+    <string name="gaze_cal_searching">Looking for eyes…</string>
+    <string name="gaze_cal_failed">Calibration quality was too low. Hold the phone comfortably in good lighting and try again.</string>
+    <string name="gaze_cal_retry">Try again</string>
+    <string name="gaze_status_paused">Paused</string>
+    <string name="gaze_status_armed">Follow up</string>
 </resources>

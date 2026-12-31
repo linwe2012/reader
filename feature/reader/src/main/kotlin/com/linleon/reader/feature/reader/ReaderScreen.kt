@@ -1,10 +1,15 @@
 package com.linleon.reader.feature.reader
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -98,6 +103,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -156,6 +162,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.BookOpen
@@ -165,6 +173,7 @@ import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Ellipsis
+import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
@@ -218,6 +227,16 @@ import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.comic.ComicBookReaderView
 import com.linleon.reader.feature.reader.comic.ComicDirectionTogglePill
 import com.linleon.reader.feature.reader.comic.ComicReaderNavigatorController
+import com.linleon.reader.feature.reader.gaze.GazeCalibration
+import com.linleon.reader.feature.reader.gaze.GazeCalibrationOverlay
+import com.linleon.reader.feature.reader.gaze.GazeControlSheet
+import com.linleon.reader.feature.reader.gaze.GazeModelDownloader
+import com.linleon.reader.feature.reader.gaze.GazeReadingOverlay
+import com.linleon.reader.feature.reader.gaze.GazeScrollConfig
+import com.linleon.reader.feature.reader.gaze.GazeScrollMode
+import com.linleon.reader.feature.reader.gaze.GazeScrollStateMachine
+import com.linleon.reader.feature.reader.gaze.GazeStepOutput
+import com.linleon.reader.feature.reader.gaze.GazeTrackerEngine
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
@@ -972,6 +991,125 @@ fun ReaderScreen(
         }
     }
 
+    // Experimental Eye-Tracking Scroll (Beta) — strictly gated behind Developer Options.
+    val gazeContext = LocalContext.current
+    val gazeLifecycleOwner = LocalLifecycleOwner.current
+    val gazeScope = rememberCoroutineScope()
+    var gazeConfig by remember { mutableStateOf(GazeScrollConfig()) }
+    var gazeCalibration by remember { mutableStateOf<GazeCalibration?>(null) }
+    var showGazeSheet by remember { mutableStateOf(false) }
+    var showGazeCalibration by remember { mutableStateOf(false) }
+    var isDownloadingGazeModel by remember { mutableStateOf(false) }
+    var gazeDownloadProgress by remember { mutableFloatStateOf(0f) }
+    var gazeSetupError by remember { mutableStateOf<String?>(null) }
+    var gazePendingAction by remember { mutableStateOf<String?>(null) }
+    var gazeModelReady by remember { mutableStateOf(GazeModelDownloader.isModelReady(gazeContext)) }
+    var gazeCameraPermissionGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(gazeContext, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var gazeStepOutput by remember {
+        mutableStateOf(
+            GazeStepOutput(
+                smoothedScreenY = null,
+                cueProgress = 0f,
+                isInTriggerZone = false,
+                isLookAwayPaused = false,
+                shouldSleepCamera = false,
+                triggerDiscreteAdvance = false,
+                followScrollViewportDelta = 0f,
+                autoScrollSpeedMultiplier = 0f,
+            ),
+        )
+    }
+    val gazeEngine = remember(gazeContext) { GazeTrackerEngine(gazeContext.applicationContext) }
+    val gazeStateMachine = remember { GazeScrollStateMachine() }
+    val gazeLatestSample by gazeEngine.samples.collectAsState()
+    val gazeEngineError by gazeEngine.errorMessage.collectAsState()
+    val gazeCameraDeniedText = stringResource(UiR.string.gaze_permission_needed)
+
+    fun startGazeActionAfterPermission(action: String) {
+        gazeSetupError = null
+        if (gazeModelReady) {
+            when (action) {
+                "calibrate" -> {
+                    showGazeSheet = false
+                    showGazeCalibration = true
+                }
+                "enable" -> {
+                    gazeStateMachine.reset()
+                    if (gazeCalibration == null) {
+                        gazeConfig = gazeConfig.copy(enabled = true)
+                        showGazeSheet = false
+                        showGazeCalibration = true
+                    } else {
+                        gazeConfig = gazeConfig.copy(enabled = true)
+                        showGazeSheet = false
+                        if (state.showOverlay) callbacks.onToggleOverlay()
+                    }
+                }
+            }
+            return
+        }
+        if (isDownloadingGazeModel) return
+        isDownloadingGazeModel = true
+        gazeDownloadProgress = 0f
+        gazeScope.launch {
+            val result =
+                GazeModelDownloader.ensureModelDownloaded(gazeContext) { progress ->
+                    gazeDownloadProgress = progress
+                }
+            isDownloadingGazeModel = false
+            result
+                .onSuccess {
+                    gazeModelReady = true
+                    startGazeActionAfterPermission(action)
+                }.onFailure { err ->
+                    gazeSetupError = err.message ?: "Failed to download eye-tracking model"
+                }
+        }
+    }
+
+    val gazeCameraPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            gazeCameraPermissionGranted = granted
+            val pending = gazePendingAction
+            gazePendingAction = null
+            if (granted && pending != null) {
+                startGazeActionAfterPermission(pending)
+            } else if (!granted) {
+                gazeSetupError = gazeCameraDeniedText
+                gazeConfig = gazeConfig.copy(enabled = false)
+            }
+        }
+
+    fun requestGazeAction(action: String) {
+        if (!state.settings.developerOptionsEnabled) return
+        gazeSetupError = null
+        val hasPermission =
+            ContextCompat.checkSelfPermission(gazeContext, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        gazeCameraPermissionGranted = hasPermission
+        if (!hasPermission) {
+            gazePendingAction = action
+            gazeCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        } else {
+            startGazeActionAfterPermission(action)
+        }
+    }
+
+    LaunchedEffect(state.settings.developerOptionsEnabled) {
+        if (!state.settings.developerOptionsEnabled) {
+            gazeConfig = gazeConfig.copy(enabled = false)
+            showGazeSheet = false
+            showGazeCalibration = false
+            gazeEngine.stop()
+            gazeStateMachine.reset()
+        }
+    }
+
     fun triggerControl(
         item: ReaderControlItem,
         openPanelAsPopover: Boolean,
@@ -1278,7 +1416,8 @@ fun ReaderScreen(
                 (state.showCollectionsDialog && state.book != null) ||
                 (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) ||
                 showWhyUtf8Dialog ||
-                jumpPreviewItem != null
+                jumpPreviewItem != null ||
+                (state.settings.developerOptionsEnabled && (showGazeSheet || showGazeCalibration))
         // Hide the reader HUD while a modal Liquid Glass dialog/sheet is open so glass never
         // stacks on glass; closing the modal automatically restores the previous HUD state.
         val effectiveShowHud = state.showOverlay && !isModalSheetOrDialogOpen
@@ -1379,7 +1518,127 @@ fun ReaderScreen(
                 }
             }
         }
-        if (isAutoScrollActivelyRunning && state.settings.autoScrollKeepScreenOn) {
+        val isGazeCameraActive =
+            state.settings.developerOptionsEnabled &&
+                gazeCameraPermissionGranted &&
+                gazeModelReady &&
+                (showGazeCalibration || (gazeConfig.enabled && hasReadableContent && !showGazeSheet))
+        DisposableEffect(isGazeCameraActive, gazeLifecycleOwner) {
+            if (isGazeCameraActive) {
+                gazeEngine.start(gazeLifecycleOwner, GazeModelDownloader.modelFile(gazeContext))
+            } else {
+                gazeEngine.stop()
+            }
+            onDispose { gazeEngine.stop() }
+        }
+        val isGazeScrollingActive =
+            state.settings.developerOptionsEnabled &&
+                gazeConfig.enabled &&
+                gazeCalibration != null &&
+                !showGazeCalibration &&
+                !isModalSheetOrDialogOpen &&
+                hasReadableContent
+        val gazeViewportHeightPx = with(autoScrollDensity) { maxHeight.toPx() }.coerceAtLeast(1f)
+        val latestGazeConfig by rememberUpdatedState(gazeConfig)
+        val latestGazeCalibration by rememberUpdatedState(gazeCalibration)
+        var gazeFollowPaginatedAccum by remember { mutableFloatStateOf(0f) }
+
+        LaunchedEffect(gazeLatestSample.timestampMs, isGazeScrollingActive) {
+            if (!isGazeScrollingActive) return@LaunchedEffect
+            val cal = latestGazeCalibration ?: return@LaunchedEffect
+            val cfg = latestGazeConfig
+            val nowMs = if (gazeLatestSample.timestampMs > 0L) gazeLatestSample.timestampMs else SystemClock.uptimeMillis()
+            val output = gazeStateMachine.step(gazeLatestSample, cal, cfg, nowMs)
+            gazeStepOutput = output
+            if (output.triggerDiscreteAdvance) {
+                if (isContinuousAutoScroll) {
+                    val targetPx = gazeViewportHeightPx * 0.55f
+                    val steps = 12
+                    val perStepPx = targetPx / steps
+                    repeat(steps) {
+                        when {
+                            isNativeTextRender -> textNavigatorController.scrollVerticalByPx(perStepPx)
+                            openedPublication != null -> {
+                                val cssStep = (perStepPx / autoScrollDensity.density).roundToInt().coerceAtLeast(1)
+                                navigatorController.findActiveWebView()?.evaluateJavascript("window.scrollBy(0,$cssStep)", null)
+                            }
+                            isComicBook -> if (it == 0) comicNavigatorController.goForward()
+                        }
+                        delay(24L)
+                    }
+                } else {
+                    when {
+                        isComicBook -> comicNavigatorController.goForward()
+                        isNativeTextRender -> textNavigatorController.goForward()
+                        else -> navigatorController.goForward(animated = state.settings.animatePageTurns)
+                    }
+                }
+            } else if (output.followScrollViewportDelta > 0f) {
+                if (isContinuousAutoScroll) {
+                    val deltaPx = gazeViewportHeightPx * output.followScrollViewportDelta
+                    when {
+                        isNativeTextRender -> textNavigatorController.scrollVerticalByPx(deltaPx)
+                        openedPublication != null -> {
+                            val cssStep = (deltaPx / autoScrollDensity.density).roundToInt().coerceAtLeast(1)
+                            navigatorController.findActiveWebView()?.evaluateJavascript("window.scrollBy(0,$cssStep)", null)
+                        }
+                    }
+                } else {
+                    gazeFollowPaginatedAccum += output.followScrollViewportDelta
+                    if (gazeFollowPaginatedAccum >= 0.35f) {
+                        gazeFollowPaginatedAccum = 0f
+                        when {
+                            isComicBook -> comicNavigatorController.goForward()
+                            isNativeTextRender -> textNavigatorController.goForward()
+                            else -> navigatorController.goForward(animated = state.settings.animatePageTurns)
+                        }
+                    }
+                }
+            }
+        }
+        LaunchedEffect(
+            isGazeScrollingActive,
+            gazeConfig.mode,
+            isContinuousAutoScroll,
+            isNativeTextRender,
+            openedPublication,
+        ) {
+            if (!isGazeScrollingActive || gazeConfig.mode != GazeScrollMode.AUTO_SCROLL_SPEED || !isContinuousAutoScroll) {
+                return@LaunchedEffect
+            }
+            val densityPxPerDp = autoScrollDensity.density
+            var lastFrameNanos = 0L
+            var pendingCssPx = 0f
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    if (lastFrameNanos != 0L) {
+                        val mult = gazeStepOutput.autoScrollSpeedMultiplier
+                        if (!gazeStepOutput.isLookAwayPaused && mult > 0.01f) {
+                            val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                            val speedDp = latestAutoScrollSpeedDp * mult
+                            when {
+                                isNativeTextRender -> {
+                                    textNavigatorController.scrollVerticalByPx(speedDp * densityPxPerDp * dtSec)
+                                }
+                                openedPublication != null -> {
+                                    pendingCssPx += speedDp * dtSec
+                                    if (pendingCssPx >= 1f) {
+                                        val stepPx = pendingCssPx.toInt()
+                                        pendingCssPx -= stepPx
+                                        navigatorController.findActiveWebView()?.evaluateJavascript(
+                                            "window.scrollBy(0,$stepPx)",
+                                            null,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    lastFrameNanos = frameNanos
+                }
+            }
+        }
+        if ((isAutoScrollActivelyRunning && state.settings.autoScrollKeepScreenOn) || isGazeScrollingActive) {
             AndroidView(
                 factory = { ctx -> View(ctx).apply { keepScreenOn = true } },
                 update = { it.keepScreenOn = true },
@@ -1932,6 +2191,9 @@ fun ReaderScreen(
                     chrome = chrome,
                     isBookmarked = state.isCurrentPositionBookmarked,
                     isAutoScrolling = isAutoScrolling,
+                    developerOptionsEnabled = state.settings.developerOptionsEnabled,
+                    isGazeScrollEnabled = state.settings.developerOptionsEnabled && gazeConfig.enabled,
+                    onOpenGazeControls = { showGazeSheet = true },
                     isDarkPaper = palette.isDark,
                     hasRemoteSource = state.book?.sourceProfileId != null,
                     topControls = topControls,
@@ -2899,6 +3161,60 @@ fun ReaderScreen(
                 }
             }
 
+            if (state.settings.developerOptionsEnabled) {
+                if (gazeConfig.enabled && hasReadableContent && !showGazeCalibration && !isModalSheetOrDialogOpen) {
+                    GazeReadingOverlay(
+                        chrome = chrome,
+                        config = gazeConfig,
+                        stepOutput = gazeStepOutput,
+                        fps = gazeLatestSample.fps,
+                    )
+                }
+                if (showGazeCalibration) {
+                    GazeCalibrationOverlay(
+                        chrome = chrome,
+                        latestSample = gazeLatestSample,
+                        onCalibrated = { cal ->
+                            gazeCalibration = cal
+                            showGazeCalibration = false
+                            gazeConfig = gazeConfig.copy(enabled = true)
+                            gazeStateMachine.reset()
+                            if (state.showOverlay) callbacks.onToggleOverlay()
+                        },
+                        onCancel = {
+                            showGazeCalibration = false
+                            if (gazeCalibration == null) {
+                                gazeConfig = gazeConfig.copy(enabled = false)
+                            }
+                        },
+                    )
+                }
+                if (showGazeSheet) {
+                    GazeControlSheet(
+                        chrome = chrome,
+                        config = gazeConfig,
+                        calibration = gazeCalibration,
+                        isDownloadingModel = isDownloadingGazeModel,
+                        downloadProgress = gazeDownloadProgress,
+                        errorMessage = gazeSetupError ?: gazeEngineError,
+                        onToggleEnabled = { enable ->
+                            if (enable) {
+                                requestGazeAction("enable")
+                            } else {
+                                gazeConfig = gazeConfig.copy(enabled = false)
+                                gazeStateMachine.reset()
+                            }
+                        },
+                        onUpdateConfig = { updated ->
+                            gazeConfig = updated
+                            gazeStateMachine.reset()
+                        },
+                        onStartCalibration = { requestGazeAction("calibrate") },
+                        onDismiss = { showGazeSheet = false },
+                    )
+                }
+            }
+
             QuietSnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
@@ -2940,6 +3256,9 @@ private fun QuietReaderTopOverlayBar(
     chrome: QuietChromeTokens,
     isBookmarked: Boolean,
     isAutoScrolling: Boolean = false,
+    developerOptionsEnabled: Boolean = false,
+    isGazeScrollEnabled: Boolean = false,
+    onOpenGazeControls: () -> Unit = {},
     isDarkPaper: Boolean,
     hasRemoteSource: Boolean,
     topControls: List<ReaderControlItem>,
@@ -3574,6 +3893,18 @@ private fun QuietReaderTopOverlayBar(
                                     onClick = {
                                         onShowOverflowChange(false)
                                         onRedownload()
+                                    },
+                                )
+                            }
+                            if (developerOptionsEnabled) {
+                                QuietPopupMenuItem(
+                                    text = stringResource(UiR.string.gaze_menu_title),
+                                    icon = Lucide.Eye,
+                                    iconTint = if (isGazeScrollEnabled) chrome.accent else chrome.inkMuted,
+                                    chrome = chrome,
+                                    onClick = {
+                                        onShowOverflowChange(false)
+                                        onOpenGazeControls()
                                     },
                                 )
                             }
