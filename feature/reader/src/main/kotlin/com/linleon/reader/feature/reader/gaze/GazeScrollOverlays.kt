@@ -660,6 +660,8 @@ internal fun GazeReadingOverlay(
     config: GazeScrollConfig,
     stepOutput: GazeStepOutput,
     fps: Float,
+    anchorLineYFraction: Float? = null,
+    anchorLineAlpha: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val animatedCue by animateFloatAsState(
@@ -728,6 +730,31 @@ internal fun GazeReadingOverlay(
                     text = statusLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (stepOutput.isInTriggerZone) accent else chrome.inkMuted,
+                )
+            }
+        }
+
+        // Moving auxiliary reading-position line: travels upward in exact lockstep with the page
+        // during gaze-driven scrolling so the reader's eyes immediately stay locked on the text.
+        if (anchorLineYFraction != null && anchorLineAlpha > 0.01f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val y = size.height * anchorLineYFraction.coerceIn(0.04f, 0.96f)
+                val padX = 24.dp.toPx()
+                val totalW = (size.width - padX * 2f).coerceAtLeast(1f)
+                val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()), 0f)
+                val lineColor = accent.copy(alpha = 0.78f * anchorLineAlpha.coerceIn(0f, 1f))
+                drawLine(
+                    color = lineColor,
+                    start = Offset(padX, y),
+                    end = Offset(padX + totalW, y),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = dash,
+                )
+                drawCircle(
+                    color = accent.copy(alpha = 0.95f * anchorLineAlpha.coerceIn(0f, 1f)),
+                    radius = 4.dp.toPx(),
+                    center = Offset(padX - 6.dp.toPx(), y),
                 )
             }
         }

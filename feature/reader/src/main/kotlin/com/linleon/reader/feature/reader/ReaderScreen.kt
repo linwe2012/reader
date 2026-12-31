@@ -1545,6 +1545,24 @@ fun ReaderScreen(
         val latestGazeConfig by rememberUpdatedState(gazeConfig)
         val latestGazeCalibration by rememberUpdatedState(gazeCalibration)
         var gazeFollowPaginatedAccum by remember { mutableFloatStateOf(0f) }
+        var gazeAnchorLineYFraction by remember(state.book?.id) { mutableStateOf<Float?>(null) }
+        var gazeAnchorFadeSeq by remember(state.book?.id) { mutableIntStateOf(0) }
+        var wasGazeFollowArmed by remember(state.book?.id) { mutableStateOf(false) }
+        val gazeAnchorLineAlpha = remember(state.book?.id) { Animatable(0f) }
+        LaunchedEffect(isGazeScrollingActive) {
+            if (!isGazeScrollingActive) {
+                gazeAnchorLineYFraction = null
+                wasGazeFollowArmed = false
+                gazeAnchorLineAlpha.snapTo(0f)
+            }
+        }
+        LaunchedEffect(gazeAnchorFadeSeq) {
+            if (gazeAnchorFadeSeq > 0) {
+                delay(2600L)
+                gazeAnchorLineAlpha.animateTo(0f, animationSpec = tween(durationMillis = 1200))
+                gazeAnchorLineYFraction = null
+            }
+        }
 
         LaunchedEffect(gazeLatestSample.timestampMs, isGazeScrollingActive) {
             if (!isGazeScrollingActive) return@LaunchedEffect
@@ -1553,11 +1571,27 @@ fun ReaderScreen(
             val nowMs = if (gazeLatestSample.timestampMs > 0L) gazeLatestSample.timestampMs else SystemClock.uptimeMillis()
             val output = gazeStateMachine.step(gazeLatestSample, cal, cfg, nowMs)
             gazeStepOutput = output
+            if (cfg.mode == GazeScrollMode.EYE_FOLLOW_UP) {
+                if (output.isInTriggerZone && !wasGazeFollowArmed) {
+                    gazeAnchorLineYFraction = cfg.triggerThresholdY
+                    gazeAnchorLineAlpha.snapTo(1f)
+                } else if (!output.isInTriggerZone && wasGazeFollowArmed) {
+                    gazeAnchorFadeSeq += 1
+                }
+                wasGazeFollowArmed = output.isInTriggerZone
+            } else {
+                wasGazeFollowArmed = false
+            }
             if (output.triggerDiscreteAdvance) {
                 if (isContinuousAutoScroll) {
-                    val targetPx = gazeViewportHeightPx * 0.55f
+                    val advanceFraction = 0.55f
+                    val targetPx = gazeViewportHeightPx * advanceFraction
                     val steps = 12
                     val perStepPx = targetPx / steps
+                    val perStepFrac = advanceFraction / steps
+                    var currentLineY = cfg.triggerThresholdY
+                    gazeAnchorLineYFraction = currentLineY
+                    gazeAnchorLineAlpha.snapTo(1f)
                     repeat(steps) {
                         when {
                             isNativeTextRender -> textNavigatorController.scrollVerticalByPx(perStepPx)
@@ -1567,8 +1601,11 @@ fun ReaderScreen(
                             }
                             isComicBook -> if (it == 0) comicNavigatorController.goForward()
                         }
+                        currentLineY = (currentLineY - perStepFrac).coerceIn(0.04f, 0.96f)
+                        gazeAnchorLineYFraction = currentLineY
                         delay(24L)
                     }
+                    gazeAnchorFadeSeq += 1
                 } else {
                     when {
                         isComicBook -> comicNavigatorController.goForward()
@@ -1579,6 +1616,11 @@ fun ReaderScreen(
             } else if (output.followScrollViewportDelta > 0f) {
                 if (isContinuousAutoScroll) {
                     val deltaPx = gazeViewportHeightPx * output.followScrollViewportDelta
+                    val prevY = gazeAnchorLineYFraction ?: cfg.triggerThresholdY
+                    gazeAnchorLineYFraction = (prevY - output.followScrollViewportDelta).coerceIn(0.04f, 0.96f)
+                    if (gazeAnchorLineAlpha.value < 0.95f) {
+                        gazeAnchorLineAlpha.snapTo(1f)
+                    }
                     when {
                         isNativeTextRender -> textNavigatorController.scrollVerticalByPx(deltaPx)
                         openedPublication != null -> {
@@ -3173,6 +3215,8 @@ fun ReaderScreen(
                         config = gazeConfig,
                         stepOutput = gazeStepOutput,
                         fps = gazeLatestSample.fps,
+                        anchorLineYFraction = gazeAnchorLineYFraction,
+                        anchorLineAlpha = gazeAnchorLineAlpha.value,
                     )
                 }
                 if (showGazeCalibration) {
