@@ -504,6 +504,7 @@ fun QuietPopupMenuItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleColor: Color = chrome.accent,
+    subtitleMaxLines: Int = 1,
     iconTint: Color = (LocalQuietGlassContentColor.current ?: chrome.ink).copy(alpha = 0.86f),
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
@@ -522,6 +523,7 @@ fun QuietPopupMenuItem(
         modifier = modifier,
         subtitle = subtitle,
         subtitleColor = subtitleColor,
+        subtitleMaxLines = subtitleMaxLines,
         trailingContent = trailingContent,
     )
 }
@@ -539,6 +541,7 @@ fun QuietPopupMenuItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     subtitleColor: Color = chrome.accent,
+    subtitleMaxLines: Int = 1,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val glassEnabled = LocalQuietGlassEnabled.current
@@ -563,10 +566,11 @@ fun QuietPopupMenuItem(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
                         color = subtitleColor,
-                        maxLines = 1,
+                        maxLines = subtitleMaxLines,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 1.dp),
                     )
                 }
             }
@@ -582,7 +586,11 @@ fun QuietPopupMenuItem(
         trailingIcon = trailingContent,
         onClick = onClick,
         interactionSource = interactionSource,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        contentPadding =
+            PaddingValues(
+                horizontal = 16.dp,
+                vertical = if (subtitle.isNullOrBlank()) 4.dp else 6.dp,
+            ),
         modifier =
             modifier
                 .heightIn(min = QUIET_POPUP_MENU_ITEM_MIN_HEIGHT)

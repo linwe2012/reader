@@ -1,6 +1,7 @@
 <resources>
     <string name="library_title">书库</string>
-    <string name="import_book">导入书籍（EPUB、PDF、MD、TXT）</string>
+    <string name="import_book">导入书籍</string>
+    <string name="import_book_formats">EPUB · PDF · MOBI · AZW3 · CBZ · MD · TXT</string>
     <string name="import_folder">导入文件夹</string>
     <string name="folder_scan_rules">文件夹扫描规则</string>
     <string name="settings_and_updates">设置</string>

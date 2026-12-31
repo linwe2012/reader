@@ -1,6 +1,7 @@
 <resources>
     <string name="library_title">ライブラリ</string>
-    <string name="import_book">本を読み込む (EPUB, PDF, MD, TXT)</string>
+    <string name="import_book">本を読み込む</string>
+    <string name="import_book_formats">EPUB · PDF · MOBI · AZW3 · CBZ · MD · TXT</string>
     <string name="import_folder">フォルダを読み込む</string>
     <string name="folder_scan_rules">フォルダスキャン設定</string>
     <string name="settings_and_updates">設定</string>

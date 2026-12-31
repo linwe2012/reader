@@ -811,6 +811,9 @@ fun LibraryScreen(
                                             )
                                             QuietPopupMenuItem(
                                                 text = stringResource(UiR.string.import_book),
+                                                subtitle = stringResource(UiR.string.import_book_formats),
+                                                subtitleColor = chrome.inkMuted,
+                                                subtitleMaxLines = 2,
                                                 icon = Lucide.FilePlus,
                                                 chrome = chrome,
                                                 onClick = {

@@ -1,6 +1,7 @@
 <resources>
     <string name="library_title">Bibliothèque</string>
-    <string name="import_book">Importer un livre (EPUB, PDF, MD, TXT)</string>
+    <string name="import_book">Importer un livre</string>
+    <string name="import_book_formats">EPUB · PDF · MOBI · AZW3 · CBZ · MD · TXT</string>
     <string name="import_folder">Importer un dossier</string>
     <string name="folder_scan_rules">Règles d\'analyse</string>
     <string name="settings_and_updates">Paramètres</string>
