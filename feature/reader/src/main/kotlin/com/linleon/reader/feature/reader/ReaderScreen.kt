@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -210,6 +211,7 @@ import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietGlassConsumerRequest
 import com.linleon.reader.core.ui.components.QuietGlassEnvironment
 import com.linleon.reader.core.ui.components.QuietGlassHostKind
+import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietPopupMenu
@@ -4599,6 +4601,199 @@ private fun QuietReaderBottomDrawer(
         }
 
     val bgAlphaScale = hudGhostAlpha.coerceIn(0f, 1f)
+    val useLiquidFloatingBottomPills =
+        LocalQuietGlassEnabled.current &&
+            liquidGlass &&
+            detent == DrawerDetent.COLLAPSED &&
+            !isDragging
+    val useThemePillAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
+    if (useLiquidFloatingBottomPills) {
+        Column(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // Compact floating progress/scrubber pill (draggable upward to expand the tinted sheet)
+            QuietGlassSurface(
+                chrome = chrome,
+                shape = RoundedCornerShape(24.dp),
+                color = chrome.surface,
+                contentColor = chrome.ink,
+                border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                shadowElevation = 12.dp * bgAlphaScale,
+                surfaceAlphaMultiplier = bgAlphaScale,
+                liquidGlass = true,
+                useThemeAppearance = useThemePillAppearance,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .then(handleDragModifier)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {},
+            ) {
+                val pillChrome = chrome.adaptedForQuietGlass()
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .graphicsLayer { alpha = hudGhostAlpha },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = chapterLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = pillChrome.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
+                        if (state.keepScreenOnRemainingSeconds > 0) {
+                            Text(
+                                text =
+                                    stringResource(
+                                        UiR.string.reader_awake_prefix,
+                                        formatCountdown(state.keepScreenOnRemainingSeconds),
+                                    ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = pillChrome.accent,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }
+                        Text(
+                            text = "$percent%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = pillChrome.inkMuted,
+                        )
+                    }
+                    var isScrubSessionActive by remember { mutableStateOf(false) }
+                    QuietThinSlider(
+                        value = state.currentProgression.toFloat().coerceIn(0f, 1f),
+                        onValueChange = { fraction ->
+                            if (!isScrubSessionActive) {
+                                isScrubSessionActive = true
+                                onSeekStart()
+                            }
+                            onSeekProgression(fraction)
+                        },
+                        onValueChangeFinished = { isScrubSessionActive = false },
+                        chrome = pillChrome,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            // Floating bottom tab pill matching the Library bottom nav bar (borderless QuietGlassLensPill indicator)
+            if (showTabRow) {
+                val activeControlIndex =
+                    bottomControls.indexOfFirst { item ->
+                        when (item) {
+                            ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
+                            ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                            ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
+                            ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
+                            else -> false
+                        }
+                    }
+                QuietGlassSurface(
+                    chrome = chrome,
+                    shape = CircleShape,
+                    color = chrome.surface,
+                    contentColor = chrome.ink,
+                    border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                    shadowElevation = 12.dp * bgAlphaScale,
+                    surfaceAlphaMultiplier = bgAlphaScale,
+                    liquidGlass = true,
+                    useThemeAppearance = useThemePillAppearance,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                ) {
+                    val pillChrome = chrome.adaptedForQuietGlass()
+                    val isBackdropDark = pillChrome.ink.luminance() > 0.5f
+                    BoxWithConstraints(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                .graphicsLayer { alpha = hudGhostAlpha },
+                    ) {
+                        val slotCount = bottomControls.size.coerceAtLeast(1)
+                        val slotWidth = maxWidth / slotCount
+                        val slotWidthPx = with(density) { slotWidth.toPx() }
+                        if (activeControlIndex >= 0) {
+                            val animatedSlot by animateFloatAsState(
+                                targetValue = activeControlIndex.toFloat(),
+                                animationSpec =
+                                    spring(
+                                        stiffness = Spring.StiffnessMediumLow,
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                    ),
+                                label = "reader floating pill tab index",
+                            )
+                            QuietGlassLensPill(
+                                isBackdropDark = isBackdropDark,
+                                expandProgress = 0f,
+                                accentColor = pillChrome.accent,
+                                modifier =
+                                    Modifier
+                                        .offset { IntOffset((animatedSlot * slotWidthPx).roundToInt(), 0) }
+                                        .width(slotWidth)
+                                        .fillMaxHeight(),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            bottomControls.forEach { item ->
+                                val isActive =
+                                    when (item) {
+                                        ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
+                                        ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                                        ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
+                                        ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
+                                        ReaderControlItem.BOOKMARK -> isBookmarked
+                                        ReaderControlItem.AUTO_SCROLL -> isAutoScrolling
+                                        else -> false
+                                    }
+                                DrawerTabButton(
+                                    active = isActive,
+                                    chrome = pillChrome,
+                                    floatingPill = true,
+                                    onClick = { onTriggerBottomControl(item) },
+                                    modifier = Modifier.weight(1f),
+                                ) { tint ->
+                                    ReaderControlIcon(
+                                        item = item,
+                                        isBookmarked = isBookmarked,
+                                        tint = tint,
+                                        iconSize = 21.dp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val innerDrawerBg =
         if (LocalQuietGlassEnabled.current || surfaceAlpha != null) {
             Color.Transparent
@@ -4959,6 +5154,7 @@ private fun DrawerTabButton(
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    floatingPill: Boolean = false,
     iconContent: @Composable (Color) -> Unit,
 ) {
     val iconTint by animateColorAsState(
@@ -4968,12 +5164,12 @@ private fun DrawerTabButton(
     Box(
         modifier =
             modifier
-                .height(54.dp)
+                .then(if (floatingPill) Modifier.fillMaxHeight() else Modifier.height(54.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onClick,
-                ).padding(bottom = 4.dp),
+                ).padding(bottom = if (floatingPill) 0.dp else 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         iconContent(iconTint)
