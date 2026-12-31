@@ -214,6 +214,7 @@ import com.linleon.reader.core.ui.components.QuietGlassEnvironment
 import com.linleon.reader.core.ui.components.QuietGlassHostKind
 import com.linleon.reader.core.ui.components.QuietGlassLensPill
 import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.QuietGlassTier
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
@@ -4499,12 +4500,17 @@ private fun QuietReaderBottomDrawer(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val showTabRow = showBottomTabBar && bottomControls.isNotEmpty()
+    val isLiquidMode = LocalQuietGlassEnabled.current && liquidGlass
+    val useThemePillAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
     val collapsedBodyHeight = if (showTabRow) COLLAPSED_SCRUBBER_HEIGHT_DP.dp else COLLAPSED_SCRUBBER_MINIMAL_HEIGHT_DP.dp
     val halfBodyHeight = (screenHeight * HALF_DRAWER_RATIO).coerceIn(300.dp, 460.dp)
     val voiceHalfBodyHeight = VOICE_HALF_HEIGHT_DP.dp.coerceAtMost(halfBodyHeight)
     val activeHalfBodyHeight =
         if (activeTab == ReaderDrawerTab.VOICE) voiceHalfBodyHeight else halfBodyHeight
-    val fullBodyHeight = (screenHeight * FULL_DRAWER_RATIO).coerceAtMost((screenHeight - 138.dp).coerceAtLeast(380.dp))
+    val fullBodyHeight =
+        (screenHeight * FULL_DRAWER_RATIO).coerceAtMost(
+            (screenHeight - if (isLiquidMode) 210.dp else 138.dp).coerceAtLeast(320.dp),
+        )
     val collapsedBodyHeightPx = with(density) { collapsedBodyHeight.toPx() }
     val halfBodyHeightPx = with(density) { activeHalfBodyHeight.toPx() }
     val fullBodyHeightPx = with(density) { fullBodyHeight.toPx() }
@@ -4602,13 +4608,102 @@ private fun QuietReaderBottomDrawer(
         }
 
     val bgAlphaScale = hudGhostAlpha.coerceIn(0f, 1f)
-    val useLiquidFloatingBottomPills =
-        LocalQuietGlassEnabled.current &&
-            liquidGlass &&
-            detent == DrawerDetent.COLLAPSED &&
-            !isDragging
-    val useThemePillAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
-    if (useLiquidFloatingBottomPills) {
+    val floatingTabPill: @Composable () -> Unit = {
+        val activeControlIndex =
+            bottomControls.indexOfFirst { item ->
+                when (item) {
+                    ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
+                    ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                    ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
+                    ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
+                    else -> false
+                }
+            }
+        QuietGlassSurface(
+            chrome = chrome,
+            shape = CircleShape,
+            color = chrome.surface,
+            contentColor = chrome.ink,
+            border = BorderStroke(0.5.dp, chrome.borderSubtle),
+            shadowElevation = 12.dp * bgAlphaScale,
+            surfaceAlphaMultiplier = bgAlphaScale,
+            liquidGlass = true,
+            useThemeAppearance = useThemePillAppearance,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+        ) {
+            val pillChrome = chrome.adaptedForQuietGlass()
+            val isBackdropDark = pillChrome.ink.luminance() > 0.5f
+            BoxWithConstraints(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                        .graphicsLayer { alpha = hudGhostAlpha },
+            ) {
+                val slotCount = bottomControls.size.coerceAtLeast(1)
+                val slotWidth = maxWidth / slotCount
+                val slotWidthPx = with(density) { slotWidth.toPx() }
+                if (activeControlIndex >= 0) {
+                    val animatedSlot by animateFloatAsState(
+                        targetValue = activeControlIndex.toFloat(),
+                        animationSpec =
+                            spring(
+                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                            ),
+                        label = "reader floating pill tab index",
+                    )
+                    QuietGlassLensPill(
+                        isBackdropDark = isBackdropDark,
+                        expandProgress = 0f,
+                        accentColor = pillChrome.accent,
+                        modifier =
+                            Modifier
+                                .offset { IntOffset((animatedSlot * slotWidthPx).roundToInt(), 0) }
+                                .width(slotWidth)
+                                .fillMaxHeight(),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    bottomControls.forEach { item ->
+                        val isActive =
+                            when (item) {
+                                ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
+                                ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
+                                ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
+                                ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
+                                ReaderControlItem.BOOKMARK -> isBookmarked
+                                ReaderControlItem.AUTO_SCROLL -> isAutoScrolling
+                                else -> false
+                            }
+                        DrawerTabButton(
+                            active = isActive,
+                            chrome = pillChrome,
+                            floatingPill = true,
+                            onClick = { onTriggerBottomControl(item) },
+                            modifier = Modifier.weight(1f),
+                        ) { tint ->
+                            ReaderControlIcon(
+                                item = item,
+                                isBookmarked = isBookmarked,
+                                tint = tint,
+                                iconSize = 21.dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isLiquidMode && detent == DrawerDetent.COLLAPSED && !isDragging) {
         Column(
             modifier =
                 modifier
@@ -4695,101 +4790,8 @@ private fun QuietReaderBottomDrawer(
                     )
                 }
             }
-
-            // Floating bottom tab pill matching the Library bottom nav bar (borderless QuietGlassLensPill indicator)
             if (showTabRow) {
-                val activeControlIndex =
-                    bottomControls.indexOfFirst { item ->
-                        when (item) {
-                            ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
-                            ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
-                            ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
-                            ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
-                            else -> false
-                        }
-                    }
-                QuietGlassSurface(
-                    chrome = chrome,
-                    shape = CircleShape,
-                    color = chrome.surface,
-                    contentColor = chrome.ink,
-                    border = BorderStroke(0.5.dp, chrome.borderSubtle),
-                    shadowElevation = 12.dp * bgAlphaScale,
-                    surfaceAlphaMultiplier = bgAlphaScale,
-                    liquidGlass = true,
-                    useThemeAppearance = useThemePillAppearance,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                ) {
-                    val pillChrome = chrome.adaptedForQuietGlass()
-                    val isBackdropDark = pillChrome.ink.luminance() > 0.5f
-                    BoxWithConstraints(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
-                                .graphicsLayer { alpha = hudGhostAlpha },
-                    ) {
-                        val slotCount = bottomControls.size.coerceAtLeast(1)
-                        val slotWidth = maxWidth / slotCount
-                        val slotWidthPx = with(density) { slotWidth.toPx() }
-                        if (activeControlIndex >= 0) {
-                            val animatedSlot by animateFloatAsState(
-                                targetValue = activeControlIndex.toFloat(),
-                                animationSpec =
-                                    spring(
-                                        stiffness = Spring.StiffnessMediumLow,
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                    ),
-                                label = "reader floating pill tab index",
-                            )
-                            QuietGlassLensPill(
-                                isBackdropDark = isBackdropDark,
-                                expandProgress = 0f,
-                                accentColor = pillChrome.accent,
-                                modifier =
-                                    Modifier
-                                        .offset { IntOffset((animatedSlot * slotWidthPx).roundToInt(), 0) }
-                                        .width(slotWidth)
-                                        .fillMaxHeight(),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            bottomControls.forEach { item ->
-                                val isActive =
-                                    when (item) {
-                                        ReaderControlItem.CHAPTERS -> activeTab == ReaderDrawerTab.CHAPTERS
-                                        ReaderControlItem.STYLE -> activeTab == ReaderDrawerTab.STYLE
-                                        ReaderControlItem.LIGHTING -> activeTab == ReaderDrawerTab.LIGHTING
-                                        ReaderControlItem.VOICE -> activeTab == ReaderDrawerTab.VOICE
-                                        ReaderControlItem.BOOKMARK -> isBookmarked
-                                        ReaderControlItem.AUTO_SCROLL -> isAutoScrolling
-                                        else -> false
-                                    }
-                                DrawerTabButton(
-                                    active = isActive,
-                                    chrome = pillChrome,
-                                    floatingPill = true,
-                                    onClick = { onTriggerBottomControl(item) },
-                                    modifier = Modifier.weight(1f),
-                                ) { tint ->
-                                    ReaderControlIcon(
-                                        item = item,
-                                        isBookmarked = isBookmarked,
-                                        tint = tint,
-                                        iconSize = 21.dp,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                floatingTabPill()
             }
         }
         return
@@ -4801,31 +4803,7 @@ private fun QuietReaderBottomDrawer(
         } else {
             chrome.surface.copy(alpha = chrome.surface.alpha * bgAlphaScale)
         }
-    QuietGlassSurface(
-        chrome = chrome,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {},
-        shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
-        color = if (surfaceAlpha != null) chrome.surface.copy(alpha = surfaceAlpha) else chrome.surface,
-        contentColor = chrome.ink,
-        lightAlpha = surfaceAlpha ?: 0.72f,
-        darkAlpha = surfaceAlpha ?: 0.68f,
-        blurRadius = blurRadius,
-        sheenStrength = if (depth != null) depth * 1.4f else 1f,
-        surfaceAlphaMultiplier = bgAlphaScale,
-        liquidGlass = liquidGlass,
-        backdropDimAlpha = backdropDimAlpha,
-        tonalElevation = 0.dp,
-        shadowElevation = if (shadow != null) (shadow * 22f).dp else 14.dp,
-        isTextOverlay = true,
-        useThemeAppearance = true,
-    ) {
+    val drawerSheetContent: @Composable BoxScope.() -> Unit = {
         val chrome = chrome.adaptedForQuietGlass()
         val drawerChrome = chrome
         Column(
@@ -4833,7 +4811,13 @@ private fun QuietReaderBottomDrawer(
                 Modifier
                     .fillMaxWidth()
                     .background(innerDrawerBg)
-                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility),
+                    .then(
+                        if (isLiquidMode) {
+                            Modifier
+                        } else {
+                            Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                        },
+                    ),
         ) {
             // Interactive top drag handle (drag UP to expand, DOWN to collapse, tap to cycle)
             Box(
@@ -4931,7 +4915,7 @@ private fun QuietReaderBottomDrawer(
                                                 start = 18.dp,
                                                 end = 18.dp,
                                                 top = 4.dp,
-                                                bottom = if (showTabRow) 6.dp else 14.dp,
+                                                bottom = if (showTabRow && !isLiquidMode) 6.dp else 14.dp,
                                             ),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
@@ -5037,8 +5021,8 @@ private fun QuietReaderBottomDrawer(
                 }
             }
 
-            // Customizable Bottom Tab Bar with smooth horizontally sliding active indicator
-            if (showTabRow) {
+            // Customizable Bottom Tab Bar with smooth horizontally sliding active indicator (Solid / Frosted only)
+            if (showTabRow && !isLiquidMode) {
                 HorizontalDivider(
                     thickness = 1.dp,
                     color = chrome.borderSubtle,
@@ -5118,6 +5102,100 @@ private fun QuietReaderBottomDrawer(
                 }
             }
         }
+    }
+    if (isLiquidMode) {
+        Column(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (surfaceAlpha != null) {
+                QuietGlassSurface(
+                    chrome = chrome,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {},
+                    shape = RoundedCornerShape(28.dp),
+                    color = chrome.surface.copy(alpha = surfaceAlpha),
+                    contentColor = chrome.ink,
+                    border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                    lightAlpha = surfaceAlpha,
+                    darkAlpha = surfaceAlpha,
+                    blurRadius = blurRadius,
+                    sheenStrength = if (depth != null) depth * 1.4f else 1f,
+                    surfaceAlphaMultiplier = bgAlphaScale,
+                    liquidGlass = true,
+                    backdropDimAlpha = backdropDimAlpha,
+                    tonalElevation = 0.dp,
+                    shadowElevation = (if (shadow != null) (shadow * 22f).dp else 16.dp) * bgAlphaScale,
+                    tier = QuietGlassTier.POPUP,
+                    useThemeAppearance = true,
+                    content = drawerSheetContent,
+                )
+            } else {
+                QuietGlassSurface(
+                    chrome = chrome,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {},
+                    shape = RoundedCornerShape(28.dp),
+                    color = chrome.surface,
+                    contentColor = chrome.ink,
+                    border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                    sheenStrength = if (depth != null) depth * 1.4f else 1f,
+                    surfaceAlphaMultiplier = bgAlphaScale,
+                    liquidGlass = true,
+                    backdropDimAlpha = backdropDimAlpha,
+                    tonalElevation = 0.dp,
+                    shadowElevation = (if (shadow != null) (shadow * 22f).dp else 16.dp) * bgAlphaScale,
+                    tier = QuietGlassTier.POPUP,
+                    useThemeAppearance = true,
+                    content = drawerSheetContent,
+                )
+            }
+            if (showTabRow) {
+                floatingTabPill()
+            }
+        }
+    } else {
+        QuietGlassSurface(
+            chrome = chrome,
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {},
+            shape = RoundedCornerShape(topStart = topCornerRadius, topEnd = topCornerRadius),
+            color = if (surfaceAlpha != null) chrome.surface.copy(alpha = surfaceAlpha) else chrome.surface,
+            contentColor = chrome.ink,
+            lightAlpha = surfaceAlpha ?: 0.72f,
+            darkAlpha = surfaceAlpha ?: 0.68f,
+            blurRadius = blurRadius,
+            sheenStrength = if (depth != null) depth * 1.4f else 1f,
+            surfaceAlphaMultiplier = bgAlphaScale,
+            liquidGlass = liquidGlass,
+            backdropDimAlpha = backdropDimAlpha,
+            tonalElevation = 0.dp,
+            shadowElevation = if (shadow != null) (shadow * 22f).dp else 14.dp,
+            isTextOverlay = true,
+            useThemeAppearance = true,
+            content = drawerSheetContent,
+        )
     }
 }
 
