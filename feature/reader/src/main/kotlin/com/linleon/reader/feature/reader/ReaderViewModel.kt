@@ -2083,6 +2083,21 @@ class ReaderViewModel(
         }
     }
 
+    fun confirmAutoDetectedChapters() {
+        val state = _uiState.value
+        val book = state.book
+        val config = state.headingRuleConfig
+        _uiState.update { it.copy(showChaptersFixBanner = false) }
+        if (book != null && book.format.isPlainOrMarkdown && config != null) {
+            launchHeadingChange(
+                save = {
+                    textStructureRepository?.saveRuleConfig(config, initialConfig = config)
+                    config
+                },
+            ) {}
+        }
+    }
+
     fun setCollectionsDialogVisible(visible: Boolean) {
         _uiState.update { it.copy(showCollectionsDialog = visible) }
     }

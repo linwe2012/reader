@@ -110,6 +110,7 @@ fun BookshelfSpineView(
     contextHiddenBookId: String? = null,
     onBookLongPressWithBounds: ((Book, Rect) -> Unit)? = null,
     onRegisterLaunchAnchor: (BookLaunchAnchor) -> Unit = {},
+    topContentPadding: Dp = 0.dp,
 ) {
     val spacing = LocalReaderSpacing.current
     val isDark = LocalReaderIsDark.current
@@ -196,7 +197,7 @@ fun BookshelfSpineView(
         val floatingBarClearance = LocalFloatingBottomBarClearance.current
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = spacing.md, bottom = spacing.md + floatingBarClearance),
+            contentPadding = PaddingValues(top = spacing.md + topContentPadding, bottom = spacing.md + floatingBarClearance),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             itemsIndexed(

@@ -3942,6 +3942,7 @@ class MainActivity : AppCompatActivity() {
                         onSetHeadingRulesVisible = readerViewModel::setHeadingRulesSheetVisible,
                         onDismissNoChaptersPrompt = readerViewModel::dismissNoChaptersPrompt,
                         onDetectChaptersFromPrompt = readerViewModel::openHeadingRulesFromNoChaptersPrompt,
+                        onConfirmChapters = readerViewModel::confirmAutoDetectedChapters,
                         onApplyHeadingConfig = readerViewModel::applyHeadingRuleConfig,
                         onApplySuggestedTitle = readerViewModel::applySuggestedTitle,
                         onUndoHeadingConfig = readerViewModel::undoHeadingRuleConfig,

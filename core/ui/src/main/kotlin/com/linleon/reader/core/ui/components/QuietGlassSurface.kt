@@ -1377,6 +1377,140 @@ fun Modifier.quietLiquidGlassActiveLens(
 }
 
 /**
+ * Floating crystal-clear Liquid Glass capsule styled with the Active Lens tier (`Glass.Clear`),
+ * with live backdrop-adaptive content color so icons and labels stay legible over both bright
+ * and dark content scrolling underneath.
+ */
+@Composable
+fun QuietActiveLensGlassSurface(
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+    shape: CornerBasedShape = CircleShape,
+    alphaScale: Float = 1f,
+    shadowElevation: Dp = 10.dp,
+    adaptiveContentColor: Boolean = true,
+    onAdaptiveContentColorChanged: ((Color) -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val clampedAlpha = alphaScale.coerceIn(0f, 1f)
+    val backdrop = LocalQuietGlassBackdrop.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val styleConfig = LocalQuietGlassConfig.current
+    val rimBrush =
+        diagonalGlassRimBrush(
+            topAlpha = (if (chrome.isDark) 0.44f else 0.90f) * clampedAlpha,
+            midAlpha = (if (chrome.isDark) 0.14f else 0.34f) * clampedAlpha,
+            bottomAlpha = (if (chrome.isDark) 0.30f else 0.66f) * clampedAlpha,
+        )
+    if (backdrop != null && backdrop.isCapturingVitro && policy.allowLiveRefraction && clampedAlpha > 0.01f) {
+        val glassState = rememberGlassEffectState()
+        val reduceMotion = policy.reduceMotion
+        val effHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, 16f) * clampedAlpha
+        val effAmountDp = (styleConfig.liquidLensRefraction * 44f).coerceIn(0f, 36f) * clampedAlpha
+        val effDispersion = (styleConfig.liquidLensDispersion * 0.65f * clampedAlpha).coerceIn(0f, 0.65f)
+        val effHighlight = (styleConfig.liquidLensHighlight * 0.85f * clampedAlpha).coerceIn(0f, 1.25f)
+        val resolvedAppearance =
+            if (adaptiveContentColor) {
+                GlassAppearance.Automatic
+            } else if (chrome.isDark) {
+                GlassAppearance.Dark
+            } else {
+                GlassAppearance.Light
+            }
+        val lensGlass =
+            remember(
+                effHeightDp,
+                effAmountDp,
+                effDispersion,
+                effHighlight,
+                shadowElevation,
+                clampedAlpha,
+                resolvedAppearance,
+            ) {
+                Glass.Clear.copy(
+                    blurRadius = 0.dp,
+                    refractionHeight = effHeightDp.dp,
+                    refractionAmount = effAmountDp.dp,
+                    dispersion = effDispersion,
+                    dimming = 0f,
+                    tint = Color.Unspecified,
+                    highlightIntensity = effHighlight,
+                    shadowRadius = (shadowElevation.value * 1.2f).coerceAtLeast(0f).dp,
+                    shadowOpacity = if (shadowElevation > 0.dp) (0.20f * clampedAlpha).coerceIn(0f, 0.30f) else 0f,
+                    appearance = resolvedAppearance,
+                )
+            }
+        val rawDarkBackdrop =
+            if (adaptiveContentColor) {
+                glassState.contentColor.luminance() > 0.5f
+            } else {
+                chrome.isDark
+            }
+        var debouncedDarkBackdrop by remember(chrome.isDark) { mutableStateOf(chrome.isDark) }
+        LaunchedEffect(rawDarkBackdrop) {
+            if (rawDarkBackdrop != debouncedDarkBackdrop) {
+                delay(260L)
+                debouncedDarkBackdrop = rawDarkBackdrop
+            }
+        }
+        val resolvedInk by animateColorAsState(
+            targetValue = if (debouncedDarkBackdrop) Color(0xFFF6F3EE) else Color(0xFF181614),
+            animationSpec = if (reduceMotion) snap() else tween(durationMillis = 260),
+            label = "quiet_active_lens_adaptive_ink",
+        )
+        LaunchedEffect(resolvedInk) {
+            onAdaptiveContentColorChanged?.invoke(resolvedInk)
+        }
+        Box(
+            modifier =
+                modifier
+                    .then(if (clampedAlpha < 0.999f) Modifier.alpha(clampedAlpha) else Modifier)
+                    .glassEffect(
+                        backdrop = backdrop.vitroBackdrop,
+                        glass = lensGlass,
+                        shape = shape,
+                        state = glassState,
+                    ).border(BorderStroke(1.dp, rimBrush), shape),
+            propagateMinConstraints = true,
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides resolvedInk,
+                LocalQuietGlassContentColor provides resolvedInk,
+                LocalInsideQuietGlassSurface provides true,
+                LocalInsideLiquidGlass provides true,
+            ) {
+                content()
+            }
+        }
+    } else {
+        LaunchedEffect(chrome.ink) {
+            onAdaptiveContentColorChanged?.invoke(chrome.ink)
+        }
+        val topAlpha = (if (chrome.isDark) 0.22f else 0.38f) * clampedAlpha
+        val bottomAlpha = (if (chrome.isDark) 0.06f else 0.10f) * clampedAlpha
+        Box(
+            modifier =
+                modifier
+                    .clip(shape)
+                    .background(
+                        brush =
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        Color.White.copy(alpha = topAlpha),
+                                        Color.White.copy(alpha = bottomAlpha),
+                                    ),
+                            ),
+                        shape = shape,
+                    ).border(BorderStroke(1.dp, rimBrush), shape),
+            propagateMinConstraints = true,
+        ) {
+            content()
+        }
+    }
+}
+
+/**
  * Applies a real Vitro [Glass.Regular] Liquid Glass surface directly against a local
  * [QuietGlassLensBackdropState] (used by in-window floating toolbars like the Reader
  * text-selection toolbar so feature modules don't need a direct Vitro dependency).
