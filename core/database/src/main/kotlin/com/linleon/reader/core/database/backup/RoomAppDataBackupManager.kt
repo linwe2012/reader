@@ -24,7 +24,6 @@ import com.linleon.reader.model.CustomBackgroundTexture
 import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.DownloadState
-import com.linleon.reader.model.LiquidGlassVariant
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.ReaderGestureCodec
 import com.linleon.reader.model.ReaderSettings
@@ -539,7 +538,6 @@ class RoomAppDataBackupManager(
             .put("floatingLightingYFraction", s.sanitizedFloatingLightingYFraction.toDouble())
             .put("readerOverlayBlurEnabled", s.readerOverlayGlassStyle != TtsPlayerGlassStyle.SOLID)
             .put("readerOverlayGlassStyle", s.readerOverlayGlassStyle.name)
-            .put("liquidGlassVariant", s.liquidGlassVariant.name)
             .put("floatingLibraryBottomBar", s.floatingLibraryBottomBar)
             .put("overlayFrostedBlurRadiusDp", s.sanitizedOverlayFrostedBlurRadiusDp.toDouble())
             .put("overlayFrostedDimLevel", s.sanitizedOverlayFrostedDimLevel.toDouble())
@@ -850,7 +848,6 @@ class RoomAppDataBackupManager(
                 o.optFloat("floatingLightingYFraction", base.floatingLightingYFraction).coerceIn(0f, 1f),
             readerOverlayBlurEnabled = resolvedReaderGlassStyle != TtsPlayerGlassStyle.SOLID,
             readerOverlayGlassStyle = resolvedReaderGlassStyle,
-            liquidGlassVariant = LiquidGlassVariant.parse(o.optStringOrNull("liquidGlassVariant")),
             floatingLibraryBottomBar =
                 o.optBoolean("floatingLibraryBottomBar", base.floatingLibraryBottomBar),
             overlayFrostedBlurRadiusDp =

@@ -150,19 +150,17 @@ fun QuietSurface(
     shadowElevation: Dp = role.spec().shadowElevation,
     backdropDimAlpha: Float = 0f,
     useThemeAppearance: Boolean = false,
-    surfaceAlphaMultiplier: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val spec = role.spec()
     if (!spec.useGlass) {
-        val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
         Surface(
             modifier = modifier,
             shape = shape,
-            color = color.copy(alpha = (color.alpha * alphaScale).coerceIn(0f, 1f)),
+            color = color,
             contentColor = contentColor,
             border = border,
-            shadowElevation = shadowElevation * alphaScale,
+            shadowElevation = shadowElevation,
             tonalElevation = 0.dp,
         ) {
             Box(propagateMinConstraints = true, content = content)
@@ -177,7 +175,6 @@ fun QuietSurface(
         contentColor = contentColor,
         border = border,
         shadowElevation = shadowElevation,
-        surfaceAlphaMultiplier = surfaceAlphaMultiplier,
         isTextOverlay = spec.isTextOverlay,
         tier = spec.glassTier,
         backdropDimAlpha = backdropDimAlpha,

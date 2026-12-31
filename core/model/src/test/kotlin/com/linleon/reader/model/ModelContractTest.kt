@@ -325,15 +325,4 @@ class ModelContractTest {
                 ).liveCoverPbr,
         )
     }
-
-    @Test
-    fun liquidGlassVariantParsesDefaultsAndKnownValues() {
-        assertEquals(LiquidGlassVariant.REGULAR, ReaderSettings().liquidGlassVariant)
-        assertEquals(LiquidGlassVariant.REGULAR, LiquidGlassVariant.parse(null))
-        assertEquals(LiquidGlassVariant.REGULAR, LiquidGlassVariant.parse(""))
-        assertEquals(LiquidGlassVariant.REGULAR, LiquidGlassVariant.parse("unknown"))
-        assertEquals(LiquidGlassVariant.REGULAR, LiquidGlassVariant.parse("regular"))
-        assertEquals(LiquidGlassVariant.CLEAR, LiquidGlassVariant.parse("CLEAR"))
-        assertEquals(LiquidGlassVariant.CLEAR, LiquidGlassVariant.parse(" clear "))
-    }
 }

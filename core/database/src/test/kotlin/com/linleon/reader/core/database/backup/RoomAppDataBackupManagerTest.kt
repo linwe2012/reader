@@ -109,7 +109,6 @@ class RoomAppDataBackupManagerTest {
                     scrollBackgroundTextureWithText = true,
                     readerOverlayBlurEnabled = true,
                     readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
-                    liquidGlassVariant = com.linleon.reader.model.LiquidGlassVariant.CLEAR,
                     floatingLibraryBottomBar = true,
                     overlayFrostedBlurRadiusDp = 28f,
                     overlayFrostedDimLevel = 0.22f,
@@ -296,7 +295,6 @@ class RoomAppDataBackupManagerTest {
             assertTrue(restoredSettings.scrollBackgroundTextureWithText)
             assertTrue(restoredSettings.readerOverlayBlurEnabled)
             assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, restoredSettings.readerOverlayGlassStyle)
-            assertEquals(com.linleon.reader.model.LiquidGlassVariant.CLEAR, restoredSettings.liquidGlassVariant)
             assertTrue(restoredSettings.floatingLibraryBottomBar)
             assertEquals(28f, restoredSettings.overlayFrostedBlurRadiusDp, 0.001f)
             assertEquals(0.22f, restoredSettings.overlayFrostedDimLevel, 0.001f)

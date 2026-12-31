@@ -33,7 +33,6 @@ import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibraryCoverRatio
 import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySpineWidth
-import com.linleon.reader.model.LiquidGlassVariant
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.ReaderGestureCodec
@@ -371,7 +370,6 @@ class DataStoreReaderSettingsRepository(
                     .coerceIn(0f, 1f),
             readerOverlayBlurEnabled = resolvedReaderGlassStyle != TtsPlayerGlassStyle.SOLID,
             readerOverlayGlassStyle = resolvedReaderGlassStyle,
-            liquidGlassVariant = LiquidGlassVariant.parse(prefs[KEY_LIQUID_GLASS_VARIANT]),
             floatingLibraryBottomBar =
                 prefs[KEY_FLOATING_LIBRARY_BOTTOM_BAR] ?: defaults.floatingLibraryBottomBar,
             overlayFrostedBlurRadiusDp =
@@ -810,7 +808,6 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_FLOATING_LIGHTING_Y_FRACTION] = settings.sanitizedFloatingLightingYFraction
         prefs[KEY_READER_OVERLAY_BLUR_ENABLED] = settings.readerOverlayGlassStyle != TtsPlayerGlassStyle.SOLID
         prefs[KEY_READER_OVERLAY_GLASS_STYLE] = settings.readerOverlayGlassStyle.name
-        prefs[KEY_LIQUID_GLASS_VARIANT] = settings.liquidGlassVariant.name
         prefs[KEY_FLOATING_LIBRARY_BOTTOM_BAR] = settings.floatingLibraryBottomBar
         prefs[KEY_OVERLAY_FROSTED_BLUR_RADIUS_DP] = settings.sanitizedOverlayFrostedBlurRadiusDp
         prefs[KEY_OVERLAY_FROSTED_DIM_LEVEL] = settings.sanitizedOverlayFrostedDimLevel
@@ -1055,7 +1052,6 @@ class DataStoreReaderSettingsRepository(
         private val KEY_FLOATING_LIGHTING_Y_FRACTION = floatPreferencesKey("floating_lighting_y_fraction")
         private val KEY_READER_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("reader_overlay_blur_enabled")
         private val KEY_READER_OVERLAY_GLASS_STYLE = stringPreferencesKey("reader_overlay_glass_style")
-        private val KEY_LIQUID_GLASS_VARIANT = stringPreferencesKey("liquid_glass_variant")
         private val KEY_FLOATING_LIBRARY_BOTTOM_BAR = booleanPreferencesKey("floating_library_bottom_bar")
         private val KEY_OVERLAY_FROSTED_BLUR_RADIUS_DP = floatPreferencesKey("overlay_frosted_blur_radius_dp")
         private val KEY_OVERLAY_FROSTED_DIM_LEVEL = floatPreferencesKey("overlay_frosted_dim_level")

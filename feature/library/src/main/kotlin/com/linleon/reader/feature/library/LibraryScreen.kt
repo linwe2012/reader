@@ -190,7 +190,6 @@ import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.resolveAdaptiveGlassAccent
 import com.linleon.reader.core.ui.components.resolveQuietGlassDecision
 import com.linleon.reader.core.ui.components.resolveQuietGlassStyleMode
-import com.linleon.reader.core.ui.components.resolveQuietLiquidGlassRecipe
 import com.linleon.reader.core.ui.components.toQuietGlassCapability
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -585,6 +584,7 @@ fun LibraryScreen(
                 val useLiquidHeader = LocalQuietGlassEnabled.current && LocalQuietGlassLiquid.current
                 val libraryHeaderBackdrop = rememberQuietGlassBackdropState()
                 val headerChrome = rememberMaterialQuietChrome()
+                var lensAdaptiveInk by remember(headerChrome.isDark) { mutableStateOf(headerChrome.ink) }
 
                 Scaffold(
                     modifier =
@@ -831,14 +831,9 @@ fun LibraryScreen(
                             )
                         val showPlusIcon = overflowState.showPlusIcon && !isHeaderCollapsed
                         val chrome = headerChrome
-                        var actionLensAdaptiveInk by remember(chrome.ink) { mutableStateOf(chrome.ink) }
-                        val actionIconTint =
-                            if (useLiquidHeader) {
-                                lerp(chrome.ink, actionLensAdaptiveInk, glassPillProgress)
-                            } else {
-                                chrome.ink
-                            }
-                        val useThemeCollectionsAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
+                        val actionIconTint = lerp(chrome.ink, lensAdaptiveInk, glassPillProgress)
+                        val useThemeCollectionsAppearance =
+                            !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
 
                         Surface(
                             color = headerBg.copy(alpha = headerSurfaceAlpha),
@@ -951,7 +946,8 @@ fun LibraryScreen(
                                             shape = CircleShape,
                                             alphaScale = glassPillProgress,
                                             shadowElevation = 10.dp * glassPillProgress,
-                                            onAdaptiveContentColorChanged = { actionLensAdaptiveInk = it },
+                                            adaptiveContentColor = true,
+                                            onAdaptiveContentColorChanged = { lensAdaptiveInk = it },
                                             modifier =
                                                 Modifier
                                                     .align(Alignment.BottomEnd)
@@ -1814,14 +1810,7 @@ private fun CollectionChipsBar(
     val horizontalPad = if (isGlassPill) 8.dp else spacing.md
     val horizontalPadPx = with(density) { horizontalPad.roundToPx() }
     val trailingReservePx = with(density) { trailingReserve.roundToPx() }
-    val isLiquidGlass = LocalQuietGlassEnabled.current && LocalQuietGlassLiquid.current
-    val activePillColor =
-        when {
-            isGlassPill && isLiquidGlass ->
-                resolveQuietLiquidGlassRecipe(LocalQuietGlassConfig.current.liquidVariant, tokens.isDark).selectionFillColor
-            adaptiveInk != null -> chipActiveColor.copy(alpha = 0.20f)
-            else -> tokens.accentSoft
-        }
+    val activePillColor = if (adaptiveInk != null) chipActiveColor.copy(alpha = 0.20f) else tokens.accentSoft
 
     LaunchedEffect(scrollState, chipCount, trailingReservePx) {
         snapshotFlow {
@@ -3382,7 +3371,7 @@ fun LibraryBottomBar(
                     val slotWidthPx = with(density) { slotWidth.toPx() }
                     val restPillAlpha = if (useTopLens) (1f - lensExpand).coerceIn(0f, 1f) else 1f
 
-                    // Base floating glass bar + flat active pill + tab icons/labels
+                    // Base floating glass bar + flat rest pill + tab icons/labels captured for the active lens overlay
                     Box(
                         modifier =
                             Modifier
@@ -3392,6 +3381,7 @@ fun LibraryBottomBar(
                                     enabled = useTopLens && (isLensActive || lensExpand > 0.01f),
                                 ),
                     ) {
+                        val useThemeNavAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
                         QuietGlassSurface(
                             chrome = chrome,
                             shape = CircleShape,
@@ -3399,7 +3389,7 @@ fun LibraryBottomBar(
                             contentColor = chrome.ink,
                             border = BorderStroke(0.5.dp, chrome.borderSubtle),
                             shadowElevation = 14.dp,
-                            useThemeAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance(),
+                            useThemeAppearance = useThemeNavAppearance,
                             modifier = Modifier.matchParentSize(),
                         ) {
                             val currentInk = LocalQuietGlassContentColor.current

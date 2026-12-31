@@ -1455,11 +1455,6 @@
     <string name="glass_studio_preview_frosted_title">磨砂预览</string>
     <string name="glass_studio_preview_frosted_sub">半透明模糊叠加于内容之上</string>
     <string name="glass_studio_preview_card_sub">点击下方标签测试弹性滑块动画与自适应对比度</string>
-    <string name="glass_studio_liquid_variant_title">液态玻璃样式</string>
-    <string name="glass_studio_liquid_variant_regular">标准</string>
-    <string name="glass_studio_liquid_variant_clear">通透</string>
-    <string name="glass_studio_liquid_variant_regular_sub">更强模糊的烟熏中性玻璃，在明亮封面上保持最高可读性。</string>
-    <string name="glass_studio_liquid_variant_clear_sub">背景透光更高、模糊更柔和的轻盈中性玻璃。</string>
     <string name="nav_scan">扫描</string>
     <string name="settings_section_tools_ai">工具与 AI</string>
     <string name="settings_section_data_general">数据与通用</string>

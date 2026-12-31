@@ -51,7 +51,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -99,7 +98,7 @@ internal data class ActiveQuietPopup(
     val id: Any,
     val anchorBoundsInRoot: Rect,
     val chrome: QuietChromeTokens,
-    val backdrop: QuietGlassBackdropState?,
+    val backdrop: QuietGlassBackdropState,
     val styleConfig: QuietGlassStyleConfig,
     val glassEnabled: Boolean,
     val liquidGlass: Boolean,
@@ -461,7 +460,6 @@ fun QuietPopupMenu(
     val glassEnabled = LocalQuietGlassEnabled.current
     val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
     val backdrop = LocalQuietGlassBackdrop.current
-    val testBackdrop = LocalQuietGlassTestBackdropBitmap.current
     val overlayState = LocalQuietPopupOverlay.current
     val styleConfig = LocalQuietGlassConfig.current
     val bottomClearance = LocalFloatingBottomBarClearance.current
@@ -498,14 +496,12 @@ fun QuietPopupMenu(
                 ),
             capability = policy.toQuietGlassCapability(),
         )
-    val useInWindowLiquid =
+    if (
+        menuDecision.effectivePath == QuietGlassEffectivePath.VITRO_LIQUID &&
         overlayState != null &&
-            isLiquid &&
-            (
-                (menuDecision.effectivePath == QuietGlassEffectivePath.VITRO_LIQUID && backdrop != null && backdrop.isCapturingVitro) ||
-                    testBackdrop != null
-            )
-    if (useInWindowLiquid) {
+        backdrop != null &&
+        backdrop.isCapturingVitro
+    ) {
         LaunchedEffect(
             expanded,
             anchorBounds,
@@ -660,7 +656,6 @@ fun QuietPopupMenuItem(
     val resolvedSubtitleColor = if (subtitleColor == Color.Unspecified) effectiveChrome.accent else subtitleColor
     val glassEnabled = LocalQuietGlassEnabled.current
     val isLiquid = glassEnabled && LocalQuietGlassLiquid.current
-    val liquidRecipe = resolveQuietLiquidGlassRecipe(LocalQuietGlassConfig.current.liquidVariant, effectiveChrome.isDark)
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     DropdownMenuItem(
@@ -710,14 +705,10 @@ fun QuietPopupMenuItem(
             modifier
                 .heightIn(min = QUIET_POPUP_MENU_ITEM_MIN_HEIGHT)
                 .padding(horizontal = if (isLiquid) 6.dp else 0.dp)
-                .then(
-                    if (isPressed && isLiquid) {
-                        Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(liquidRecipe.selectionFillColor)
-                    } else {
-                        Modifier
-                    },
+                .quietLiquidGlassActiveLens(
+                    active = isPressed && isLiquid,
+                    shape = RoundedCornerShape(12.dp),
+                    chrome = effectiveChrome,
                 ),
     )
 }

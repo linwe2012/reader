@@ -197,17 +197,6 @@ enum class TtsPlayerGlassStyle {
     LIQUID_GLASS,
 }
 
-/** Global Liquid Glass optical preset: Regular (smoked/high legibility) vs Clear (lighter/higher transmission). */
-enum class LiquidGlassVariant {
-    REGULAR,
-    CLEAR,
-    ;
-
-    companion object {
-        fun parse(raw: String?): LiquidGlassVariant = entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: REGULAR
-    }
-}
-
 /** Reader surface theme presets. */
 enum class ReaderThemePreset {
     LIGHT,
@@ -424,7 +413,6 @@ data class ReaderSettings(
     val floatingLightingYFraction: Float = DEFAULT_FLOATING_LIGHTING_Y_FRACTION,
     val readerOverlayBlurEnabled: Boolean = false,
     val readerOverlayGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.SOLID,
-    val liquidGlassVariant: LiquidGlassVariant = LiquidGlassVariant.REGULAR,
     val floatingLibraryBottomBar: Boolean = false,
     val overlayFrostedBlurRadiusDp: Float = DEFAULT_OVERLAY_FROSTED_BLUR_RADIUS_DP,
     val overlayFrostedDimLevel: Float = DEFAULT_OVERLAY_FROSTED_DIM_LEVEL,

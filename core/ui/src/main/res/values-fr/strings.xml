@@ -1455,11 +1455,6 @@
     <string name="glass_studio_preview_frosted_title">Aperçu dépoli</string>
     <string name="glass_studio_preview_frosted_sub">Flou translucide au-dessus du contenu</string>
     <string name="glass_studio_preview_card_sub">Touchez les onglets ci-dessous pour tester l\'animation et le contraste adaptatif</string>
-    <string name="glass_studio_liquid_variant_title">Style Verre liquide</string>
-    <string name="glass_studio_liquid_variant_regular">Normal</string>
-    <string name="glass_studio_liquid_variant_clear">Clair</string>
-    <string name="glass_studio_liquid_variant_regular_sub">Verre neutre fumé avec un flou plus marqué pour une lisibilité maximale sur les couvertures lumineuses.</string>
-    <string name="glass_studio_liquid_variant_clear_sub">Verre neutre plus léger avec une transmission accrue de l\'arrière-plan et un flou plus doux.</string>
     <string name="nav_scan">Scanner</string>
     <string name="settings_section_tools_ai">Outils et IA</string>
     <string name="settings_section_data_general">Données et général</string>
