@@ -298,6 +298,7 @@ internal fun PageTurnStage(
     onPageCommitted: (Int) -> Unit,
     controllerRef: (PageTurnController?) -> Unit,
     lightConfig: CoverLightConfig = CoverLightConfig(),
+    onPageTurnActiveChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safePageCount = pageCount.coerceAtLeast(1)
@@ -308,10 +309,14 @@ internal fun PageTurnStage(
 
     val latestOnPageCommitted by rememberUpdatedState(onPageCommitted)
     val latestSoundEnabled by rememberUpdatedState(soundEnabled)
+    val latestOnPageTurnActiveChanged by rememberUpdatedState(onPageTurnActiveChanged)
 
     val soundSynth = remember { PageSoundSynthesizer() }
     DisposableEffect(Unit) {
-        onDispose { soundSynth.release() }
+        onDispose {
+            latestOnPageTurnActiveChanged?.invoke(false)
+            soundSynth.release()
+        }
     }
 
     val bitmapCache = remember { ComposePageBitmapCache<Bitmap>(maxEntries = 5) }
@@ -429,6 +434,16 @@ internal fun PageTurnStage(
                 frameTick = nowNanos
             }
         }
+    }
+
+    // Coarse page-turn transition signal so glass chrome can freeze backdrop sampling during
+    // active drag/commit/cancel turns without triggering per-frame recomposition.
+    val isTurnMotionActive =
+        remember(frameTick, animSessionId) {
+            controller.isActive || controller.animMode != PageTurnAnimMode.IDLE || controller.isCatchingUp
+        }
+    LaunchedEffect(isTurnMotionActive) {
+        latestOnPageTurnActiveChanged?.invoke(isTurnMotionActive)
     }
 
     val activeRenderer: PageTurnRenderer? =

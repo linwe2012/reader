@@ -461,16 +461,42 @@ class GazeTrackerEngine(
             val leftOpen = leftEar >= MIN_EYE_ASPECT_RATIO_OPEN && leftH >= 0.004f
             val rightOpen = rightEar >= MIN_EYE_ASPECT_RATIO_OPEN && rightH >= 0.004f
 
-            val leftIrisRatio =
+            // Eye-corner-referenced vertical iris position (roll-invariant and immune to upper-eyelid droop
+            // when looking down) combined with normalized eyelid aperture ratio.
+            val leftCornerDrop =
+                computeCornerReferencedIrisDrop(
+                    outerX = lm[LEFT_EYE_OUTER].x(),
+                    outerY = lm[LEFT_EYE_OUTER].y(),
+                    innerX = lm[LEFT_EYE_INNER].x(),
+                    innerY = lm[LEFT_EYE_INNER].y(),
+                    irisX = lm[LEFT_IRIS_CENTER].x(),
+                    irisY = lm[LEFT_IRIS_CENTER].y(),
+                    eyeWidth = leftW,
+                )
+            val rightCornerDrop =
+                computeCornerReferencedIrisDrop(
+                    outerX = lm[RIGHT_EYE_OUTER].x(),
+                    outerY = lm[RIGHT_EYE_OUTER].y(),
+                    innerX = lm[RIGHT_EYE_INNER].x(),
+                    innerY = lm[RIGHT_EYE_INNER].y(),
+                    irisX = lm[RIGHT_IRIS_CENTER].x(),
+                    irisY = lm[RIGHT_IRIS_CENTER].y(),
+                    eyeWidth = rightW,
+                )
+
+            val leftApertureRatio =
                 ((lm[LEFT_IRIS_CENTER].y() - lm[LEFT_EYE_TOP].y()) / (lm[LEFT_EYE_BOTTOM].y() - lm[LEFT_EYE_TOP].y()).coerceAtLeast(1e-4f))
                     .coerceIn(-0.5f, 1.5f)
-            val rightIrisRatio =
+            val rightApertureRatio =
                 (
                     (lm[RIGHT_IRIS_CENTER].y() - lm[RIGHT_EYE_TOP].y()) /
                         (lm[RIGHT_EYE_BOTTOM].y() - lm[RIGHT_EYE_TOP].y()).coerceAtLeast(1e-4f)
                 ).coerceIn(-0.5f, 1.5f)
 
-            val agreementErr = abs(leftIrisRatio - rightIrisRatio)
+            val leftIrisRatio = leftCornerDrop * 2.2f + leftApertureRatio * 0.45f
+            val rightIrisRatio = rightCornerDrop * 2.2f + rightApertureRatio * 0.45f
+
+            val agreementErr = abs(leftApertureRatio - rightApertureRatio)
             val bothValidAndConsistent = leftOpen && rightOpen && agreementErr <= MAX_EYE_AGREEMENT_ERROR
             val singleEyeValid = (leftOpen xor rightOpen) && max(leftEar, rightEar) >= MIN_EYE_ASPECT_RATIO_OPEN * 1.25f
 
@@ -489,7 +515,10 @@ class GazeTrackerEngine(
                     else -> 0.1f
                 }
 
-            // Decode 3D head pose (pitch, yaw, roll) from MediaPipe's 4x4 column-major facial transform matrix.
+            // Decode 3D head pose (pitch, yaw, roll) from MediaPipe's 4x4 facial transform matrix,
+            // auto-detecting row-major vs column-major layout via translation element magnitudes.
+            // MediaPipe uses right-handed OpenGL axes (+X right, +Y up, +Z toward camera), so nodding
+            // down produces positive rotation around +X (r21 > 0), matching irisVertical's direction.
             // Missing matrix is marked unavailable (never zero-filled).
             val matrix =
                 result
@@ -497,36 +526,11 @@ class GazeTrackerEngine(
                     .orElse(emptyList())
                     .firstOrNull()
                     ?.takeIf { it.size >= 16 }
-            val hasHeadPose: Boolean
-            val pitchRad: Float
-            val yawRad: Float
-            val rollRad: Float
-            if (matrix != null) {
-                val r00 = matrix[0].toDouble()
-                val r10 = matrix[1].toDouble()
-                val r20 = matrix[2].toDouble()
-                val r21 = matrix[6].toDouble()
-                val r22 = matrix[10].toDouble()
-                val p = atan2(-r21, r22).toFloat()
-                val y = asin((-r20).coerceIn(-1.0, 1.0)).toFloat()
-                val r = atan2(r10, r00).toFloat()
-                if (p.isFinite() && y.isFinite() && r.isFinite()) {
-                    hasHeadPose = true
-                    pitchRad = p
-                    yawRad = y
-                    rollRad = r
-                } else {
-                    hasHeadPose = false
-                    pitchRad = 0f
-                    yawRad = 0f
-                    rollRad = 0f
-                }
-            } else {
-                hasHeadPose = false
-                pitchRad = 0f
-                yawRad = 0f
-                rollRad = 0f
-            }
+            val decodedPose = matrix?.let(::decodeHeadPoseRad)
+            val hasHeadPose = decodedPose != null
+            val pitchRad = decodedPose?.first ?: 0f
+            val yawRad = decodedPose?.second ?: 0f
+            val rollRad = decodedPose?.third ?: 0f
 
             // Relative iris diameter & inter-eye separation (rejected when foreshortened or implausible).
             val leftIrisDiam =
@@ -580,8 +584,8 @@ class GazeTrackerEngine(
                     hasFaceCenter = true,
                 )
 
-            // Fused vertical gaze signal (retains head pitch contribution when available).
-            val fusedSignal = irisVertical * 0.65f + (if (hasHeadPose) pitchRad * 1.15f else 0f)
+            // Fused vertical gaze signal: both irisVertical and pitchRad increase when looking downward.
+            val fusedSignal = irisVertical + (if (hasHeadPose) pitchRad * 0.95f else 0f)
             return GazeFrameSample(
                 rawSignal = fusedSignal,
                 faceDetected = true,
@@ -605,6 +609,67 @@ class GazeTrackerEngine(
                 cropAspectRatio = cropAspectRatio,
                 frontCameraMirrored = frontCameraMirrored,
             )
+        }
+
+        /**
+         * Projects the iris center onto the downward normal of the bone-anchored eye-corner axis
+         * (normalized by eye width). Positive values mean looking down; roll-invariant and immune
+         * to upper-eyelid droop cancelling vertical iris motion.
+         */
+        internal fun computeCornerReferencedIrisDrop(
+            outerX: Float,
+            outerY: Float,
+            innerX: Float,
+            innerY: Float,
+            irisX: Float,
+            irisY: Float,
+            eyeWidth: Float,
+        ): Float {
+            val safeWidth = eyeWidth.coerceAtLeast(1e-4f)
+            val leftX: Float
+            val leftY: Float
+            val rightX: Float
+            val rightY: Float
+            if (outerX <= innerX) {
+                leftX = outerX
+                leftY = outerY
+                rightX = innerX
+                rightY = innerY
+            } else {
+                leftX = innerX
+                leftY = innerY
+                rightX = outerX
+                rightY = outerY
+            }
+            val ux = (rightX - leftX) / safeWidth
+            val uy = (rightY - leftY) / safeWidth
+            // Downward unit normal in upright display coordinates (+X right, +Y down).
+            val vx = -uy
+            val vy = ux
+            val midX = (leftX + rightX) * 0.5f
+            val midY = (leftY + rightY) * 0.5f
+            return (((irisX - midX) * vx + (irisY - midY) * vy) / safeWidth).coerceIn(-0.6f, 0.6f)
+        }
+
+        /**
+         * Decodes `(pitchRad, yawRad, rollRad)` from a 4x4 facial transformation matrix,
+         * auto-detecting row-major vs column-major storage via translation components.
+         * Positive pitch corresponds to nodding downward toward the bottom of the screen.
+         */
+        internal fun decodeHeadPoseRad(matrix: FloatArray): Triple<Float, Float, Float>? {
+            if (matrix.size < 16) return null
+            val rowTrans = abs(matrix[3]) + abs(matrix[7]) + abs(matrix[11])
+            val colTrans = abs(matrix[12]) + abs(matrix[13]) + abs(matrix[14])
+            val isRowMajor = rowTrans > colTrans
+            val r00 = matrix[0].toDouble()
+            val r10 = (if (isRowMajor) matrix[4] else matrix[1]).toDouble()
+            val r20 = (if (isRowMajor) matrix[8] else matrix[2]).toDouble()
+            val r21 = (if (isRowMajor) matrix[9] else matrix[6]).toDouble()
+            val r22 = matrix[10].toDouble()
+            val p = atan2(r21, r22).toFloat()
+            val y = asin((-r20).coerceIn(-1.0, 1.0)).toFloat()
+            val r = atan2(r10, r00).toFloat()
+            return if (p.isFinite() && y.isFinite() && r.isFinite()) Triple(p, y, r) else null
         }
 
         private fun readDisplayRotationDegrees(context: Context): Int =

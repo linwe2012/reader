@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -70,6 +72,7 @@ import io.github.itshedimisawi.vitro.glassEffect
 import io.github.itshedimisawi.vitro.rememberGlassBackdrop
 import io.github.itshedimisawi.vitro.rememberGlassEffectState
 import kotlinx.coroutines.delay
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Whether the current reader overlay scope should render with Gaussian blur and translucent glass. */
@@ -168,7 +171,7 @@ data class QuietGlassStyleConfig(
     val liquidCornerRadiusDp: Float = 24f,
     val liquidLargeBlurRadiusDp: Float = 10f,
     val liquidLargeDimLevel: Float = 0.18f,
-    val liquidLargeTransparency: Float = 0.80f,
+    val liquidLargeTransparency: Float = 0.64f,
     val liquidLargeRefractionHeightDp: Float = 10f,
     val liquidLargeRefraction: Float = 0.66f,
     val liquidLargeDispersion: Float = 0.0f,
@@ -375,84 +378,160 @@ fun resolveAdaptiveGlassAccent(
     )
 }
 
-/** Holds the recorded frosted [GraphicsLayer], Vitro [GlassBackdrop], and root-space origin. */
+/**
+ * Holds lazily allocated frosted [GraphicsLayer], Vitro [GlassBackdrop], and root-space origin.
+ * Allocates zero GPU layers or Vitro backdrops until a capture modifier is actively enabled.
+ */
 @Stable
-class QuietGlassBackdropState(
-    val layer: GraphicsLayer,
-    val vitroBackdrop: GlassBackdrop,
-) {
+class QuietGlassBackdropState {
+    var layer: GraphicsLayer? by mutableStateOf(null)
+        internal set
+    var vitroBackdrop: GlassBackdrop? by mutableStateOf(null)
+        internal set
     var originInRoot by mutableStateOf(Offset.Zero)
     var isCapturingVitro by mutableStateOf(false)
     var isCapturingFrosted by mutableStateOf(false)
 }
 
-/** Creates and remembers a [QuietGlassBackdropState] for live in-window frosted and liquid glass. */
+/**
+ * Creates and remembers a lazy [QuietGlassBackdropState] for live in-window frosted and liquid glass.
+ * Performs zero [GraphicsLayer] or [GlassBackdrop] allocations until capture is enabled.
+ */
 @Composable
-fun rememberQuietGlassBackdropState(): QuietGlassBackdropState {
-    val layer = rememberGraphicsLayer()
-    val vitroBackdrop = rememberGlassBackdrop()
-    return remember(layer, vitroBackdrop) { QuietGlassBackdropState(layer, vitroBackdrop) }
-}
+fun rememberQuietGlassBackdropState(): QuietGlassBackdropState = remember { QuietGlassBackdropState() }
 
-/** Holds a dedicated Vitro [GlassBackdrop] for a floating optical Liquid Glass lens overlay (e.g. tab bar droplet). */
+/**
+ * Holds a lazily allocated Vitro [GlassBackdrop] for a floating optical Liquid Glass lens overlay
+ * (e.g. tab bar droplet or control thumb). Allocates zero GPU resources while inactive.
+ */
 @Stable
-class QuietGlassLensBackdropState internal constructor(
-    internal val vitroBackdrop: GlassBackdrop,
-)
-
-/** Creates and remembers a [QuietGlassLensBackdropState] for capturing a bar and its icons beneath a Liquid Glass lens. */
-@Composable
-fun rememberQuietGlassLensBackdrop(): QuietGlassLensBackdropState {
-    val vitroBackdrop = rememberGlassBackdrop()
-    return remember(vitroBackdrop) { QuietGlassLensBackdropState(vitroBackdrop) }
+class QuietGlassLensBackdropState internal constructor() {
+    internal var vitroBackdrop: GlassBackdrop? by mutableStateOf(null)
+    var isCapturing by mutableStateOf(false)
+        internal set
 }
 
-/** Records the composable subtree into [state] so a top-layer [QuietGlassLensPill] can refract it live. */
+/** Creates and remembers a lazy [QuietGlassLensBackdropState] with zero eager GPU allocation. */
+@Composable
+fun rememberQuietGlassLensBackdrop(): QuietGlassLensBackdropState = remember { QuietGlassLensBackdropState() }
+
+/**
+ * Records the composable subtree into [state] when [enabled] is true so a top-layer
+ * [QuietGlassLensPill] or active lens can refract it live. Returns `this` immediately with zero
+ * composition or allocation cost when [enabled] is false.
+ */
 fun Modifier.captureQuietGlassLensBackdrop(
     state: QuietGlassLensBackdropState,
     enabled: Boolean,
-): Modifier = if (enabled) this.glassBackdrop(state.vitroBackdrop) else this
+): Modifier {
+    if (!enabled) return this
+    return this.composed {
+        val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+        if (envFrozen) return@composed this
+        val allocatedVitro = rememberGlassBackdrop()
+        remember(allocatedVitro) {
+            QuietGlassDiagnostics.recordVitroBackdropAllocation()
+            true
+        }
+        DisposableEffect(state, allocatedVitro) {
+            state.vitroBackdrop = allocatedVitro
+            state.isCapturing = true
+            onDispose {
+                state.isCapturing = false
+                if (state.vitroBackdrop === allocatedVitro) {
+                    state.vitroBackdrop = null
+                }
+            }
+        }
+        QuietGlassDiagnostics.recordVitroCaptureRecord()
+        this.glassBackdrop(allocatedVitro)
+    }
+}
 
 /**
- * Records the reader content layer into [state] when [enabled] is true so sibling overlays can
- * composite a live frosted Gaussian blur and/or real Vitro Liquid Glass backdrop behind their surfaces.
+ * Records the content layer into [state] when [enabled] is true so sibling overlays can composite
+ * a live frosted Gaussian blur and/or real Vitro Liquid Glass backdrop behind their surfaces.
  * Place this modifier *before* `.background(...)` when [captureVitro] is true so Vitro captures the
  * background color as well as foreground content.
+ *
+ * Returns `this` immediately with zero composition or GPU allocation cost when disabled.
+ * When [freezeSampling] (or [QuietGlassEnvironment.isMotionFrozen]) is true, suppresses new
+ * backdrop recording during active transitions without tearing down the layout tree.
  */
 fun Modifier.captureQuietGlassBackdrop(
     state: QuietGlassBackdropState,
     enabled: Boolean,
     captureVitro: Boolean = false,
     captureFrosted: Boolean = !captureVitro,
-): Modifier =
-    this.composed {
-        val activeVitro = enabled && captureVitro
+    freezeSampling: Boolean = false,
+): Modifier {
+    if (!enabled || (!captureVitro && !captureFrosted)) return this
+    return this.composed {
+        val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+        val isFrozen = freezeSampling || envFrozen
+        val activeVitro = enabled && captureVitro && !isFrozen
         val activeFrosted = enabled && captureFrosted
-        DisposableEffect(state, activeVitro, activeFrosted) {
-            state.isCapturingVitro = activeVitro
-            state.isCapturingFrosted = activeFrosted
+        val allocatedVitro =
+            if (activeVitro) {
+                rememberGlassBackdrop().also { backdrop ->
+                    remember(backdrop) {
+                        QuietGlassDiagnostics.recordVitroBackdropAllocation()
+                    }
+                }
+            } else {
+                null
+            }
+        val allocatedLayer =
+            if (activeFrosted) {
+                rememberGraphicsLayer().also { layer ->
+                    remember(layer) {
+                        QuietGlassDiagnostics.recordFrostedLayerAllocation()
+                    }
+                }
+            } else {
+                null
+            }
+        DisposableEffect(state, allocatedVitro, allocatedLayer, activeVitro, activeFrosted) {
+            state.vitroBackdrop = allocatedVitro
+            state.layer = allocatedLayer
+            state.isCapturingVitro = activeVitro && allocatedVitro != null
+            state.isCapturingFrosted = activeFrosted && allocatedLayer != null
             onDispose {
                 state.isCapturingVitro = false
                 state.isCapturingFrosted = false
+                if (state.vitroBackdrop === allocatedVitro) {
+                    state.vitroBackdrop = null
+                }
+                if (state.layer === allocatedLayer) {
+                    state.layer = null
+                }
             }
         }
-        if (!activeVitro && !activeFrosted) return@composed this
-        val withVitro = if (activeVitro) this.glassBackdrop(state.vitroBackdrop) else this
-        if (!activeFrosted) return@composed withVitro
+        if (allocatedVitro == null && allocatedLayer == null) return@composed this
+        val withVitro =
+            if (allocatedVitro != null) {
+                QuietGlassDiagnostics.recordVitroCaptureRecord()
+                this.glassBackdrop(allocatedVitro)
+            } else {
+                this
+            }
+        if (allocatedLayer == null) return@composed withVitro
         withVitro
             .onGloballyPositioned { coords ->
                 state.originInRoot = coords.positionInRoot()
             }.drawWithContent {
-                if (size.width >= 1f && size.height >= 1f) {
-                    state.layer.record {
+                if (!isFrozen && size.width >= 1f && size.height >= 1f) {
+                    allocatedLayer.record {
                         this@drawWithContent.drawContent()
                     }
-                    drawLayer(state.layer)
+                    QuietGlassDiagnostics.recordFrostedCaptureRecord()
+                    drawLayer(allocatedLayer)
                 } else {
                     drawContent()
                 }
             }
     }
+}
 
 /** Returns a translucent container tint when [enabled] is true, or [baseColor] unchanged when false. */
 fun quietGlassContainerColor(
@@ -561,8 +640,9 @@ fun Modifier.quietGlassBackground(
         val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
         val density = LocalDensity.current
         val blurRadiusPx = remember(blurRadius, density) { with(density) { blurRadius.toPx() } }
+        val frostedSourceLayer = backdrop?.takeIf { it.isCapturingFrosted }?.layer
         val blurLayer =
-            if (policy.allowLiveBlur && backdrop != null) {
+            if (policy.allowLiveBlur && frostedSourceLayer != null) {
                 rememberGraphicsLayer()
             } else {
                 null
@@ -668,10 +748,11 @@ fun Modifier.quietGlassBackground(
                     alphaScale > 0.01f &&
                     policy.allowLiveBlur &&
                     backdrop != null &&
+                    frostedSourceLayer != null &&
                     blurLayer != null &&
                     size.width >= 1f &&
                     size.height >= 1f &&
-                    backdrop.layer.size != IntSize.Zero
+                    frostedSourceLayer.size != IntSize.Zero
                 ) {
                     val dx = -(myOriginInRoot.x - backdrop.originInRoot.x)
                     val dy = -(myOriginInRoot.y - backdrop.originInRoot.y)
@@ -691,7 +772,7 @@ fun Modifier.quietGlassBackground(
                         size = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
                     ) {
                         translate(left = dx, top = dy) {
-                            drawLayer(backdrop.layer)
+                            drawLayer(frostedSourceLayer)
                         }
                     }
                     drawLayer(blurLayer)
@@ -794,8 +875,18 @@ fun QuietGlassSurface(
                 }
             }
         }
-    } else if (liquidGlass && backdrop != null && backdrop.isCapturingVitro && policy.allowLiveRefraction) {
+    } else if (
+        liquidGlass &&
+        backdrop != null &&
+        backdrop.isCapturingVitro &&
+        backdrop.vitroBackdrop != null &&
+        policy.allowLiveRefraction &&
+        LocalQuietGlassEnvironment.current?.isMotionFrozen != true
+    ) {
+        val activeVitroBackdrop = backdrop.vitroBackdrop!!
         val styleConfig = LocalQuietGlassConfig.current
+        val density = LocalDensity.current
+        var surfaceSizePx by remember { mutableStateOf(IntSize.Zero) }
         CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
             val glassState = rememberGlassEffectState()
             val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(0.dp)
@@ -841,7 +932,7 @@ fun QuietGlassSurface(
                         (1f - styleConfig.liquidTransparency).coerceIn(0f, 0.95f) * alphaScale
                 }
             val effectiveShadow = shadowElevation * alphaScale
-            val refractionHeightDp =
+            val rawRefractionHeightDp =
                 when (effectiveTier) {
                     QuietGlassTier.POPUP -> styleConfig.liquidPopupRefractionHeightDp
                     QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefractionHeightDp
@@ -853,6 +944,26 @@ fun QuietGlassSurface(
                     QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefraction
                     QuietGlassTier.REGULAR -> styleConfig.liquidRefraction
                 }.coerceIn(0f, 1f)
+            val rawRefractionAmountDp = (refractionNorm * 36f).coerceIn(0f, 36f)
+            val geometry =
+                remember(surfaceSizePx, cornerShape, density, rawRefractionHeightDp, rawRefractionAmountDp) {
+                    if (surfaceSizePx.width > 0 && surfaceSizePx.height > 0) {
+                        val sizeF = Size(surfaceSizePx.width.toFloat(), surfaceSizePx.height.toFloat())
+                        val shortSideDp = with(density) { min(surfaceSizePx.width, surfaceSizePx.height).toDp().value }
+                        val cornerPx = cornerShape.topStart.toPx(sizeF, density)
+                        val cornerDp = with(density) { cornerPx.toDp().value }
+                        computeQuietGlassGeometry(
+                            shortSideDp = shortSideDp,
+                            cornerRadiusDp = cornerDp,
+                            requestedRefractionHeightDp = rawRefractionHeightDp,
+                            requestedRefractionAmountDp = rawRefractionAmountDp,
+                        )
+                    } else {
+                        null
+                    }
+                }
+            val refractionHeightDp = geometry?.refractionHeightDp ?: rawRefractionHeightDp
+            val refractionAmountDp = geometry?.refractionAmountDp ?: rawRefractionAmountDp
             val dispersionNorm =
                 when (effectiveTier) {
                     QuietGlassTier.POPUP -> styleConfig.liquidPopupDispersion
@@ -866,8 +977,13 @@ fun QuietGlassSurface(
                     QuietGlassTier.REGULAR -> styleConfig.liquidHighlight
                 }.coerceIn(0f, 1.5f)
             val reduceMotion = policy.reduceMotion
+            val lockThemePolarity =
+                useThemeAppearance ||
+                    effectiveTier == QuietGlassTier.LARGE_AREA ||
+                    effectiveTier == QuietGlassTier.POPUP ||
+                    reduceMotion
             val resolvedAppearance =
-                if (useThemeAppearance) {
+                if (lockThemePolarity) {
                     if (chrome.isDark) GlassAppearance.Dark else GlassAppearance.Light
                 } else {
                     GlassAppearance.Automatic
@@ -882,7 +998,7 @@ fun QuietGlassSurface(
                     effectiveShadow,
                     alphaScale,
                     refractionHeightDp,
-                    refractionNorm,
+                    refractionAmountDp,
                     dispersionNorm,
                     highlightBase,
                     reduceMotion,
@@ -891,7 +1007,7 @@ fun QuietGlassSurface(
                     Glass.Regular.copy(
                         blurRadius = baseBlurDp.coerceIn(0f, 40f).dp,
                         refractionHeight = refractionHeightDp.dp,
-                        refractionAmount = (refractionNorm * 36f).coerceIn(0f, 36f).dp,
+                        refractionAmount = refractionAmountDp.dp,
                         dispersion = (dispersionNorm * 0.6f).coerceIn(0f, 0.6f),
                         dimming = effectiveDimAlpha,
                         tint = if (glassTintAlpha > 0.01f) tintSource.copy(alpha = glassTintAlpha) else Color.Unspecified,
@@ -906,28 +1022,33 @@ fun QuietGlassSurface(
             val rawDarkBackdrop =
                 when {
                     effectiveDimAlpha >= 0.35f -> true
-                    useThemeAppearance -> chrome.isDark
-                    effectiveTier == QuietGlassTier.POPUP && glassTintAlpha >= 0.42f -> tintSource.luminance() < 0.5f
-                    else -> glassState.contentColor.luminance() > 0.5f
+                    lockThemePolarity -> chrome.isDark
+                    else -> {
+                        QuietGlassDiagnostics.recordAdaptiveSample()
+                        glassState.contentColor.luminance() > 0.5f
+                    }
                 }
             var debouncedDarkBackdrop by remember(chrome.isDark) { mutableStateOf(chrome.isDark) }
-            LaunchedEffect(rawDarkBackdrop) {
-                if (rawDarkBackdrop != debouncedDarkBackdrop) {
+            LaunchedEffect(rawDarkBackdrop, lockThemePolarity) {
+                if (lockThemePolarity) {
+                    debouncedDarkBackdrop = rawDarkBackdrop
+                } else if (rawDarkBackdrop != debouncedDarkBackdrop) {
                     delay(420L)
                     debouncedDarkBackdrop = rawDarkBackdrop
                 }
             }
             val adaptiveContentColor by animateColorAsState(
                 targetValue = if (debouncedDarkBackdrop) Color(0xFFF6F3EE) else Color(0xFF181614),
-                animationSpec = if (reduceMotion) snap() else tween(durationMillis = 380),
+                animationSpec = if (reduceMotion || lockThemePolarity) snap() else tween(durationMillis = 380),
                 label = "quiet_glass_adaptive_ink",
             )
             Box(
                 modifier =
                     modifier
+                        .onSizeChanged { surfaceSizePx = it }
                         .then(if (alphaScale < 0.999f) Modifier.alpha(alphaScale) else Modifier)
                         .glassEffect(
-                            backdrop = backdrop.vitroBackdrop,
+                            backdrop = activeVitroBackdrop,
                             glass = glassConfig,
                             shape = cornerShape,
                             state = glassState,
@@ -1034,12 +1155,15 @@ fun QuietGlassLensPill(
     maxRefractionAmountDp: Float = 24f,
 ) {
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val expand = if (policy.reduceMotion) 0f else expandProgress.coerceIn(0f, 1f)
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val expand = if (policy.reduceMotion || envFrozen) 0f else expandProgress.coerceIn(0f, 1f)
     val backdrop = LocalQuietGlassBackdrop.current
     val effectiveVitroBackdrop =
-        lensBackdrop?.vitroBackdrop ?: backdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
+        lensBackdrop?.takeIf { it.isCapturing }?.vitroBackdrop
+            ?: backdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
     if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.01f) {
+        QuietGlassDiagnostics.recordLensPass()
         val lensHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp)
         val lensRefractionNorm = styleConfig.liquidLensRefraction.coerceIn(0f, 1f)
         val lensDispersionNorm = styleConfig.liquidLensDispersion.coerceIn(0f, 1f)
@@ -1145,11 +1269,26 @@ fun ApplyGlassWindowBlur(
     isLargeArea: Boolean = true,
     isPopup: Boolean = false,
 ) {
-    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val isLiquid = LocalQuietGlassLiquid.current
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val decision =
+        resolveQuietGlassDecision(
+            request =
+                QuietGlassConsumerRequest(
+                    role = if (isPopup) QuietMaterialRole.MODAL_DIALOG else QuietMaterialRole.LARGE_PANEL,
+                    style = resolveQuietGlassStyleMode(glassEnabled = enabled, liquidGlass = isLiquid),
+                    hostKind = QuietGlassHostKind.DIALOG_WINDOW,
+                    visible = enabled,
+                ),
+            capability = policy.toQuietGlassCapability(),
+        )
+    val allowBlur = decision.needsWindowBlur
     val styleConfig = LocalQuietGlassConfig.current
     val resolvedBlurRadius =
-        if (blurRadius != Dp.Unspecified) {
+        if (!allowBlur) {
+            0.dp
+        } else if (blurRadius != Dp.Unspecified) {
             blurRadius
         } else if (isLiquid) {
             val rawDp =
@@ -1165,11 +1304,16 @@ fun ApplyGlassWindowBlur(
     val view = LocalView.current
     val density = LocalDensity.current
     val blurPx = remember(resolvedBlurRadius, density) { with(density) { resolvedBlurRadius.toPx().roundToInt() } }
-    DisposableEffect(view, enabled, blurPx) {
+    DisposableEffect(view, allowBlur, blurPx) {
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window
         if (dialogWindow != null) {
             dialogWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            dialogWindow.setBackgroundBlurRadius(blurPx)
+            if (allowBlur && blurPx > 0) {
+                QuietGlassDiagnostics.recordWindowBlurRequest()
+                dialogWindow.setBackgroundBlurRadius(blurPx)
+            } else {
+                dialogWindow.setBackgroundBlurRadius(0)
+            }
         }
         onDispose {
             if (dialogWindow != null) {
@@ -1316,12 +1460,14 @@ fun Modifier.quietLiquidGlassActiveLens(
     maxRefractionAmountDp: Float = 36f,
     expandProgress: Float = 1f,
 ): Modifier {
-    val expand = expandProgress.coerceIn(0f, 1f)
+    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val expand = if (policy.reduceMotion || envFrozen) 0f else expandProgress.coerceIn(0f, 1f)
     if (!active || expand <= 0.01f) return this
     val outerBackdrop = LocalQuietGlassBackdrop.current
     val effectiveVitroBackdrop =
-        lensBackdrop?.vitroBackdrop ?: outerBackdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
-    val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+        lensBackdrop?.takeIf { it.isCapturing }?.vitroBackdrop
+            ?: outerBackdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
     val rimBrush =
         diagonalGlassRimBrush(
@@ -1330,6 +1476,7 @@ fun Modifier.quietLiquidGlassActiveLens(
             bottomAlpha = (if (isDark) 0.30f else 0.66f) * expand,
         )
     if (effectiveVitroBackdrop != null && policy.allowLiveRefraction) {
+        QuietGlassDiagnostics.recordLensPass()
         val glassState = rememberGlassEffectState()
         val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
         val effHeightDp = (styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp) * expand)
@@ -1402,15 +1549,19 @@ fun QuietActiveLensGlassSurface(
             midAlpha = (if (chrome.isDark) 0.14f else 0.34f) * clampedAlpha,
             bottomAlpha = (if (chrome.isDark) 0.30f else 0.66f) * clampedAlpha,
         )
-    if (backdrop != null && backdrop.isCapturingVitro && policy.allowLiveRefraction && clampedAlpha > 0.01f) {
+    val activeVitroBackdrop = backdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    if (activeVitroBackdrop != null && policy.allowLiveRefraction && !envFrozen && clampedAlpha > 0.01f) {
+        QuietGlassDiagnostics.recordLensPass()
         val glassState = rememberGlassEffectState()
         val reduceMotion = policy.reduceMotion
         val effHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, 16f) * clampedAlpha
         val effAmountDp = (styleConfig.liquidLensRefraction * 44f).coerceIn(0f, 36f) * clampedAlpha
         val effDispersion = (styleConfig.liquidLensDispersion * 0.65f * clampedAlpha).coerceIn(0f, 0.65f)
         val effHighlight = (styleConfig.liquidLensHighlight * 0.85f * clampedAlpha).coerceIn(0f, 1.25f)
+        val allowAdaptive = adaptiveContentColor && !reduceMotion
         val resolvedAppearance =
-            if (adaptiveContentColor) {
+            if (allowAdaptive) {
                 GlassAppearance.Automatic
             } else if (chrome.isDark) {
                 GlassAppearance.Dark
@@ -1441,14 +1592,17 @@ fun QuietActiveLensGlassSurface(
                 )
             }
         val rawDarkBackdrop =
-            if (adaptiveContentColor) {
+            if (allowAdaptive) {
+                QuietGlassDiagnostics.recordAdaptiveSample()
                 glassState.contentColor.luminance() > 0.5f
             } else {
                 chrome.isDark
             }
         var debouncedDarkBackdrop by remember(chrome.isDark) { mutableStateOf(chrome.isDark) }
-        LaunchedEffect(rawDarkBackdrop) {
-            if (rawDarkBackdrop != debouncedDarkBackdrop) {
+        LaunchedEffect(rawDarkBackdrop, allowAdaptive) {
+            if (!allowAdaptive) {
+                debouncedDarkBackdrop = chrome.isDark
+            } else if (rawDarkBackdrop != debouncedDarkBackdrop) {
                 delay(260L)
                 debouncedDarkBackdrop = rawDarkBackdrop
             }
@@ -1466,7 +1620,7 @@ fun QuietActiveLensGlassSurface(
                 modifier
                     .then(if (clampedAlpha < 0.999f) Modifier.alpha(clampedAlpha) else Modifier)
                     .glassEffect(
-                        backdrop = backdrop.vitroBackdrop,
+                        backdrop = activeVitroBackdrop,
                         glass = lensGlass,
                         shape = shape,
                         state = glassState,
@@ -1523,6 +1677,7 @@ fun Modifier.quietLiquidGlassLensBackdropPanel(
     isDark: Boolean,
     shadowRadius: Dp = 12.dp,
 ): Modifier {
+    val activeVitroBackdrop = backdrop.takeIf { it.isCapturing }?.vitroBackdrop ?: return this.background(surfaceColor, shape)
     val styleConfig = LocalQuietGlassConfig.current
     val glassState = rememberGlassEffectState()
     val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
@@ -1544,7 +1699,7 @@ fun Modifier.quietLiquidGlassLensBackdropPanel(
             )
         }
     return this.glassEffect(
-        backdrop = backdrop.vitroBackdrop,
+        backdrop = activeVitroBackdrop,
         glass = panelGlass,
         shape = shape,
         state = glassState,
@@ -1565,7 +1720,41 @@ fun Modifier.quietClearLiquidGlassPanel(
     highlightScale: Float = 1f,
     dimming: Float = 0f,
 ): Modifier {
+    val activeVitroBackdrop = backdrop.takeIf { it.isCapturing }?.vitroBackdrop
     val styleConfig = LocalQuietGlassConfig.current
+    val rimBrush =
+        remember(isDark, highlightScale) {
+            if (isDark) {
+                diagonalGlassRimBrush(
+                    topAlpha = (0.34f * highlightScale).coerceIn(0f, 0.65f),
+                    midAlpha = (0.10f * highlightScale).coerceIn(0f, 0.30f),
+                    bottomAlpha = (0.22f * highlightScale).coerceIn(0f, 0.50f),
+                )
+            } else {
+                diagonalGlassRimBrush(
+                    topAlpha = (0.62f * highlightScale).coerceIn(0f, 0.82f),
+                    midAlpha = (0.20f * highlightScale).coerceIn(0f, 0.42f),
+                    bottomAlpha = (0.38f * highlightScale).coerceIn(0f, 0.60f),
+                )
+            }
+        }
+    val glossBrush =
+        remember(isDark) {
+            Brush.verticalGradient(
+                colorStops =
+                    arrayOf(
+                        0.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.14f),
+                        0.28f to Color.White.copy(alpha = if (isDark) 0.015f else 0.03f),
+                        0.72f to Color.Transparent,
+                        1.0f to Color.White.copy(alpha = if (isDark) 0.03f else 0.06f),
+                    ),
+            )
+        }
+    if (activeVitroBackdrop == null) {
+        return this
+            .background(glossBrush, shape)
+            .border(BorderStroke(1.dp, rimBrush), shape)
+    }
     val glassState = rememberGlassEffectState()
     val glassAppearance = if (isDark) GlassAppearance.Dark else GlassAppearance.Light
     val refractionHeightDp = styleConfig.liquidLargeRefractionHeightDp.coerceIn(12f, 24f)
@@ -1596,37 +1785,9 @@ fun Modifier.quietClearLiquidGlassPanel(
                 appearance = glassAppearance,
             )
         }
-    val rimBrush =
-        remember(isDark, highlightScale) {
-            if (isDark) {
-                diagonalGlassRimBrush(
-                    topAlpha = (0.34f * highlightScale).coerceIn(0f, 0.65f),
-                    midAlpha = (0.10f * highlightScale).coerceIn(0f, 0.30f),
-                    bottomAlpha = (0.22f * highlightScale).coerceIn(0f, 0.50f),
-                )
-            } else {
-                diagonalGlassRimBrush(
-                    topAlpha = (0.62f * highlightScale).coerceIn(0f, 0.82f),
-                    midAlpha = (0.20f * highlightScale).coerceIn(0f, 0.42f),
-                    bottomAlpha = (0.38f * highlightScale).coerceIn(0f, 0.60f),
-                )
-            }
-        }
-    val glossBrush =
-        remember(isDark) {
-            Brush.verticalGradient(
-                colorStops =
-                    arrayOf(
-                        0.0f to Color.White.copy(alpha = if (isDark) 0.06f else 0.14f),
-                        0.28f to Color.White.copy(alpha = if (isDark) 0.015f else 0.03f),
-                        0.72f to Color.Transparent,
-                        1.0f to Color.White.copy(alpha = if (isDark) 0.03f else 0.06f),
-                    ),
-            )
-        }
     return this
         .glassEffect(
-            backdrop = backdrop.vitroBackdrop,
+            backdrop = activeVitroBackdrop,
             glass = panelGlass,
             shape = shape,
             state = glassState,

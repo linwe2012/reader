@@ -202,10 +202,16 @@ import com.linleon.reader.core.ui.components.LoadingStateView
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnvironment
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
 import com.linleon.reader.core.ui.components.QuietAlertDialog
+import com.linleon.reader.core.ui.components.QuietGlassConsumerRequest
+import com.linleon.reader.core.ui.components.QuietGlassEnvironment
+import com.linleon.reader.core.ui.components.QuietGlassHostKind
 import com.linleon.reader.core.ui.components.QuietGlassSurface
+import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenuItem
@@ -217,10 +223,15 @@ import com.linleon.reader.core.ui.components.WhyConvertUtf8Dialog
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.combineQuietGlassDemand
 import com.linleon.reader.core.ui.components.quietPressHighlight
 import com.linleon.reader.core.ui.components.rememberMaterialQuietChrome
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.resolveQuietGlassDecision
+import com.linleon.reader.core.ui.components.resolveQuietGlassStyleMode
+import com.linleon.reader.core.ui.components.toQuietGlassCapability
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
@@ -1411,6 +1422,7 @@ fun ReaderScreen(
     ) {
         val screenHeight = maxHeight
         val backdropState = rememberQuietGlassBackdropState()
+        var isPageTurnActive by remember { mutableStateOf(false) }
         // Compatibility mode hosts a hardware WebView/PDF inside AndroidView, which does not
         // composite cleanly with Vitro's Liquid Glass backdrop shaders. Disable Liquid Glass
         // in compatibility mode so overlays fall back to clean solid surfaces.
@@ -1807,19 +1819,60 @@ fun ReaderScreen(
             isTtsPlayerActive ||
                 (effectiveShowHud && activeDrawerTab == ReaderDrawerTab.VOICE) ||
                 activePopover == ReaderDrawerTab.VOICE
-        val captureVitroBackdrop =
-            !isAndroidViewReader &&
-                (
-                    (readerLiquidGlass && isReaderGlassOverlayVisible) ||
-                        (ttsLiquidGlass && isTtsGlassSurfaceVisible)
-                )
-        val captureFrostedBackdrop =
-            !isAndroidViewReader &&
-                (
-                    (readerGlassEnabled && !readerLiquidGlass && isReaderGlassOverlayVisible) ||
-                        (ttsGlassEnabled && !ttsLiquidGlass && isTtsGlassSurfaceVisible)
-                )
+        val readerGlassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
+        val readerGlassCapability = readerGlassPolicy.toQuietGlassCapability()
+        val readerMotionFrozen = isPageTurnActive || isOpeningTransition
+        val readerHostKind =
+            if (isAndroidViewReader) QuietGlassHostKind.ANDROID_VIEW_SURFACE else QuietGlassHostKind.COMPOSE_SCENE
+        val readerGlassDemand =
+            combineQuietGlassDemand(
+                listOf(
+                    resolveQuietGlassDecision(
+                        request =
+                            QuietGlassConsumerRequest(
+                                role = QuietMaterialRole.CHROME_BAR,
+                                style = resolveQuietGlassStyleMode(readerGlassEnabled, readerLiquidGlass),
+                                hostKind = readerHostKind,
+                                visible = isReaderGlassOverlayVisible,
+                                transitionFrozen = readerMotionFrozen,
+                            ),
+                        capability = readerGlassCapability,
+                    ),
+                    resolveQuietGlassDecision(
+                        request =
+                            QuietGlassConsumerRequest(
+                                role = QuietMaterialRole.CHROME_BAR,
+                                style = resolveQuietGlassStyleMode(ttsGlassEnabled, ttsLiquidGlass),
+                                hostKind = readerHostKind,
+                                visible = isTtsGlassSurfaceVisible,
+                                transitionFrozen = readerMotionFrozen,
+                            ),
+                        capability = readerGlassCapability,
+                    ),
+                ),
+            )
+        val captureVitroBackdrop = readerGlassDemand.needsVitroCapture
+        val captureFrostedBackdrop = readerGlassDemand.needsFrostedCapture
         val shouldCaptureGlassBackdrop = captureVitroBackdrop || captureFrostedBackdrop
+        val readerGlassEnvironment =
+            remember(
+                readerGlassCapability,
+                readerGlassEnabled,
+                readerLiquidGlass,
+                backdropState,
+                readerGlassDemand,
+                readerMotionFrozen,
+                isAndroidViewReader,
+            ) {
+                QuietGlassEnvironment(
+                    windowKey = "reader_screen",
+                    capability = readerGlassCapability,
+                    style = resolveQuietGlassStyleMode(readerGlassEnabled, readerLiquidGlass),
+                    contentBackdrop = if (isAndroidViewReader) null else backdropState,
+                    demand = readerGlassDemand,
+                    isMotionFrozen = readerMotionFrozen,
+                )
+            }
         val activeTapZoneReadingMode =
             if (isComicBook) state.settings.comicReadingMode else state.settings.readingMode
         val activeTapZoneConfig =
@@ -1842,6 +1895,7 @@ fun ReaderScreen(
         CompositionLocalProvider(
             LocalQuietGlassEnabled provides readerGlassEnabled,
             LocalQuietGlassLiquid provides readerLiquidGlass,
+            LocalQuietGlassEnvironment provides readerGlassEnvironment,
             LocalQuietGlassBackdrop provides
                 if (isAndroidViewReader || !shouldCaptureGlassBackdrop) null else backdropState,
         ) {
@@ -1855,6 +1909,7 @@ fun ReaderScreen(
                                 enabled = shouldCaptureGlassBackdrop,
                                 captureVitro = captureVitroBackdrop,
                                 captureFrosted = captureFrostedBackdrop,
+                                freezeSampling = readerMotionFrozen,
                             ).background(palette.backgroundColor),
                 ) {
                     when {
@@ -1923,6 +1978,7 @@ fun ReaderScreen(
                                     initialLocator = state.currentLocator,
                                     controller = textNavigatorController,
                                     isStageSettled = isStageSettled,
+                                    onPageTurnActiveChanged = { active -> isPageTurnActive = active },
                                     onLocatorChanged = ::handleReaderLocatorChanged,
                                     onToggleOverlay = callbacks.onToggleOverlay,
                                     onBrightnessDelta = { delta ->

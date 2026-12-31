@@ -332,7 +332,7 @@ class StationaryCalibrationCoordinator(
 
         val signalSpan =
             (fitPoints.maxOf { it.medianSignal } - fitPoints.minOf { it.medianSignal })
-        if (ssXX < 1e-5 || ssYY < 1e-5 || signalSpan < 0.03f) {
+        if (ssXX < 1e-6 || ssYY < 1e-5 || signalSpan < 0.015f) {
             phase = StationaryCalibrationPhase.FAILED
             failureReason = CalibrationFailureReason.FLAT_OR_INVERTED_SIGNAL
             return
@@ -344,7 +344,7 @@ class StationaryCalibrationCoordinator(
         val rSquared = (r * r).coerceIn(0f, 1f)
 
         // Require positive slope direction (looking down increases iris/pitch signal) and plausible gain.
-        if (!slope.isFinite() || !intercept.isFinite() || slope <= 0.05f || slope > 25f) {
+        if (!slope.isFinite() || !intercept.isFinite() || slope <= 0.05f || slope > 60f) {
             phase = StationaryCalibrationPhase.FAILED
             failureReason = CalibrationFailureReason.FLAT_OR_INVERTED_SIGNAL
             return
@@ -372,13 +372,14 @@ class StationaryCalibrationCoordinator(
             return
         }
 
-        // Verify top and bottom targets land on the correct side of the active scroll threshold.
+        // Verify top and bottom targets land on the correct side of the reading/trigger boundary.
         val topPoint = fitPoints.minByOrNull { it.target.yFraction }
         val bottomPoint = fitPoints.maxByOrNull { it.target.yFraction }
         if (topPoint != null && bottomPoint != null) {
             val topPred = (slope * topPoint.medianSignal + intercept).coerceIn(0f, 1f)
             val bottomPred = (slope * bottomPoint.medianSignal + intercept).coerceIn(0f, 1f)
-            if (topPred >= triggerThresholdY || bottomPred <= triggerThresholdY - 0.04f) {
+            val minBottomReach = minOf(triggerThresholdY - 0.08f, bottomPoint.target.yFraction - 0.14f)
+            if (topPred >= triggerThresholdY - 0.05f || bottomPred <= minBottomReach || (bottomPred - topPred) < 0.35f) {
                 phase = StationaryCalibrationPhase.FAILED
                 failureReason = CalibrationFailureReason.THRESHOLD_SEPARATION_FAILED
                 return

@@ -654,6 +654,7 @@ fun TextBookReaderView(
     onBeforeInternalJump: (() -> Unit)? = null,
     onLiveGuideGeometryChanged: ((ReaderLiveGuideGeometry) -> Unit)? = null,
     onFirstVisualPaint: (() -> Unit)? = null,
+    onPageTurnActiveChanged: ((Boolean) -> Unit)? = null,
 ) {
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
     SideEffect {
@@ -1899,9 +1900,17 @@ fun TextBookReaderView(
                             },
                             controllerRef = { proceduralController = it },
                             lightConfig = settings.coverLightConfig,
+                            onPageTurnActiveChanged = onPageTurnActiveChanged,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
+                        val latestOnTurnActive by rememberUpdatedState(onPageTurnActiveChanged)
+                        LaunchedEffect(pagerState.isScrollInProgress) {
+                            latestOnTurnActive?.invoke(pagerState.isScrollInProgress)
+                        }
+                        DisposableEffect(Unit) {
+                            onDispose { latestOnTurnActive?.invoke(false) }
+                        }
                         HorizontalPager(
                             state = pagerState,
                             beyondViewportPageCount = if (adjacentPagesEnabled) 1 else 0,

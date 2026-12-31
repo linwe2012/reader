@@ -84,6 +84,7 @@ import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.LocalInsideLiquidGlass
 import com.linleon.reader.core.ui.components.LocalInsideQuietGlassSurface
 import com.linleon.reader.core.ui.components.LocalQuietGlassContentColor
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnvironment
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.LocalQuietOpaqueSurfaceColor
@@ -1016,7 +1017,8 @@ private fun TtsTickedSlider(
     val insideGlass = LocalInsideQuietGlassSurface.current
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction && !glassPolicy.reduceMotion && !envFrozen
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {

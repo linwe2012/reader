@@ -94,13 +94,19 @@ import com.linleon.reader.core.ui.components.LocalFloatingBottomBarClearance
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
+import com.linleon.reader.core.ui.components.LocalQuietGlassEnvironment
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
+import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.QuietGlassEnvironment
 import com.linleon.reader.core.ui.components.QuietGlassStyleConfig
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.captureQuietGlassBackdrop
 import com.linleon.reader.core.ui.components.isThemeGlassTint
 import com.linleon.reader.core.ui.components.parseGlassTintHex
 import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
+import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
+import com.linleon.reader.core.ui.components.resolveQuietGlassStyleMode
+import com.linleon.reader.core.ui.components.toQuietGlassCapability
 import com.linleon.reader.core.ui.theme.CustomTextureStore
 import com.linleon.reader.core.ui.theme.LocalReaderSemanticColors
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -966,8 +972,19 @@ class MainActivity : AppCompatActivity() {
                     val appGlassStyle = appSettings.effectiveReaderOverlayGlassStyle
                     val appGlassEnabled = appGlassStyle != TtsPlayerGlassStyle.SOLID
                     val appLiquidGlass = appGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
+                    val appGlassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
                     val tabBackdropState = rememberQuietGlassBackdropState()
                     var isLibraryMultiSelectActive by remember { mutableStateOf(false) }
+                    val appGlassEnvironment =
+                        remember(appGlassPolicy, appGlassEnabled, appLiquidGlass, navHostBackdropState, isStageOnTop) {
+                            QuietGlassEnvironment(
+                                windowKey = "main_activity",
+                                capability = appGlassPolicy.toQuietGlassCapability(),
+                                style = resolveQuietGlassStyleMode(appGlassEnabled, appLiquidGlass),
+                                contentBackdrop = navHostBackdropState,
+                                isMotionFrozen = isStageOnTop,
+                            )
+                        }
 
                     Box(
                         modifier =
@@ -1002,6 +1019,7 @@ class MainActivity : AppCompatActivity() {
                                             enabled = appGlassEnabled && !isStageOnTop,
                                             captureVitro = appLiquidGlass && !isStageOnTop,
                                             captureFrosted = false,
+                                            freezeSampling = isStageOnTop,
                                         ).bookshelfRecedeEffect(
                                             recedeProgressProvider = {
                                                 if (isStageOnTop) bookStageController.shelfRecedeProgress() else 0f
@@ -1736,12 +1754,14 @@ class MainActivity : AppCompatActivity() {
                                                                     enabled = appGlassEnabled && showBottomNav,
                                                                     captureVitro = appLiquidGlass && showBottomNav,
                                                                     captureFrosted = appGlassEnabled && !appLiquidGlass && showBottomNav,
+                                                                    freezeSampling = isStageOnTop,
                                                                 ).background(
                                                                     androidx.compose.material3.MaterialTheme.colorScheme.background,
                                                                 ),
                                                     ) {
                                                         CompositionLocalProvider(
                                                             LocalFloatingBottomBarClearance provides floatingBarClearance,
+                                                            LocalQuietGlassEnvironment provides appGlassEnvironment,
                                                         ) {
                                                             renderTabContent()
                                                         }
@@ -1755,6 +1775,7 @@ class MainActivity : AppCompatActivity() {
                                                             LocalQuietGlassBackdrop provides tabBackdropState,
                                                             LocalQuietGlassEnabled provides appGlassEnabled,
                                                             LocalQuietGlassLiquid provides appLiquidGlass,
+                                                            LocalQuietGlassEnvironment provides appGlassEnvironment,
                                                         ) {
                                                             com.linleon.reader.feature.library.LibraryBottomBar(
                                                                 enabledItems = uiState.readerSettings.libraryBarItems,

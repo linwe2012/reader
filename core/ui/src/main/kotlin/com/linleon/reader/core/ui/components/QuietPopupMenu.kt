@@ -100,6 +100,8 @@ internal data class ActiveQuietPopup(
     val chrome: QuietChromeTokens,
     val backdrop: QuietGlassBackdropState,
     val styleConfig: QuietGlassStyleConfig,
+    val glassEnabled: Boolean,
+    val liquidGlass: Boolean,
     val minWidth: Dp,
     val maxWidth: Dp,
     val bottomClearance: Dp = 0.dp,
@@ -255,8 +257,8 @@ fun QuietPopupOverlayHost(
             CompositionLocalProvider(
                 LocalQuietGlassBackdrop provides popup.backdrop,
                 LocalQuietGlassConfig provides popup.styleConfig,
-                LocalQuietGlassEnabled provides true,
-                LocalQuietGlassLiquid provides true,
+                LocalQuietGlassEnabled provides popup.glassEnabled,
+                LocalQuietGlassLiquid provides popup.liquidGlass,
             ) {
                 val menuShape = RoundedCornerShape(QuietMaterialRole.FLOATING_MENU.spec().defaultCornerRadius)
                 Box(
@@ -281,6 +283,7 @@ fun QuietPopupOverlayHost(
                         shape = menuShape,
                         color = popup.chrome.surface,
                         contentColor = popup.chrome.ink,
+                        useThemeAppearance = true,
                         modifier =
                             Modifier
                                 .widthIn(min = popup.minWidth, max = popup.maxWidth)
@@ -481,13 +484,32 @@ fun QuietPopupMenu(
                 },
     )
 
-    if (isLiquid && policy.allowLiveRefraction && overlayState != null && backdrop != null && backdrop.isCapturingVitro) {
+    val menuDecision =
+        resolveQuietGlassDecision(
+            request =
+                QuietGlassConsumerRequest(
+                    role = QuietMaterialRole.FLOATING_MENU,
+                    style = resolveQuietGlassStyleMode(glassEnabled = glassEnabled, liquidGlass = isLiquid),
+                    hostKind = QuietGlassHostKind.SAME_WINDOW_OVERLAY,
+                    visible = expanded,
+                    transitionFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true,
+                ),
+            capability = policy.toQuietGlassCapability(),
+        )
+    if (
+        menuDecision.effectivePath == QuietGlassEffectivePath.VITRO_LIQUID &&
+        overlayState != null &&
+        backdrop != null &&
+        backdrop.isCapturingVitro
+    ) {
         LaunchedEffect(
             expanded,
             anchorBounds,
             chrome,
             backdrop,
             styleConfig,
+            glassEnabled,
+            isLiquid,
             minWidth,
             maxWidth,
             bottomClearance,
@@ -501,6 +523,8 @@ fun QuietPopupMenu(
                         chrome = chrome,
                         backdrop = backdrop,
                         styleConfig = styleConfig,
+                        glassEnabled = glassEnabled,
+                        liquidGlass = isLiquid,
                         minWidth = minWidth,
                         maxWidth = maxWidth,
                         bottomClearance = bottomClearance,

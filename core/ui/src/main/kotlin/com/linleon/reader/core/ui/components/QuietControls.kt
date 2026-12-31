@@ -127,7 +127,8 @@ fun QuietSoftSwitch(
     val insideGlass = LocalInsideQuietGlassSurface.current
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction && !glassPolicy.reduceMotion && !envFrozen
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {
@@ -478,7 +479,8 @@ fun QuietThinSlider(
     val insideGlass = LocalInsideQuietGlassSurface.current
     val useLiquidGlass = LocalQuietGlassLiquid.current || LocalInsideLiquidGlass.current
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val useVitroLens = useLiquidGlass && glassPolicy.allowLiveRefraction && !glassPolicy.reduceMotion && !envFrozen
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {
@@ -915,7 +917,8 @@ fun QuietSegmentedControl(
     var trackHeightPx by remember { mutableIntStateOf(0) }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val useTopLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val useTopLens = useLiquidGlass && glassPolicy.allowLiveRefraction && !glassPolicy.reduceMotion && !envFrozen
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {
@@ -1292,7 +1295,8 @@ private fun CompactQuietSegmentedControl(
     val gapPx = with(density) { segmentGap.toPx() }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
-    val useTopLens = useLiquidGlass && glassPolicy.allowLiveRefraction
+    val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
+    val useTopLens = useLiquidGlass && glassPolicy.allowLiveRefraction && !glassPolicy.reduceMotion && !envFrozen
     val lensBackdrop = rememberQuietGlassLensBackdrop()
     val opaqueBaseBg =
         if (insideGlass) {

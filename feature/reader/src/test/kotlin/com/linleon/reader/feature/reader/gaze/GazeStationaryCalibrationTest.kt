@@ -204,4 +204,124 @@ class GazeStationaryCalibrationTest {
         assertTrue(clamped.all { it.xFraction in 0.20f..0.80f })
         assertTrue(clamped.all { it.yFraction in 0.18f..0.82f })
     }
+
+    @Test
+    fun steadyHeadNarrowIrisSpanAndHighTriggerThresholdStillPass() {
+        var nowMs = 1000L
+        val clamped =
+            StationaryCalibrationCoordinator.clampTargets(
+                minX = 0.12f,
+                maxX = 0.88f,
+                minY = 0.18f,
+                maxY = 0.84f,
+            )
+        val coordinator =
+            StationaryCalibrationCoordinator(
+                clockMs = { nowMs },
+                triggerThresholdY = 0.85f,
+                targets = clamped,
+            )
+
+        coordinator.onSample(sampleFor(signal = 0.20f, captureMs = nowMs), nowMs)
+        nowMs += 300L
+        coordinator.tick(nowMs)
+
+        // Steady head, eyes-only movement: total signal span ~0.025 (slope ~26.4)
+        for (targetIdx in clamped.indices) {
+            if (coordinator.currentState().phase != StationaryCalibrationPhase.COLLECTING) {
+                nowMs += 450L
+                coordinator.tick(nowMs)
+            }
+            val target = coordinator.currentState().currentTarget
+            val expectedSignal = 0.20f + 0.038f * target.yFraction
+            repeat(5) {
+                nowMs += 90L
+                coordinator.onSample(sampleFor(signal = expectedSignal, captureMs = nowMs), nowMs)
+            }
+        }
+
+        val finalState = coordinator.currentState()
+        assertEquals(StationaryCalibrationPhase.COMPLETED, finalState.phase)
+        assertNotNull(finalState.completedProfile)
+    }
+
+    @Test
+    fun decodeHeadPoseRadReturnsPositivePitchWhenNoddingDownForBothLayouts() {
+        val pitchDown = 0.25f
+        val c = kotlin.math.cos(pitchDown.toDouble()).toFloat()
+        val s = kotlin.math.sin(pitchDown.toDouble()).toFloat()
+
+        // Column-major Rx(+pitchDown) with translation in m[12..14]
+        val colMajor =
+            floatArrayOf(
+                1f,
+                0f,
+                0f,
+                0f,
+                0f,
+                c,
+                s,
+                0f,
+                0f,
+                -s,
+                c,
+                0f,
+                0.5f,
+                -1.2f,
+                -35f,
+                1f,
+            )
+        // Row-major Rx(+pitchDown) with translation in m[3], m[7], m[11]
+        val rowMajor =
+            floatArrayOf(
+                1f,
+                0f,
+                0f,
+                0.5f,
+                0f,
+                c,
+                -s,
+                -1.2f,
+                0f,
+                s,
+                c,
+                -35f,
+                0f,
+                0f,
+                0f,
+                1f,
+            )
+
+        val colDecoded = GazeTrackerEngine.decodeHeadPoseRad(colMajor)
+        val rowDecoded = GazeTrackerEngine.decodeHeadPoseRad(rowMajor)
+        assertNotNull(colDecoded)
+        assertNotNull(rowDecoded)
+        assertEquals(pitchDown, colDecoded!!.first, 1e-4f)
+        assertEquals(pitchDown, rowDecoded!!.first, 1e-4f)
+    }
+
+    @Test
+    fun cornerReferencedIrisDropIncreasesMonotonicallyLookingDownEvenWithRoll() {
+        val lookingUp =
+            GazeTrackerEngine.computeCornerReferencedIrisDrop(
+                outerX = 0.30f,
+                outerY = 0.40f,
+                innerX = 0.40f,
+                innerY = 0.42f,
+                irisX = 0.35f,
+                irisY = 0.39f,
+                eyeWidth = 0.102f,
+            )
+        val lookingDown =
+            GazeTrackerEngine.computeCornerReferencedIrisDrop(
+                outerX = 0.30f,
+                outerY = 0.40f,
+                innerX = 0.40f,
+                innerY = 0.42f,
+                irisX = 0.35f,
+                irisY = 0.44f,
+                eyeWidth = 0.102f,
+            )
+        assertTrue("Expected lookingDown ($lookingDown) > lookingUp ($lookingUp)", lookingDown > lookingUp + 0.3f)
+    }
 }
