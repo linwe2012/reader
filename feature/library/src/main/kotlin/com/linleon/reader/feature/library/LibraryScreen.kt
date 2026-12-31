@@ -266,6 +266,48 @@ internal fun computeLibraryOverflowMenuState(
     )
 }
 
+/** Visibility and Liquid Glass state for the Library collections bar during header scroll-collapse. */
+internal data class LibraryCollectionsBarCollapseState(
+    val hasMultipleCollections: Boolean,
+    val barAlpha: Float,
+    val showBar: Boolean,
+    val addButtonAlpha: Float,
+    val showAddButton: Boolean,
+    val glassPillProgress: Float,
+    val showGlassPill: Boolean,
+)
+
+internal fun computeLibraryCollectionsBarCollapseState(
+    customCollectionCount: Int,
+    headerCollapseProgress: Float,
+    useLiquidHeader: Boolean,
+): LibraryCollectionsBarCollapseState {
+    val collapse = headerCollapseProgress.coerceIn(0f, 1f)
+    val hasMultipleCollections = customCollectionCount > 0
+    val fadeOutAlpha = (1f - collapse * 1.55f).coerceIn(0f, 1f)
+    val barAlpha = if (hasMultipleCollections) 1f else fadeOutAlpha
+    val showBar = barAlpha > 0.01f
+    val addButtonAlpha = fadeOutAlpha
+    val showAddButton = showBar && addButtonAlpha > 0.01f
+    val rawGlassProgress =
+        if (useLiquidHeader) {
+            ((collapse - 0.12f) / 0.88f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+    val glassPillProgress = if (hasMultipleCollections) rawGlassProgress else 0f
+    val showGlassPill = useLiquidHeader && hasMultipleCollections && glassPillProgress > 0.01f
+    return LibraryCollectionsBarCollapseState(
+        hasMultipleCollections = hasMultipleCollections,
+        barAlpha = barAlpha,
+        showBar = showBar,
+        addButtonAlpha = addButtonAlpha,
+        showAddButton = showAddButton,
+        glassPillProgress = glassPillProgress,
+        showGlassPill = showGlassPill,
+    )
+}
+
 /** Callbacks exposed from LibraryScreen to the host activity / navigation layer. */
 data class LibraryScreenCallbacks(
     val onOpenBook: (Book) -> Unit,
@@ -873,69 +915,85 @@ fun LibraryScreen(
                                         )
                                     }
 
-                                    val chipsStartPad = lerpDp(0.dp, 12.dp, glassPillProgress)
-                                    val chipsEndPad = lerpDp(0.dp, 112.dp, glassPillProgress)
-                                    val chipsBottomPad = lerpDp(0.dp, 2.dp, glassPillProgress)
-                                    val chipsContainerHeight = lerpDp(chipsRowHeight, 44.dp, glassPillProgress)
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .align(Alignment.BottomStart)
-                                                .fillMaxWidth()
-                                                .padding(
-                                                    start = chipsStartPad,
-                                                    end = chipsEndPad,
-                                                    bottom = chipsBottomPad,
-                                                ).height(chipsContainerHeight),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        if (useLiquidHeader && glassPillProgress > 0.01f) {
-                                            QuietGlassSurface(
-                                                chrome = chrome,
-                                                shape = CircleShape,
-                                                color = chrome.surface,
-                                                contentColor = chrome.ink,
-                                                border = BorderStroke(0.5.dp, chrome.borderSubtle),
-                                                shadowElevation = 12.dp * glassPillProgress,
-                                                surfaceAlphaMultiplier = glassPillProgress,
-                                                useThemeAppearance = useThemeCollectionsAppearance,
-                                                modifier = Modifier.fillMaxSize(),
-                                            ) {
-                                                Box(
+                                    val collectionsBarState =
+                                        computeLibraryCollectionsBarCollapseState(
+                                            customCollectionCount = state.collections.size,
+                                            headerCollapseProgress = headerCollapseProgress,
+                                            useLiquidHeader = useLiquidHeader,
+                                        )
+                                    val chipsGlassProgress = collectionsBarState.glassPillProgress
+                                    val chipsStartPad = lerpDp(0.dp, 12.dp, chipsGlassProgress)
+                                    val chipsEndPad = lerpDp(0.dp, 112.dp, chipsGlassProgress)
+                                    val chipsBottomPad = lerpDp(0.dp, 2.dp, chipsGlassProgress)
+                                    val chipsContainerHeight = lerpDp(chipsRowHeight, 44.dp, chipsGlassProgress)
+                                    if (collectionsBarState.showBar) {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        start = chipsStartPad,
+                                                        end = chipsEndPad,
+                                                        bottom = chipsBottomPad,
+                                                    ).height(chipsContainerHeight)
+                                                    .graphicsLayer {
+                                                        alpha = collectionsBarState.barAlpha
+                                                    },
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            if (collectionsBarState.showGlassPill) {
+                                                QuietGlassSurface(
+                                                    chrome = chrome,
+                                                    shape = CircleShape,
+                                                    color = chrome.surface,
+                                                    contentColor = chrome.ink,
+                                                    border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                                                    shadowElevation = 12.dp * chipsGlassProgress,
+                                                    surfaceAlphaMultiplier = chipsGlassProgress,
+                                                    useThemeAppearance = useThemeCollectionsAppearance,
                                                     modifier = Modifier.fillMaxSize(),
-                                                    contentAlignment = Alignment.CenterStart,
                                                 ) {
-                                                    CollectionChipsBar(
-                                                        collections = state.collections,
-                                                        selectedId = state.query.selectedCollectionId,
-                                                        pagerPositionProvider = {
-                                                            pagerState.currentPage + pagerState.currentPageOffsetFraction
-                                                        },
-                                                        targetPageProvider = { pagerState.targetPage },
-                                                        onSelect = callbacks.onCollectionSelected,
-                                                        onCreateClick = { showCreateCollectionDialog = true },
-                                                        trailingReserve = 0.dp,
-                                                        fadeEndFraction = 0f,
-                                                        backgroundColor = Color.Transparent,
-                                                        isGlassPill = true,
-                                                    )
+                                                    Box(
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        contentAlignment = Alignment.CenterStart,
+                                                    ) {
+                                                        CollectionChipsBar(
+                                                            collections = state.collections,
+                                                            selectedId = state.query.selectedCollectionId,
+                                                            pagerPositionProvider = {
+                                                                pagerState.currentPage + pagerState.currentPageOffsetFraction
+                                                            },
+                                                            targetPageProvider = { pagerState.targetPage },
+                                                            onSelect = callbacks.onCollectionSelected,
+                                                            onCreateClick = { showCreateCollectionDialog = true },
+                                                            showAddButton = collectionsBarState.showAddButton,
+                                                            addButtonAlpha = collectionsBarState.addButtonAlpha,
+                                                            trailingReserve = 0.dp,
+                                                            fadeEndFraction = 0f,
+                                                            backgroundColor = Color.Transparent,
+                                                            isGlassPill = true,
+                                                        )
+                                                    }
                                                 }
+                                            } else {
+                                                CollectionChipsBar(
+                                                    collections = state.collections,
+                                                    selectedId = state.query.selectedCollectionId,
+                                                    pagerPositionProvider = {
+                                                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                                                    },
+                                                    targetPageProvider = { pagerState.targetPage },
+                                                    onSelect = callbacks.onCollectionSelected,
+                                                    onCreateClick = { showCreateCollectionDialog = true },
+                                                    showAddButton = collectionsBarState.showAddButton,
+                                                    addButtonAlpha = collectionsBarState.addButtonAlpha,
+                                                    trailingReserve = lerpDp(0.dp, 100.dp, headerCollapseProgress),
+                                                    fadeEndFraction = headerCollapseProgress,
+                                                    backgroundColor = headerBg,
+                                                    isGlassPill = false,
+                                                )
                                             }
-                                        } else {
-                                            CollectionChipsBar(
-                                                collections = state.collections,
-                                                selectedId = state.query.selectedCollectionId,
-                                                pagerPositionProvider = {
-                                                    pagerState.currentPage + pagerState.currentPageOffsetFraction
-                                                },
-                                                targetPageProvider = { pagerState.targetPage },
-                                                onSelect = callbacks.onCollectionSelected,
-                                                onCreateClick = { showCreateCollectionDialog = true },
-                                                trailingReserve = lerpDp(0.dp, 100.dp, headerCollapseProgress),
-                                                fadeEndFraction = headerCollapseProgress,
-                                                backgroundColor = headerBg,
-                                                isGlassPill = false,
-                                            )
                                         }
                                     }
 
@@ -1794,6 +1852,8 @@ private fun CollectionChipsBar(
     targetPageProvider: () -> Int,
     onSelect: (String?) -> Unit,
     onCreateClick: () -> Unit,
+    showAddButton: Boolean = true,
+    addButtonAlpha: Float = 1f,
     trailingReserve: Dp = 0.dp,
     fadeEndFraction: Float = 0f,
     backgroundColor: Color = Color.Transparent,
@@ -1951,13 +2011,23 @@ private fun CollectionChipsBar(
                             },
                     )
                 }
-                SlidingCollectionChip(
-                    label = stringResource(UiR.string.library_add_collection),
-                    activeFraction = 0f,
-                    activeColor = chipActiveColor,
-                    inactiveColor = chipInactiveColor,
-                    onClick = onCreateClick,
-                )
+                if (showAddButton && addButtonAlpha > 0.01f) {
+                    SlidingCollectionChip(
+                        label = stringResource(UiR.string.library_add_collection),
+                        activeFraction = 0f,
+                        activeColor = chipActiveColor,
+                        inactiveColor = chipInactiveColor,
+                        enabled = addButtonAlpha > 0.5f,
+                        onClick = onCreateClick,
+                        modifier =
+                            Modifier.graphicsLayer {
+                                alpha = addButtonAlpha
+                                val s = 0.85f + 0.15f * addButtonAlpha
+                                scaleX = s
+                                scaleY = s
+                            },
+                    )
+                }
             }
         }
         if (!isGlassPill && fadeEndFraction > 0.02f && backgroundColor != Color.Transparent) {
@@ -1989,6 +2059,7 @@ private fun SlidingCollectionChip(
     inactiveColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -2007,6 +2078,7 @@ private fun SlidingCollectionChip(
                     scaleY = scale
                 }.clip(shape)
                 .clickable(
+                    enabled = enabled,
                     interactionSource = interaction,
                     indication = null,
                     onClick = onClick,
