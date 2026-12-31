@@ -44,13 +44,25 @@ android {
             .map { it.toBoolean() }
             .orElse(true)
             .get()
+    val abiSplitIncludes =
+        providers
+            .gradleProperty("abiSplitIncludes")
+            .map { prop -> prop.split(",").map(String::trim).filter(String::isNotEmpty) }
+            .orElse(listOf("armeabi-v7a", "arm64-v8a"))
+            .get()
+    val includeUniversalApk =
+        providers
+            .gradleProperty("universalApk")
+            .map { it.toBoolean() }
+            .orElse(true)
+            .get()
 
     splits {
         abi {
             isEnable = enableAbiSplits
             reset()
-            include("armeabi-v7a", "arm64-v8a")
-            isUniversalApk = true
+            include(*abiSplitIncludes.toTypedArray())
+            isUniversalApk = includeUniversalApk
         }
     }
     testOptions {
