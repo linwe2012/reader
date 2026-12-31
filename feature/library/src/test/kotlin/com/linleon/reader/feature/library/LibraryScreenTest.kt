@@ -69,6 +69,10 @@ class LibraryScreenTest {
                 LibraryScreen(state = currentState, callbacks = noopCallbacks)
             }
         }
+        // Fast loads (<250ms) should not flash the loading screen.
+        composeRule.onNodeWithText("Loading library").assertDoesNotExist()
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Loading library").assertIsDisplayed()
 
         currentState = LibraryUiState(isLoading = false, books = emptyList())

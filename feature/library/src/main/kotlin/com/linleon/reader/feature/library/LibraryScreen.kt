@@ -978,7 +978,7 @@ fun LibraryScreen(
                         )
                     }
                     when {
-                        state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
+                        state.isLoading -> DeferredLibraryLoading(stringResource(UiR.string.library_loading))
                         state.errorMessage != null && state.books.isEmpty() ->
                             ErrorStateView(
                                 message = state.errorMessage,
@@ -1319,7 +1319,7 @@ private fun LibraryContentBody(
             }
         }
     when {
-        state.isLoading -> LoadingStateView(stringResource(UiR.string.library_loading))
+        state.isLoading -> DeferredLibraryLoading(stringResource(UiR.string.library_loading))
         state.errorMessage != null && books.isEmpty() ->
             ErrorStateView(
                 message = state.errorMessage,
@@ -2296,6 +2296,26 @@ private fun ReadProgressBadge(progress: Double) {
         color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.Medium,
     )
+}
+
+private const val LIBRARY_LOADING_SPINNER_DELAY_MS = 250L
+
+/**
+ * Delays showing the Library loading spinner so fast Room emits (~10 ms on cold start) never
+ * flash a transient loading screen before the grid renders.
+ */
+@Composable
+private fun DeferredLibraryLoading(message: String) {
+    var showSpinner by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(LIBRARY_LOADING_SPINNER_DELAY_MS)
+        showSpinner = true
+    }
+    if (showSpinner) {
+        LoadingStateView(message)
+    } else {
+        Box(modifier = Modifier.fillMaxSize())
+    }
 }
 
 private const val COMPACT_COVER_MAX_DIM_PX = 240
