@@ -72,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
@@ -741,10 +742,9 @@ class MainActivity : AppCompatActivity() {
                         if (!autoOpenedLastBook) {
                             val (initialSettings, lastBook) = coldLaunchPrefetch.await()
                             prefetchedSettings = initialSettings
-                            coldLaunchPrefs
-                                .edit()
-                                .putBoolean("open_last_book_on_launch", initialSettings.openLastBookOnLaunch)
-                                .apply()
+                            coldLaunchPrefs.edit {
+                                putBoolean("open_last_book_on_launch", initialSettings.openLastBookOnLaunch)
+                            }
                             var openedDirectly = false
                             if (initialSettings.openLastBookOnLaunch && !bookStageController.isBookMounted && lastBook != null) {
                                 stageHostRoute = ROUTE_LIBRARY
@@ -768,10 +768,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     LaunchedEffect(prefetchedSettings != null, appSettings.openLastBookOnLaunch) {
                         if (prefetchedSettings != null) {
-                            coldLaunchPrefs
-                                .edit()
-                                .putBoolean("open_last_book_on_launch", appSettings.openLastBookOnLaunch)
-                                .apply()
+                            coldLaunchPrefs.edit {
+                                putBoolean("open_last_book_on_launch", appSettings.openLastBookOnLaunch)
+                            }
                         }
                     }
                     // Mount LibraryScreen quietly in the background after the auto-opened book finishes its first load.
