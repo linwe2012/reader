@@ -133,7 +133,6 @@ import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Clock
-import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.FilePlus
 import com.composables.icons.lucide.FolderOpen
@@ -841,7 +840,7 @@ fun LibraryScreen(
                                             if (overflowState.showSources) {
                                                 QuietPopupMenuItem(
                                                     text = stringResource(UiR.string.remote_sources),
-                                                    icon = Lucide.Cloud,
+                                                    icon = Lucide.FolderOpen,
                                                     chrome = chrome,
                                                     onClick = {
                                                         showOverflowMenu = false
@@ -3026,7 +3025,7 @@ fun LibraryBottomBar(
                 add(LibraryTabSpec("collections", Lucide.Layers, navCollectionsLabel, onCollections))
             }
             if ("sources" in enabledItems) {
-                add(LibraryTabSpec("sources", Lucide.Cloud, navSourcesLabel, onSources))
+                add(LibraryTabSpec("sources", Lucide.FolderOpen, navSourcesLabel, onSources))
             }
             if ("scan" in enabledItems) {
                 add(LibraryTabSpec("scan", Lucide.FolderOpen, navScanLabel, onScan))

@@ -58,9 +58,9 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Clock
-import com.composables.icons.lucide.Cloud
 import com.composables.icons.lucide.Cpu
 import com.composables.icons.lucide.DatabaseBackup
+import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.HardDrive
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Languages
@@ -512,7 +512,7 @@ private fun SettingsQuickAccessCard(
             )
             QuickAccessVerticalDivider(chrome)
             QuickAccessTile(
-                icon = Lucide.Cloud,
+                icon = Lucide.FolderOpen,
                 label = stringResource(UiR.string.nav_sources),
                 chrome = chrome,
                 onClick = onOpenFileScan,
