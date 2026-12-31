@@ -167,6 +167,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ArrowUpDown
 import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronUp
@@ -191,6 +192,7 @@ import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Volume2
+import com.composables.icons.lucide.Wrench
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.ApplyGlassWindowBlur
 import com.linleon.reader.core.ui.components.ConvertToUtf8Dialog
@@ -307,6 +309,7 @@ data class ReaderScreenCallbacks(
     val onSetHeadingRulesVisible: (Boolean) -> Unit = {},
     val onDismissNoChaptersPrompt: () -> Unit = {},
     val onDetectChaptersFromPrompt: () -> Unit = {},
+    val onConfirmChapters: () -> Unit = {},
     val onApplyHeadingConfig: (HeadingRuleConfig) -> Unit = {},
     val onApplySuggestedTitle: (String) -> Unit = {},
     val onUndoHeadingConfig: () -> Unit = {},
@@ -2387,6 +2390,7 @@ fun ReaderScreen(
                             drawerDetent = DrawerDetent.COLLAPSED
                             callbacks.onSetHeadingRulesVisible(true)
                         },
+                        onConfirmChapters = callbacks.onConfirmChapters,
                         onSelectBookmark = ::selectBookmarkItem,
                         onEditBookmark = { bm ->
                             val line =
@@ -2860,6 +2864,7 @@ fun ReaderScreen(
                                         drawerDetent = DrawerDetent.COLLAPSED
                                         callbacks.onSetHeadingRulesVisible(true)
                                     },
+                                    onConfirmChapters = callbacks.onConfirmChapters,
                                     onSelectBookmark = ::selectBookmarkItem,
                                     onEditBookmark = { bm ->
                                         val line =
@@ -3962,6 +3967,7 @@ private fun QuietReaderBottomDrawer(
     onSelectToc: (TocItem) -> Unit,
     canDetectChapters: Boolean = false,
     onDetectChapters: () -> Unit = {},
+    onConfirmChapters: () -> Unit = {},
     onSelectBookmark: (Bookmark) -> Unit,
     onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
@@ -4224,6 +4230,7 @@ private fun QuietReaderBottomDrawer(
                                         canDetectChapters = canDetectChapters,
                                         showFixChaptersBanner = state.showChaptersFixBanner,
                                         onDetectChapters = onDetectChapters,
+                                        onConfirmChapters = onConfirmChapters,
                                         onSelectBookmark = onSelectBookmark,
                                         onEditBookmark = onEditBookmark,
                                         onDeleteBookmark = onDeleteBookmark,
@@ -4628,6 +4635,7 @@ private fun QuietChaptersDrawerPanel(
     canDetectChapters: Boolean = false,
     showFixChaptersBanner: Boolean = false,
     onDetectChapters: () -> Unit = {},
+    onConfirmChapters: () -> Unit = {},
     onSelectBookmark: (Bookmark) -> Unit,
     onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
@@ -4780,21 +4788,58 @@ private fun QuietChaptersDrawerPanel(
                                         .padding(vertical = 4.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(chrome.ink.copy(alpha = 0.06f))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                        .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = stringResource(UiR.string.reader_chapters_look_right),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = chrome.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = onDetectChapters) {
-                                    Text(
-                                        text = stringResource(UiR.string.reader_chapters_fix_it),
-                                        color = chrome.accent,
-                                    )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(34.dp)
+                                                .quietPressHighlight(
+                                                    chrome = chrome,
+                                                    onClick = onConfirmChapters,
+                                                    cornerRadius = 10.dp,
+                                                ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Lucide.Check,
+                                            contentDescription = stringResource(UiR.string.reader_chapters_keep),
+                                            tint = chrome.ink,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(34.dp)
+                                                .quietPressHighlight(
+                                                    chrome = chrome,
+                                                    onClick = onDetectChapters,
+                                                    cornerRadius = 10.dp,
+                                                ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Lucide.Wrench,
+                                            contentDescription = stringResource(UiR.string.reader_chapters_fix_it),
+                                            tint = chrome.accent,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

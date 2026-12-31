@@ -1543,7 +1543,8 @@
     <string name="headings_mode_auto_ai_active">Motif de chapitres détecté par l\'IA actif</string>
     <string name="headings_mode_ai">IA</string>
     <string name="headings_mode_ai_sub">Utilise l\'IA locale pour détecter les chapitres</string>
-    <string name="reader_chapters_look_right">Cela semble-t-il correct ?</string>
+    <string name="reader_chapters_look_right">Chapitres détectés automatiquement</string>
+    <string name="reader_chapters_keep">Conserver</string>
     <string name="reader_chapters_fix_it">Corriger</string>
     <string name="tts_engine_gemini">Gemini</string>
     <string name="tts_engine_openai">OpenAI</string>

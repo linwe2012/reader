@@ -1537,7 +1537,8 @@
     <string name="headings_mode_auto_ai_active">AI が検出した章パターンを使用中</string>
     <string name="headings_mode_ai">AI</string>
     <string name="headings_mode_ai_sub">ローカル AI で章パターンを検出</string>
-    <string name="reader_chapters_look_right">目次は正しく表示されていますか？</string>
+    <string name="reader_chapters_look_right">自動検出された章</string>
+    <string name="reader_chapters_keep">保持</string>
     <string name="reader_chapters_fix_it">修正する</string>
     <string name="tts_engine_gemini">Gemini</string>
     <string name="tts_engine_openai">OpenAI</string>

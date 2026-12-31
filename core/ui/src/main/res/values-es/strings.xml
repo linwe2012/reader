@@ -1543,7 +1543,8 @@
     <string name="headings_mode_auto_ai_active">Usando patrón de capítulos detectado por IA</string>
     <string name="headings_mode_ai">IA</string>
     <string name="headings_mode_ai_sub">Usa IA local para detectar patrones de capítulos</string>
-    <string name="reader_chapters_look_right">¿Se ve correcto?</string>
+    <string name="reader_chapters_look_right">Capítulos detectados automáticamente</string>
+    <string name="reader_chapters_keep">Mantener</string>
     <string name="reader_chapters_fix_it">Corregir</string>
     <string name="tts_engine_gemini">Gemini</string>
     <string name="tts_engine_openai">OpenAI</string>

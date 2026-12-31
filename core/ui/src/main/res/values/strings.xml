@@ -1543,7 +1543,8 @@
     <string name="headings_mode_auto_ai_active">Using AI-detected chapter pattern</string>
     <string name="headings_mode_ai">AI</string>
     <string name="headings_mode_ai_sub">Uses local AI to find chapter patterns</string>
-    <string name="reader_chapters_look_right">Does this look right?</string>
+    <string name="reader_chapters_look_right">Auto-detected chapters</string>
+    <string name="reader_chapters_keep">Keep</string>
     <string name="reader_chapters_fix_it">Fix it</string>
     <string name="tts_engine_gemini">Gemini</string>
     <string name="tts_engine_openai">OpenAI</string>

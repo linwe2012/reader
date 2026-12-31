@@ -1543,7 +1543,8 @@
     <string name="headings_mode_auto_ai_active">正在使用 AI 识别的章节规律</string>
     <string name="headings_mode_ai">AI</string>
     <string name="headings_mode_ai_sub">使用本地 AI 识别章节规律</string>
-    <string name="reader_chapters_look_right">目录识别看起来正确吗？</string>
+    <string name="reader_chapters_look_right">自动识别的章节</string>
+    <string name="reader_chapters_keep">保留</string>
     <string name="reader_chapters_fix_it">修正</string>
     <string name="tts_engine_gemini">Gemini</string>
     <string name="tts_engine_openai">OpenAI</string>

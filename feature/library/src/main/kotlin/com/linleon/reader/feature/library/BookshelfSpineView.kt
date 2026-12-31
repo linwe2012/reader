@@ -721,13 +721,13 @@ fun BookSpineFace(
                         ),
             )
 
-            // Spine title (vertical tate-chu-yoko with dynamic auto-fit for CJK, rotated 90° for Latin).
+            // Spine title (vertical tate-chu-yoko with dynamic auto-fit for CJK, constraint-swapped 90° for Latin).
             Box(
                 modifier =
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(top = 12.dp, bottom = 4.dp, start = 1.dp, end = 1.dp),
+                        .padding(top = 10.dp, bottom = 4.dp, start = 1.dp, end = 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isCjk) {
@@ -737,18 +737,10 @@ fun BookSpineFace(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Text(
-                        text = title,
-                        color = palette.ink,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier =
-                            Modifier
-                                .width((height - 54.dp).coerceAtLeast(48.dp))
-                                .graphicsLayer { rotationZ = 90f },
+                    RotatedLatinSpineTitle(
+                        title = title,
+                        inkColor = palette.ink,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
@@ -1171,6 +1163,77 @@ private fun VerticalSpineTitle(
                 }
             }
         }
+    }
+}
+
+/**
+ * Renders a Latin book title rotated 90° clockwise along the full vertical height of the spine.
+ * Swaps width/height constraints in a custom [layout] modifier before rotating so Compose measures
+ * the text against the spine's full vertical length instead of clamping it to the narrow spine width.
+ */
+@Composable
+private fun RotatedLatinSpineTitle(
+    title: String,
+    inkColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val textShadow =
+        remember(inkColor, density) {
+            if (inkColor.luminance() > 0.5f) {
+                val px = with(density) { 1.dp.toPx() }
+                Shadow(
+                    color = Color(0x73000000),
+                    offset = Offset(0f, px),
+                    blurRadius = px,
+                )
+            } else {
+                null
+            }
+        }
+
+    BoxWithConstraints(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        val allowTwoLines = maxWidth >= 26.dp
+        val fontSizeSp = if (title.length > 28) 10.5.sp else 11.5.sp
+        val lineHeightSp = if (title.length > 28) 12.sp else 13.sp
+
+        Text(
+            text = title,
+            color = inkColor,
+            style =
+                TextStyle(
+                    fontSize = fontSizeSp,
+                    lineHeight = lineHeightSp,
+                    fontWeight = FontWeight.Medium,
+                    shadow = textShadow,
+                ),
+            maxLines = if (allowTwoLines) 2 else 1,
+            softWrap = allowTwoLines,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier =
+                Modifier
+                    .layout { measurable, constraints ->
+                        val placeable =
+                            measurable.measure(
+                                constraints.copy(
+                                    minWidth = 0,
+                                    maxWidth = constraints.maxHeight,
+                                    minHeight = 0,
+                                    maxHeight = constraints.maxWidth,
+                                ),
+                            )
+                        layout(placeable.height, placeable.width) {
+                            placeable.place(
+                                x = (placeable.height - placeable.width) / 2,
+                                y = (placeable.width - placeable.height) / 2,
+                            )
+                        }
+                    }.graphicsLayer { rotationZ = 90f },
+        )
     }
 }
 
