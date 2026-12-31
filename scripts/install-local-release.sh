@@ -136,8 +136,10 @@ test -s "$UNSIGNED_APK"
 APKSIGNER=""
 if command -v apksigner >/dev/null 2>&1; then
   APKSIGNER="$(command -v apksigner)"
+elif command -v apksigner.bat >/dev/null 2>&1; then
+  APKSIGNER="$(command -v apksigner.bat)"
 elif [[ -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/build-tools" ]]; then
-  APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1 || true)"
+  APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 \( -name apksigner -o -name apksigner.bat \) -type f | sort -V | tail -n 1 || true)"
 elif [[ -d "${HOME}/Library/Android/sdk/build-tools" ]]; then
   APKSIGNER="$(find "${HOME}/Library/Android/sdk/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1 || true)"
 fi
