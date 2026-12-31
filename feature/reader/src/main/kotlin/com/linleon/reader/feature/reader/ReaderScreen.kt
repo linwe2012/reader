@@ -3665,33 +3665,21 @@ private fun QuietReaderTopOverlayBar(
         WindowInsets.statusBarsIgnoringVisibility
             .union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-    QuietGlassSurface(
-        chrome = chrome,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {},
-        color = chrome.surface,
-        contentColor = chrome.ink,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        isTextOverlay = true,
-        useThemeAppearance = true,
-    ) {
-        val chrome = chrome.adaptedForQuietGlass()
-        Column(modifier = Modifier.fillMaxWidth().windowInsetsPadding(topInsets)) {
-            if (extraDimExpanded) {
-                ExtraDimTopBarControl(
-                    enabled = extraDimEnabled,
-                    level = extraDimLevel,
-                    chrome = chrome,
-                    onExtraDimChange = onExtraDimChange,
-                    onClose = onCloseExtraDim,
-                )
-            } else if (searchExpanded) {
+    val useLiquidTopPills = LocalQuietGlassEnabled.current && LocalQuietGlassLiquid.current
+    val useThemePillAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
+    val outerChrome = chrome
+
+    val expandedBarContent: @Composable (QuietChromeTokens) -> Unit = { barChrome ->
+        val chrome = barChrome
+        if (extraDimExpanded) {
+            ExtraDimTopBarControl(
+                enabled = extraDimEnabled,
+                level = extraDimLevel,
+                chrome = chrome,
+                onExtraDimChange = onExtraDimChange,
+                onClose = onCloseExtraDim,
+            )
+        } else if (searchExpanded) {
                 val focusRequester = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
                 var showSearchOptions by rememberSaveable { mutableStateOf(false) }
@@ -4010,10 +3998,387 @@ private fun QuietReaderTopOverlayBar(
                                         }
                                     }
                                 }
-                            }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    val overflowAction: @Composable (QuietChromeTokens, Dp) -> Unit = { barChrome, buttonSize ->
+        val chrome = barChrome
+        Box {
+            IconButton(
+                onClick = { onShowOverflowChange(true) },
+                modifier = if (buttonSize != Dp.Unspecified) Modifier.size(buttonSize) else Modifier,
+            ) {
+                Icon(
+                    Lucide.Ellipsis,
+                    contentDescription = stringResource(UiR.string.reader_more_options),
+                    tint = chrome.ink,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            QuietPopupMenu(
+                expanded = showOverflowMenu,
+                onDismissRequest = { onShowOverflowChange(false) },
+                chrome = outerChrome,
+            ) {
+                // Group 1: Reading tools (customizable overflow actions)
+                overflowControls.forEach { item ->
+                    val isControlActive = item == ReaderControlItem.AUTO_SCROLL && isAutoScrolling
+                    QuietPopupMenuItem(
+                        text = item.localizedLabel(),
+                        leadingIcon = {
+                            ReaderControlIcon(
+                                item = item,
+                                isBookmarked = isBookmarked,
+                                tint = if (isControlActive) chrome.accent else chrome.inkMuted,
+                                iconSize = QUIET_POPUP_MENU_ICON_SIZE,
+                            )
+                        },
+                        chrome = outerChrome,
+                        onClick = {
+                            onShowOverflowChange(false)
+                            onTriggerOverflowControl(item)
+                        },
+                    )
+                }
+                if (overflowControls.isNotEmpty()) {
+                    QuietPopupMenuDivider(outerChrome)
+                }
+
+                // Group 2: Display & lighting
+                QuietPopupMenuItem(
+                    text =
+                        stringResource(
+                            if (isDarkPaper) UiR.string.reader_switch_day_paper else UiR.string.reader_switch_warm_night,
+                        ),
+                    icon = if (isDarkPaper) Lucide.Sun else Lucide.Moon,
+                    chrome = outerChrome,
+                    onClick = {
+                        onShowOverflowChange(false)
+                        onFlipDayNight()
+                    },
+                )
+                QuietPopupMenuItem(
+                    text = stringResource(UiR.string.settings_extra_dim),
+                    icon = Lucide.Moon,
+                    iconTint = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
+                    chrome = outerChrome,
+                    trailingContent = {
+                        Text(
+                            text =
+                                if (extraDimEnabled) {
+                                    "${(extraDimLevel * PERCENT_SCALE).roundToInt()}%"
+                                } else {
+                                    stringResource(UiR.string.label_off)
+                                },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
+                        )
+                    },
+                    onClick = {
+                        onShowOverflowChange(false)
+                        onOpenExtraDim()
+                    },
+                )
+                QuietPopupMenuDivider(outerChrome)
+
+                // Group 3: Book info, notes & file utilities
+                QuietPopupMenuItem(
+                    text = stringResource(UiR.string.search_book_details_cd),
+                    icon = Lucide.Info,
+                    chrome = outerChrome,
+                    onClick = {
+                        onShowOverflowChange(false)
+                        onOpenBookDetail()
+                    },
+                )
+                QuietPopupMenuItem(
+                    text = stringResource(UiR.string.notes_title),
+                    icon = Lucide.Pencil,
+                    chrome = outerChrome,
+                    onClick = {
+                        onShowOverflowChange(false)
+                        onOpenNotes()
+                    },
+                )
+                QuietPopupMenuItem(
+                    text = stringResource(UiR.string.reader_text_tools_title),
+                    icon = Lucide.Languages,
+                    iconTint = if (textToolsActiveCount > 0) chrome.accent else chrome.inkMuted,
+                    chrome = outerChrome,
+                    trailingContent =
+                        if (textToolsActiveCount > 0) {
+                            {
+                                Text(
+                                    text =
+                                        stringResource(
+                                            UiR.string.reader_text_tools_active_count,
+                                            textToolsActiveCount,
+                                        ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = chrome.accent,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        onShowOverflowChange(false)
+                        onOpenTextTools()
+                    },
+                )
+                if (canSwitchRenderEngine) {
+                    QuietPopupMenuItem(
+                        text =
+                            stringResource(
+                                if (isUsingNativeIrEngine) {
+                                    UiR.string.reader_switch_to_compat_mode
+                                } else {
+                                    UiR.string.reader_switch_to_fast_mode
+                                },
+                            ),
+                        subtitle =
+                            stringResource(
+                                if (isUsingNativeIrEngine) {
+                                    UiR.string.reader_engine_fast_active
+                                } else {
+                                    UiR.string.reader_engine_compat_active
+                                },
+                            ),
+                        icon = Lucide.RefreshCw,
+                        iconTint = chrome.accent,
+                        chrome = outerChrome,
+                        onClick = {
+                            onShowOverflowChange(false)
+                            onSwitchRenderEngineMode(
+                                if (isUsingNativeIrEngine) {
+                                    BookRenderEngineMode.COMPATIBILITY_WEBVIEW
+                                } else {
+                                    BookRenderEngineMode.FAST_IR
+                                },
+                            )
+                        },
+                    )
+                    QuietPopupMenuItem(
+                        text = stringResource(UiR.string.reader_ir_native_math_title),
+                        subtitle =
+                            stringResource(
+                                if (irNativeMathEnabled) {
+                                    UiR.string.reader_ir_native_math_on
+                                } else {
+                                    UiR.string.reader_ir_native_math_off
+                                },
+                            ),
+                        icon = Lucide.SlidersHorizontal,
+                        iconTint = if (irNativeMathEnabled) chrome.accent else chrome.inkMuted,
+                        chrome = outerChrome,
+                        onClick = {
+                            onShowOverflowChange(false)
+                            onToggleIrNativeMath()
+                        },
+                    )
+                }
+                if (needsUtf8Conversion && detectedTextCharset != null) {
+                    QuietPopupMenuItem(
+                        text = stringResource(UiR.string.reader_convert_novel_utf8),
+                        subtitle = "$detectedTextCharset → UTF-8", // i18n-ignore
+                        icon = Lucide.RefreshCw,
+                        iconTint = chrome.accent,
+                        chrome = outerChrome,
+                        trailingContent = {
+                            IconButton(
+                                onClick = {
+                                    onShowOverflowChange(false)
+                                    onRequestWhyUtf8()
+                                },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Lucide.Info,
+                                    contentDescription = stringResource(UiR.string.utf8_why_title),
+                                    tint = chrome.inkMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            onShowOverflowChange(false)
+                            onRequestConvertUtf8()
+                        },
+                    )
+                }
+                if (hasRemoteSource) {
+                    QuietPopupMenuItem(
+                        text = stringResource(UiR.string.reader_redownload_remote),
+                        icon = Lucide.Download,
+                        chrome = outerChrome,
+                        onClick = {
+                            onShowOverflowChange(false)
+                            onRedownload()
+                        },
+                    )
+                }
+                if (developerOptionsEnabled) {
+                    QuietPopupMenuItem(
+                        text = stringResource(UiR.string.gaze_menu_title),
+                        icon = Lucide.Eye,
+                        iconTint = if (isGazeScrollEnabled) chrome.accent else chrome.inkMuted,
+                        chrome = outerChrome,
+                        onClick = {
+                            onShowOverflowChange(false)
+                            onOpenGazeControls()
+                        },
+                    )
+                }
+                QuietPopupMenuDivider(outerChrome)
+
+                // Group 4: Reader & app settings
+                QuietPopupMenuItem(
+                    text = stringResource(UiR.string.reader_customize_reader),
+                    icon = Lucide.SlidersHorizontal,
+                    chrome = outerChrome,
+                    onClick = {
+                        onShowOverflowChange(false)
+                        onOpenCustomizeControls()
+                    },
+                )
+                QuietPopupMenuItem(
+                    text = stringResource(UiR.string.reader_global_settings),
+                    icon = Lucide.Settings,
+                    chrome = outerChrome,
+                    onClick = {
+                        onShowOverflowChange(false)
+                        onOpenSettings()
+                    },
+                )
+            }
+        }
+    }
+
+    if (useLiquidTopPills) {
+        Box(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(topInsets)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            if (extraDimExpanded || searchExpanded) {
+                QuietGlassSurface(
+                    chrome = outerChrome,
+                    shape = RoundedCornerShape(22.dp),
+                    color = outerChrome.surface,
+                    contentColor = outerChrome.ink,
+                    border = BorderStroke(0.5.dp, outerChrome.borderSubtle),
+                    shadowElevation = 12.dp,
+                    useThemeAppearance = useThemePillAppearance,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {},
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        expandedBarContent(outerChrome.adaptedForQuietGlass())
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QuietGlassSurface(
+                        chrome = outerChrome,
+                        shape = CircleShape,
+                        color = outerChrome.surface,
+                        contentColor = outerChrome.ink,
+                        border = BorderStroke(0.5.dp, outerChrome.borderSubtle),
+                        shadowElevation = 12.dp,
+                        useThemeAppearance = useThemePillAppearance,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        val pillChrome = outerChrome.adaptedForQuietGlass()
+                        IconButton(onClick = onBack, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                Lucide.ChevronLeft,
+                                contentDescription = stringResource(UiR.string.action_back),
+                                tint = pillChrome.ink,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    QuietGlassSurface(
+                        chrome = outerChrome,
+                        shape = CircleShape,
+                        color = outerChrome.surface,
+                        contentColor = outerChrome.ink,
+                        border = BorderStroke(0.5.dp, outerChrome.borderSubtle),
+                        shadowElevation = 12.dp,
+                        useThemeAppearance = useThemePillAppearance,
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        val pillChrome = outerChrome.adaptedForQuietGlass()
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            topControls.forEach { item ->
+                                val tint =
+                                    if (
+                                        (item == ReaderControlItem.BOOKMARK && isBookmarked) ||
+                                        (item == ReaderControlItem.AUTO_SCROLL && isAutoScrolling)
+                                    ) {
+                                        pillChrome.accent
+                                    } else {
+                                        pillChrome.ink
+                                    }
+                                IconButton(
+                                    onClick = { onTriggerTopControl(item) },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    ReaderControlIcon(
+                                        item = item,
+                                        isBookmarked = isBookmarked,
+                                        tint = tint,
+                                        iconSize = 19.dp,
+                                    )
+                                }
+                            }
+                            overflowAction(pillChrome, 40.dp)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    QuietGlassSurface(
+        chrome = outerChrome,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {},
+        color = outerChrome.surface,
+        contentColor = outerChrome.ink,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        isTextOverlay = true,
+        useThemeAppearance = true,
+    ) {
+        val barChrome = outerChrome.adaptedForQuietGlass()
+        Column(modifier = Modifier.fillMaxWidth().windowInsetsPadding(topInsets)) {
+            if (extraDimExpanded || searchExpanded) {
+                expandedBarContent(barChrome)
             } else {
                 Row(
                     modifier =
@@ -4027,7 +4392,7 @@ private fun QuietReaderTopOverlayBar(
                         Icon(
                             Lucide.ChevronLeft,
                             contentDescription = stringResource(UiR.string.action_back),
-                            tint = chrome.ink,
+                            tint = barChrome.ink,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -4035,7 +4400,7 @@ private fun QuietReaderTopOverlayBar(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = chrome.ink,
+                        color = barChrome.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(end = 4.dp),
@@ -4046,9 +4411,9 @@ private fun QuietReaderTopOverlayBar(
                                 (item == ReaderControlItem.BOOKMARK && isBookmarked) ||
                                 (item == ReaderControlItem.AUTO_SCROLL && isAutoScrolling)
                             ) {
-                                chrome.accent
+                                barChrome.accent
                             } else {
-                                chrome.ink
+                                barChrome.ink
                             }
                         IconButton(onClick = { onTriggerTopControl(item) }) {
                             ReaderControlIcon(
@@ -4059,255 +4424,10 @@ private fun QuietReaderTopOverlayBar(
                             )
                         }
                     }
-                    Box {
-                        IconButton(onClick = { onShowOverflowChange(true) }) {
-                            Icon(
-                                Lucide.Ellipsis,
-                                contentDescription = stringResource(UiR.string.reader_more_options),
-                                tint = chrome.ink,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        QuietPopupMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { onShowOverflowChange(false) },
-                            chrome = chrome,
-                        ) {
-                            // Group 1: Reading tools (customizable overflow actions)
-                            overflowControls.forEach { item ->
-                                val isControlActive = item == ReaderControlItem.AUTO_SCROLL && isAutoScrolling
-                                QuietPopupMenuItem(
-                                    text = item.localizedLabel(),
-                                    leadingIcon = {
-                                        ReaderControlIcon(
-                                            item = item,
-                                            isBookmarked = isBookmarked,
-                                            tint = if (isControlActive) chrome.accent else chrome.inkMuted,
-                                            iconSize = QUIET_POPUP_MENU_ICON_SIZE,
-                                        )
-                                    },
-                                    chrome = chrome,
-                                    onClick = {
-                                        onShowOverflowChange(false)
-                                        onTriggerOverflowControl(item)
-                                    },
-                                )
-                            }
-                            if (overflowControls.isNotEmpty()) {
-                                QuietPopupMenuDivider(chrome)
-                            }
-
-                            // Group 2: Display & lighting
-                            QuietPopupMenuItem(
-                                text =
-                                    stringResource(
-                                        if (isDarkPaper) UiR.string.reader_switch_day_paper else UiR.string.reader_switch_warm_night,
-                                    ),
-                                icon = if (isDarkPaper) Lucide.Sun else Lucide.Moon,
-                                chrome = chrome,
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onFlipDayNight()
-                                },
-                            )
-                            QuietPopupMenuItem(
-                                text = stringResource(UiR.string.settings_extra_dim),
-                                icon = Lucide.Moon,
-                                iconTint = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
-                                chrome = chrome,
-                                trailingContent = {
-                                    Text(
-                                        text =
-                                            if (extraDimEnabled) {
-                                                "${(extraDimLevel * PERCENT_SCALE).roundToInt()}%"
-                                            } else {
-                                                stringResource(UiR.string.label_off)
-                                            },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (extraDimEnabled) chrome.accent else chrome.inkMuted,
-                                    )
-                                },
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onOpenExtraDim()
-                                },
-                            )
-                            QuietPopupMenuDivider(chrome)
-
-                            // Group 3: Book info, notes & file utilities
-                            QuietPopupMenuItem(
-                                text = stringResource(UiR.string.search_book_details_cd),
-                                icon = Lucide.Info,
-                                chrome = chrome,
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onOpenBookDetail()
-                                },
-                            )
-                            QuietPopupMenuItem(
-                                text = stringResource(UiR.string.notes_title),
-                                icon = Lucide.Pencil,
-                                chrome = chrome,
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onOpenNotes()
-                                },
-                            )
-                            QuietPopupMenuItem(
-                                text = stringResource(UiR.string.reader_text_tools_title),
-                                icon = Lucide.Languages,
-                                iconTint = if (textToolsActiveCount > 0) chrome.accent else chrome.inkMuted,
-                                chrome = chrome,
-                                trailingContent =
-                                    if (textToolsActiveCount > 0) {
-                                        {
-                                            Text(
-                                                text =
-                                                    stringResource(
-                                                        UiR.string.reader_text_tools_active_count,
-                                                        textToolsActiveCount,
-                                                    ),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = chrome.accent,
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onOpenTextTools()
-                                },
-                            )
-                            if (canSwitchRenderEngine) {
-                                QuietPopupMenuItem(
-                                    text =
-                                        stringResource(
-                                            if (isUsingNativeIrEngine) {
-                                                UiR.string.reader_switch_to_compat_mode
-                                            } else {
-                                                UiR.string.reader_switch_to_fast_mode
-                                            },
-                                        ),
-                                    subtitle =
-                                        stringResource(
-                                            if (isUsingNativeIrEngine) {
-                                                UiR.string.reader_engine_fast_active
-                                            } else {
-                                                UiR.string.reader_engine_compat_active
-                                            },
-                                        ),
-                                    icon = Lucide.RefreshCw,
-                                    iconTint = chrome.accent,
-                                    chrome = chrome,
-                                    onClick = {
-                                        onShowOverflowChange(false)
-                                        onSwitchRenderEngineMode(
-                                            if (isUsingNativeIrEngine) {
-                                                BookRenderEngineMode.COMPATIBILITY_WEBVIEW
-                                            } else {
-                                                BookRenderEngineMode.FAST_IR
-                                            },
-                                        )
-                                    },
-                                )
-                                QuietPopupMenuItem(
-                                    text = stringResource(UiR.string.reader_ir_native_math_title),
-                                    subtitle =
-                                        stringResource(
-                                            if (irNativeMathEnabled) {
-                                                UiR.string.reader_ir_native_math_on
-                                            } else {
-                                                UiR.string.reader_ir_native_math_off
-                                            },
-                                        ),
-                                    icon = Lucide.SlidersHorizontal,
-                                    iconTint = if (irNativeMathEnabled) chrome.accent else chrome.inkMuted,
-                                    chrome = chrome,
-                                    onClick = {
-                                        onShowOverflowChange(false)
-                                        onToggleIrNativeMath()
-                                    },
-                                )
-                            }
-                            if (needsUtf8Conversion && detectedTextCharset != null) {
-                                QuietPopupMenuItem(
-                                    text = stringResource(UiR.string.reader_convert_novel_utf8),
-                                    subtitle = "$detectedTextCharset → UTF-8", // i18n-ignore
-                                    icon = Lucide.RefreshCw,
-                                    iconTint = chrome.accent,
-                                    chrome = chrome,
-                                    trailingContent = {
-                                        IconButton(
-                                            onClick = {
-                                                onShowOverflowChange(false)
-                                                onRequestWhyUtf8()
-                                            },
-                                            modifier = Modifier.size(32.dp),
-                                        ) {
-                                            Icon(
-                                                Lucide.Info,
-                                                contentDescription = stringResource(UiR.string.utf8_why_title),
-                                                tint = chrome.inkMuted,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        onShowOverflowChange(false)
-                                        onRequestConvertUtf8()
-                                    },
-                                )
-                            }
-                            if (hasRemoteSource) {
-                                QuietPopupMenuItem(
-                                    text = stringResource(UiR.string.reader_redownload_remote),
-                                    icon = Lucide.Download,
-                                    chrome = chrome,
-                                    onClick = {
-                                        onShowOverflowChange(false)
-                                        onRedownload()
-                                    },
-                                )
-                            }
-                            if (developerOptionsEnabled) {
-                                QuietPopupMenuItem(
-                                    text = stringResource(UiR.string.gaze_menu_title),
-                                    icon = Lucide.Eye,
-                                    iconTint = if (isGazeScrollEnabled) chrome.accent else chrome.inkMuted,
-                                    chrome = chrome,
-                                    onClick = {
-                                        onShowOverflowChange(false)
-                                        onOpenGazeControls()
-                                    },
-                                )
-                            }
-                            QuietPopupMenuDivider(chrome)
-
-                            // Group 4: Reader & app settings
-                            QuietPopupMenuItem(
-                                text = stringResource(UiR.string.reader_customize_reader),
-                                icon = Lucide.SlidersHorizontal,
-                                chrome = chrome,
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onOpenCustomizeControls()
-                                },
-                            )
-                            QuietPopupMenuItem(
-                                text = stringResource(UiR.string.reader_global_settings),
-                                icon = Lucide.Settings,
-                                chrome = chrome,
-                                onClick = {
-                                    onShowOverflowChange(false)
-                                    onOpenSettings()
-                                },
-                            )
-                        }
-                    }
+                    overflowAction(barChrome, Dp.Unspecified)
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
+            HorizontalDivider(thickness = 1.dp, color = barChrome.borderSubtle)
         }
     }
 }
