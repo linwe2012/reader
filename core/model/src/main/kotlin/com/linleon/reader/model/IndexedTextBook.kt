@@ -268,7 +268,7 @@ data class TextBookIndex(
 
     companion object {
         internal const val MAGIC = 0x52445249 // "RDRI"
-        const val FORMAT_VERSION = 2
+        const val FORMAT_VERSION = 3
 
         fun readFrom(file: File): TextBookIndex? {
             if (!file.exists() || file.length() < 32L) return null
@@ -474,35 +474,26 @@ object TextBookIndexer {
             error("This file appears to be binary rather than plain text.")
         }
 
-        val isAutoPreset =
-            config.detectChaptersEnabled &&
-                config.preset == HeadingPreset.AUTO &&
-                (
-                    config.detectionMode == HeadingDetectionMode.HEURISTICS ||
-                        (config.detectionMode == HeadingDetectionMode.AUTO && config.customRegex.isBlank())
-                )
         var activeCharset = detected.charset
         val bomOffset = detected.bomOffset
 
         // Single-pass index build; restarts at most once if an ASCII-only head hid a legacy encoding.
         var retriedEncoding = false
         while (true) {
-            val effectiveConfig =
-                if (isAutoPreset) {
-                    val sampleText =
-                        decodeLenientBytes(
-                            probe,
-                            (probeSize - bomOffset).coerceAtLeast(0),
-                            activeCharset,
-                            bomOffset,
-                        )
-                    val inferred = TextBookAnalyzer.inferBestPreset(normalizeWindowLines(sampleText), BookFormat.TXT)
-                    config.copy(preset = inferred ?: HeadingPreset.OFF)
-                } else {
-                    config
-                }
-            val compiledRegex = TextBookAnalyzer.compilePattern(effectiveConfig).getOrNull()
-            val isIsolatedNumberRule = effectiveConfig.preset == HeadingPreset.NUMBERED_LINE
+            val sampleText =
+                decodeLenientBytes(
+                    probe,
+                    (probeSize - bomOffset).coerceAtLeast(0),
+                    activeCharset,
+                    bomOffset,
+                )
+            val headingMatcher =
+                TextBookAnalyzer
+                    .resolveMatcher(
+                        sampleLines = normalizeWindowLines(sampleText),
+                        format = BookFormat.TXT,
+                        config = config,
+                    ).getOrNull()
             val result =
                 scanFileForIndex(
                     source = source,
@@ -510,8 +501,7 @@ object TextBookIndexer {
                     charset = activeCharset,
                     allowEncodingRetry = !retriedEncoding && detected.bomOffset == 0 && activeCharset == Charsets.UTF_8,
                     targetChunkBytes = targetChunkBytes.coerceAtLeast(256),
-                    compiledRegex = compiledRegex,
-                    isIsolatedNumberRule = isIsolatedNumberRule,
+                    headingMatcher = headingMatcher,
                     cleanFallback = cleanFallback,
                     suggestTitleEnabled = config.suggestTitleEnabled,
                     onProgress = onProgress,
@@ -552,8 +542,7 @@ object TextBookIndexer {
         charset: Charset,
         allowEncodingRetry: Boolean,
         targetChunkBytes: Int,
-        compiledRegex: Regex?,
-        isIsolatedNumberRule: Boolean,
+        headingMatcher: CompiledHeadingMatcher?,
         cleanFallback: String,
         suggestTitleEnabled: Boolean,
         onProgress: ((Float) -> Unit)?,
@@ -654,20 +643,24 @@ object TextBookIndexer {
                         if (openingLines.size < MAX_TITLE_SCAN_LINES) {
                             openingLines += lineText
                         }
-                        if (compiledRegex != null) {
+                        if (headingMatcher != null) {
                             val trimmed = lineText.trim()
-                            if (trimmed.isNotEmpty() && !inlineBodyNumberRegex.containsMatchIn(lineText)) {
-                                val matches = compiledRegex.matches(lineText)
-                                if (matches && (!isIsolatedNumberRule || prevLineBlank)) {
-                                    headings +=
-                                        TextHeadingEntry(
-                                            lineIndex = currentLine,
-                                            byteOffset = byteCursor,
-                                            level = 2,
-                                            text = trimmed,
-                                            source = HeadingSource.PATTERN,
-                                        )
-                                }
+                            if (trimmed.isNotEmpty() &&
+                                headingMatcher.matchesLine(
+                                    line = lineText,
+                                    prevBlank = prevLineBlank,
+                                    nextBlank = true,
+                                    isMarkdown = false,
+                                )
+                            ) {
+                                headings +=
+                                    TextHeadingEntry(
+                                        lineIndex = currentLine,
+                                        byteOffset = byteCursor,
+                                        level = 2,
+                                        text = trimmed,
+                                        source = HeadingSource.PATTERN,
+                                    )
                             }
                         }
                         prevLineBlank = lineText.isBlank()
@@ -1125,7 +1118,6 @@ object TextBookIndexer {
         return opening?.take(MAX_SUGGESTED_TITLE_LENGTH) ?: cleanFallback
     }
 
-    private val inlineBodyNumberRegex = Regex("^\\s*[0-9]+\\.[0-9]+")
     private const val CR_BYTE: Byte = 0x0D
     private const val LF_BYTE: Byte = 0x0A
     private const val ZERO_BYTE: Byte = 0x00

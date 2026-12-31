@@ -416,6 +416,61 @@ class ReaderViewModelTest {
     @Test
     fun headingRebuildReopensWithPendingRuleAfterBack() = verifyDelayedRuleSave(closeReader = true)
 
+    @Test
+    fun confirmAutoDetectedChaptersHidesBannerAndPersistsConfig() =
+        runTest {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val file =
+                File(context.cacheDir, "confirm-chapters.txt").apply {
+                    writeText("Chapter 1\nFirst passage\nChapter 2\nSecond passage")
+                }
+            val book =
+                Book(
+                    BookId("confirm-chapters"),
+                    BookSourceType.LOCAL_SAF,
+                    file.toURI().toString(),
+                    format = BookFormat.TXT,
+                    title = "Confirm",
+                    localFilePath = file.absolutePath,
+                )
+            val saved = MutableStateFlow<HeadingRuleConfig?>(null)
+            val rules =
+                object : TextStructureRepository {
+                    override fun observeRuleConfig(bookId: BookId) = saved
+
+                    override suspend fun getRuleConfig(bookId: BookId) = saved.value
+
+                    override suspend fun saveRuleConfig(
+                        config: HeadingRuleConfig,
+                        initialConfig: HeadingRuleConfig?,
+                    ) {
+                        saved.value = config
+                    }
+
+                    override suspend fun undoLastRuleConfig(bookId: BookId): HeadingRuleConfig? = null
+                }
+            val store = ViewModelStore()
+            val factory =
+                viewModelFactory {
+                    initializer { createReader(context, book, mutableListOf(), MutableStateFlow(emptyList()), rules = rules) }
+                }
+            try {
+                val vm = ViewModelProvider(store, factory)[ReaderViewModel::class.java]
+                val initial = vm.uiState.first { !it.isLoading }
+                val config = checkNotNull(initial.headingRuleConfig)
+                assertTrue(initial.showChaptersFixBanner)
+                assertEquals(null, saved.value)
+
+                vm.confirmAutoDetectedChapters()
+                advanceUntilIdle()
+
+                assertTrue(!vm.uiState.value.showChaptersFixBanner)
+                assertEquals(config, saved.value)
+            } finally {
+                store.clear()
+            }
+        }
+
     private fun verifyDelayedRuleSave(closeReader: Boolean) =
         runTest {
             val context = ApplicationProvider.getApplicationContext<Context>()

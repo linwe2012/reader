@@ -66,28 +66,100 @@ fn looks_cjk_heavy(s: &str) -> bool {
 
 fn is_chapter_heading(line: &str) -> bool {
     let t = line.trim();
-    if t.is_empty() || t.chars().count() > 80 {
+    let char_count = t.chars().count();
+    if char_count == 0 || char_count > 80 {
         return false;
     }
-    // Chinese chapter headings: 第一章, 第12节, 序章, 尾声, 楔子
-    if t.starts_with('第') {
-        let rest = &t['第'.len_utf8()..];
+    if t.starts_with(['“', '”', '"', '「', '『', '‘', '\'', '《'])
+        || t.ends_with(['。', '；', '，', ',', ';'])
+    {
+        return false;
+    }
+    // Strip optional leading 正文 or bracket decoration for Chinese chapter checks
+    let core = t
+        .strip_prefix("正文")
+        .map(str::trim_start)
+        .unwrap_or(t)
+        .trim_start_matches(['【', '[', '（', '(']);
+    // Chinese chapter headings: 第一章, 第12节, 卷一, etc.
+    if let Some(rest) = core.strip_prefix('第') {
         let mut has_num = false;
-        for ch in rest.chars() {
+        for ch in rest.trim_start().chars() {
             if ch.is_ascii_digit()
-                || "一二三四五六七八九十百千万零〇两".contains(ch)
+                || "一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟".contains(ch)
             {
                 has_num = true;
             } else {
-                return has_num && "章节回卷部篇".contains(ch);
+                return has_num && "章节回卷部篇集幕话".contains(ch);
             }
         }
     }
-    if matches!(t, "序" | "序章" | "序言" | "前言" | "楔子" | "尾声" | "后记" | "番外") {
+    // Companion Chinese structural/extra headings: 序章, 楔子, 尾声, 后记, 番外三, 外传, etc.
+    for prefix in [
+        "序章",
+        "序言",
+        "前言",
+        "自序",
+        "引子",
+        "楔子",
+        "终章",
+        "尾声",
+        "大结局",
+        "后记",
+        "后话",
+        "完本感言",
+        "上架感言",
+        "番外",
+        "外传",
+        "特别篇",
+        "间章",
+    ] {
+        if let Some(rest) = core.strip_prefix(prefix) {
+            let rest = rest.trim_end_matches(['】', ']', '）', ')']).trim();
+            if rest.is_empty()
+                || rest.starts_with(|c: char| {
+                    c.is_ascii_digit()
+                        || "〇零一二两三四五六七八九十百千万:：、.-—·篇集回章节之".contains(c)
+                })
+            {
+                return true;
+            }
+        }
+    }
+    if t == "序" {
         return true;
     }
+    // Numbered chapter with title: e.g. 468.后记, 123、标题, 1. The Beginning (skip decimals like 333.5)
+    let digit_len = t.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if (1..=5).contains(&digit_len) {
+        let after_digits = &t[digit_len..];
+        let mut chars = after_digits.chars();
+        if let Some(sep) = chars.next() {
+            if matches!(sep, '.' | '．' | '、' | ':' | '：' | '-' | '—' | '·') {
+                let title_rest = chars.as_str().trim_start();
+                if !title_rest.is_empty()
+                    && !title_rest.starts_with(|c: char| c.is_ascii_digit())
+                    && !t.ends_with(['！', '？', '!', '?'])
+                {
+                    return true;
+                }
+            }
+        }
+    }
     let lower = t.to_ascii_lowercase();
-    for prefix in ["chapter ", "part ", "book ", "prologue", "epilogue"] {
+    for prefix in [
+        "chapter ",
+        "part ",
+        "book ",
+        "volume ",
+        "vol.",
+        "section ",
+        "prologue",
+        "epilogue",
+        "interlude",
+        "afterword",
+        "appendix",
+    ] {
         if lower.starts_with(prefix) {
             return true;
         }
