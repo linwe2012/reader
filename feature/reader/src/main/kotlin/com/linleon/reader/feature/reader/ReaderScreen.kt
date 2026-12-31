@@ -4744,7 +4744,14 @@ private fun QuietReaderBottomDrawer(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(
+                                    onClickLabel = ReaderControlItem.CHAPTERS.localizedLabel(),
+                                    onClick = { onTriggerBottomControl(ReaderControlItem.CHAPTERS) },
+                                ).padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -4773,6 +4780,12 @@ private fun QuietReaderBottomDrawer(
                             text = "$percent%",
                             style = MaterialTheme.typography.labelMedium,
                             color = pillChrome.inkMuted,
+                        )
+                        Icon(
+                            imageVector = Lucide.ChevronUp,
+                            contentDescription = null,
+                            tint = pillChrome.inkMuted,
+                            modifier = Modifier.padding(start = 4.dp).size(16.dp),
                         )
                     }
                     var isScrubSessionActive by remember { mutableStateOf(false) }
