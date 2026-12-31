@@ -1446,6 +1446,11 @@
     <string name="glass_studio_preview_frosted_title">フロストプレビュー</string>
     <string name="glass_studio_preview_frosted_sub">下のコンテンツを透過するすりガラスぼかし</string>
     <string name="glass_studio_preview_card_sub">下のタブをタップしてスプリングアニメーションと自動コントラストを確認</string>
+    <string name="glass_studio_liquid_variant_title">リキッドガラスのスタイル</string>
+    <string name="glass_studio_liquid_variant_regular">レギュラー</string>
+    <string name="glass_studio_liquid_variant_clear">クリア</string>
+    <string name="glass_studio_liquid_variant_regular_sub">明るい表紙の上でも高い視認性を保つ、強めのぼかしとスモーク調のニュートラルガラス。</string>
+    <string name="glass_studio_liquid_variant_clear_sub">背景の透過度が高く、柔らかなぼかしの軽やかなニュートラルガラス。</string>
     <string name="nav_scan">スキャン</string>
     <string name="settings_section_tools_ai">ツールとAI</string>
     <string name="settings_section_data_general">データと一般</string>

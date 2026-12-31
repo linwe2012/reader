@@ -497,6 +497,7 @@ class MainActivity : AppCompatActivity() {
                 val appGlassConfig =
                     remember(appSettings) {
                         QuietGlassStyleConfig(
+                            liquidVariant = appSettings.liquidGlassVariant,
                             frostedBlurRadiusDp = appSettings.sanitizedOverlayFrostedBlurRadiusDp,
                             frostedDimLevel = appSettings.sanitizedOverlayFrostedDimLevel,
                             frostedTransparency = appSettings.sanitizedOverlayFrostedTransparency,

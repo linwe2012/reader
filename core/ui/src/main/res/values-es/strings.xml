@@ -1452,6 +1452,11 @@
     <string name="glass_studio_preview_frosted_title">Vista previa esmerilada</string>
     <string name="glass_studio_preview_frosted_sub">Desenfoque translúcido sobre el contenido</string>
     <string name="glass_studio_preview_card_sub">Toca las pestañas abajo para probar la animación y el contraste adaptativo</string>
+    <string name="glass_studio_liquid_variant_title">Estilo de vidrio líquido</string>
+    <string name="glass_studio_liquid_variant_regular">Regular</string>
+    <string name="glass_studio_liquid_variant_clear">Claro</string>
+    <string name="glass_studio_liquid_variant_regular_sub">Vidrio neutro ahumado con mayor desenfoque para máxima legibilidad sobre portadas brillantes.</string>
+    <string name="glass_studio_liquid_variant_clear_sub">Vidrio neutro más ligero con mayor transmisión del fondo y desenfoque más suave.</string>
     <string name="nav_scan">Escanear</string>
     <string name="settings_section_tools_ai">Herramientas e IA</string>
     <string name="settings_section_data_general">Datos y general</string>

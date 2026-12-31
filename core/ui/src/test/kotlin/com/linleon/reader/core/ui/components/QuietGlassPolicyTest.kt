@@ -318,4 +318,85 @@ class QuietGlassPolicyTest {
         QuietGlassDiagnostics.reset()
         assertEquals(0, QuietGlassDiagnostics.vitroBackdropAllocations)
     }
+
+    @Test
+    fun liquidGlassRecipeNormalizationMatchesPhase1Checkpoints() {
+        fun assertColorNear(
+            expectedHex: Long,
+            actual: androidx.compose.ui.graphics.Color,
+            maxDelta: Int = 2,
+        ) {
+            val er = ((expectedHex shr 16) and 0xFF).toInt()
+            val eg = ((expectedHex shr 8) and 0xFF).toInt()
+            val eb = (expectedHex and 0xFF).toInt()
+            val ar = kotlin.math.round(actual.red * 255f).toInt()
+            val ag = kotlin.math.round(actual.green * 255f).toInt()
+            val ab = kotlin.math.round(actual.blue * 255f).toInt()
+            assertTrue("R expected=$er actual=$ar", kotlin.math.abs(er - ar) <= maxDelta)
+            assertTrue("G expected=$eg actual=$ag", kotlin.math.abs(eg - ag) <= maxDelta)
+            assertTrue("B expected=$eb actual=$ab", kotlin.math.abs(eb - ab) <= maxDelta)
+        }
+
+        val darkRegular = resolveQuietLiquidGlassRecipe(com.linleon.reader.model.LiquidGlassVariant.REGULAR, isDark = true)
+        assertColorNear(
+            0x302429,
+            normalizeQuietLiquidGlassBackdrop(
+                androidx.compose.ui.graphics
+                    .Color(0xFFFF0000),
+                darkRegular,
+            ),
+        )
+        assertColorNear(
+            0x484B50,
+            normalizeQuietLiquidGlassBackdrop(
+                androidx.compose.ui.graphics
+                    .Color(0xFFFFFFFF),
+                darkRegular,
+            ),
+        )
+        assertColorNear(
+            0x1A1E22,
+            normalizeQuietLiquidGlassBackdrop(
+                androidx.compose.ui.graphics
+                    .Color(0xFF000000),
+                darkRegular,
+            ),
+        )
+
+        val darkClear = resolveQuietLiquidGlassRecipe(com.linleon.reader.model.LiquidGlassVariant.CLEAR, isDark = true)
+        assertColorNear(
+            0x422327,
+            normalizeQuietLiquidGlassBackdrop(
+                androidx.compose.ui.graphics
+                    .Color(0xFFFF0000),
+                darkClear,
+            ),
+        )
+        assertColorNear(
+            0x676A6E,
+            normalizeQuietLiquidGlassBackdrop(
+                androidx.compose.ui.graphics
+                    .Color(0xFFFFFFFF),
+                darkClear,
+            ),
+        )
+
+        val lightRegular = resolveQuietLiquidGlassRecipe(com.linleon.reader.model.LiquidGlassVariant.REGULAR, isDark = false)
+        assertColorNear(
+            0xDED0D1,
+            normalizeQuietLiquidGlassBackdrop(
+                androidx.compose.ui.graphics
+                    .Color(0xFFFF0000),
+                lightRegular,
+            ),
+        )
+        assertColorNear(
+            0xF7F7F8,
+            normalizeQuietLiquidGlassBackdrop(
+                androidx.compose.ui.graphics
+                    .Color(0xFFFFFFFF),
+                lightRegular,
+            ),
+        )
+    }
 }

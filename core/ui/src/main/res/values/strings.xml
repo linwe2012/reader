@@ -1452,6 +1452,11 @@
     <string name="glass_studio_preview_frosted_title">Frosted preview</string>
     <string name="glass_studio_preview_frosted_sub">Translucent blur over content beneath the bar</string>
     <string name="glass_studio_preview_card_sub">Refractive glass over content beneath the bar</string>
+    <string name="glass_studio_liquid_variant_title">Liquid Glass style</string>
+    <string name="glass_studio_liquid_variant_regular">Regular</string>
+    <string name="glass_studio_liquid_variant_clear">Clear</string>
+    <string name="glass_studio_liquid_variant_regular_sub">Smoked neutral glass with stronger blur for maximum legibility over bright book covers.</string>
+    <string name="glass_studio_liquid_variant_clear_sub">Lighter neutral glass with higher backdrop transmission and softer blur.</string>
     <string name="nav_scan">Scan</string>
     <string name="settings_section_tools_ai">Tools &amp; AI</string>
     <string name="settings_section_data_general">Data &amp; general</string>
