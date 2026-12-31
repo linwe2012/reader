@@ -1821,7 +1821,7 @@ fun ReaderScreen(
                 activePopover == ReaderDrawerTab.VOICE
         val readerGlassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
         val readerGlassCapability = readerGlassPolicy.toQuietGlassCapability()
-        val readerMotionFrozen = isPageTurnActive || isOpeningTransition
+        val readerMotionFrozen = isPageTurnActive
         val readerHostKind =
             if (isAndroidViewReader) QuietGlassHostKind.ANDROID_VIEW_SURFACE else QuietGlassHostKind.COMPOSE_SCENE
         val readerGlassDemand =

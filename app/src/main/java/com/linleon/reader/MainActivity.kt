@@ -976,13 +976,13 @@ class MainActivity : AppCompatActivity() {
                     val tabBackdropState = rememberQuietGlassBackdropState()
                     var isLibraryMultiSelectActive by remember { mutableStateOf(false) }
                     val appGlassEnvironment =
-                        remember(appGlassPolicy, appGlassEnabled, appLiquidGlass, navHostBackdropState, isStageOnTop) {
+                        remember(appGlassPolicy, appGlassEnabled, appLiquidGlass, navHostBackdropState) {
                             QuietGlassEnvironment(
                                 windowKey = "main_activity",
                                 capability = appGlassPolicy.toQuietGlassCapability(),
                                 style = resolveQuietGlassStyleMode(appGlassEnabled, appLiquidGlass),
                                 contentBackdrop = navHostBackdropState,
-                                isMotionFrozen = isStageOnTop,
+                                isMotionFrozen = false,
                             )
                         }
 
@@ -1016,10 +1016,10 @@ class MainActivity : AppCompatActivity() {
                                         .zIndex(if (keepStageUnderNav) 1f else 0f)
                                         .captureQuietGlassBackdrop(
                                             state = navHostBackdropState,
-                                            enabled = appGlassEnabled && !isStageOnTop,
-                                            captureVitro = appLiquidGlass && !isStageOnTop,
+                                            enabled = appGlassEnabled,
+                                            captureVitro = appLiquidGlass,
                                             captureFrosted = false,
-                                            freezeSampling = isStageOnTop,
+                                            freezeSampling = false,
                                         ).bookshelfRecedeEffect(
                                             recedeProgressProvider = {
                                                 if (isStageOnTop) bookStageController.shelfRecedeProgress() else 0f
@@ -1754,7 +1754,7 @@ class MainActivity : AppCompatActivity() {
                                                                     enabled = appGlassEnabled && showBottomNav,
                                                                     captureVitro = appLiquidGlass && showBottomNav,
                                                                     captureFrosted = appGlassEnabled && !appLiquidGlass && showBottomNav,
-                                                                    freezeSampling = isStageOnTop,
+                                                                    freezeSampling = false,
                                                                 ).background(
                                                                     androidx.compose.material3.MaterialTheme.colorScheme.background,
                                                                 ),

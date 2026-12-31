@@ -442,19 +442,19 @@ fun LibraryScreen(
                         style = libraryGlassStyle,
                         hostKind = QuietGlassHostKind.SAME_WINDOW_OVERLAY,
                         visible = anyLibraryOverlayOpen,
-                        transitionFrozen = isBookTransitionActive,
+                        transitionFrozen = false,
                     ),
                 capability = libraryCapability,
             )
         val libraryGlassEnvironment =
-            remember(libraryCapability, libraryGlassStyle, libraryPopupBackdrop, popupGlassDecision, isBookTransitionActive) {
+            remember(libraryCapability, libraryGlassStyle, libraryPopupBackdrop, popupGlassDecision) {
                 QuietGlassEnvironment(
                     windowKey = "library_screen",
                     capability = libraryCapability,
                     style = libraryGlassStyle,
                     contentBackdrop = libraryPopupBackdrop,
                     demand = combineQuietGlassDemand(listOf(popupGlassDecision)),
-                    isMotionFrozen = isBookTransitionActive,
+                    isMotionFrozen = false,
                 )
             }
         CompositionLocalProvider(LocalQuietGlassEnvironment provides libraryGlassEnvironment) {
@@ -467,7 +467,7 @@ fun LibraryScreen(
                             enabled = popupGlassDecision.needsVitroCapture,
                             captureVitro = true,
                             captureFrosted = false,
-                            freezeSampling = isBookTransitionActive,
+                            freezeSampling = false,
                         ).captureQuietGlassLensBackdrop(
                             state = contextMenuLensBackdrop,
                             enabled = useClearGlassContextMenu && contextMenuAnchor != null && !isBookTransitionActive,
@@ -682,13 +682,13 @@ fun LibraryScreen(
                                                         style = libraryGlassStyle,
                                                         hostKind = QuietGlassHostKind.COMPOSE_SCENE,
                                                         visible = headerCollapseProgress > 0.01f,
-                                                        transitionFrozen = isBookTransitionActive,
+                                                        transitionFrozen = false,
                                                     ),
                                                 capability = libraryCapability,
                                             ).needsVitroCapture,
                                         captureVitro = true,
                                         captureFrosted = false,
-                                        freezeSampling = isBookTransitionActive,
+                                        freezeSampling = false,
                                     ).padding(bottom = innerPadding.calculateBottomPadding()),
                         ) {
                             if (hasTopBanner) {
