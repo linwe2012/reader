@@ -1617,6 +1617,9 @@
     <string name="gaze_cal_eyes_locked">已锁定眼睛</string>
     <string name="gaze_cal_searching">正在识别眼睛…</string>
     <string name="gaze_cal_failed">校准质量偏低，请在光线充足的环境下保持自然握持并重试。</string>
+    <string name="gaze_cal_live_stats">%1$d FPS · 已采集 %2$d 帧</string>
+    <string name="gaze_cal_failed_few_samples">仅采集到 %1$d 帧眼部数据，请确保光线充足并让前置摄像头清晰看到双眼。</string>
+    <string name="gaze_cal_failed_low_r2">眼动拟合度偏低（R² %1$d%%，共 %2$d 帧），请保持头部稳定并平滑跟随光点。</string>
     <string name="gaze_cal_retry">重试</string>
     <string name="gaze_status_paused">已暂停</string>
     <string name="gaze_status_armed">上移跟随</string>

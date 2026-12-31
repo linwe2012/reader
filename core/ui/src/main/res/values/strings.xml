@@ -1617,6 +1617,9 @@
     <string name="gaze_cal_eyes_locked">Eyes locked</string>
     <string name="gaze_cal_searching">Looking for eyes…</string>
     <string name="gaze_cal_failed">Calibration quality was too low. Hold the phone comfortably in good lighting and try again.</string>
+    <string name="gaze_cal_live_stats">%1$d FPS · %2$d samples</string>
+    <string name="gaze_cal_failed_few_samples">Only %1$d eye frames captured. Ensure good lighting and keep your eyes visible to the front camera.</string>
+    <string name="gaze_cal_failed_low_r2">Eye-movement fit was too weak (R² %1$d%% from %2$d samples). Hold your head steady and follow the dot smoothly.</string>
     <string name="gaze_cal_retry">Try again</string>
     <string name="gaze_status_paused">Paused</string>
     <string name="gaze_status_armed">Follow up</string>

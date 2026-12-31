@@ -1611,6 +1611,9 @@
     <string name="gaze_cal_eyes_locked">目を検出済み</string>
     <string name="gaze_cal_searching">目を検出中…</string>
     <string name="gaze_cal_failed">キャリブレーション精度が低すぎます。明るい場所で自然に持ってやり直してください。</string>
+    <string name="gaze_cal_live_stats">%1$d FPS · %2$d サンプル</string>
+    <string name="gaze_cal_failed_few_samples">目のフレームが %1$d 件しか取得できませんでした。明るい場所で前面カメラに目を向けてください。</string>
+    <string name="gaze_cal_failed_low_r2">視線フィット精度が低すぎます（R² %1$d%%、%2$d サンプル）。頭を固定して点を滑らかに追ってください。</string>
     <string name="gaze_cal_retry">やり直す</string>
     <string name="gaze_status_paused">一時停止</string>
     <string name="gaze_status_armed">上へ追従</string>

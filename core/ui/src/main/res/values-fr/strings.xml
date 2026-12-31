@@ -1617,6 +1617,9 @@
     <string name="gaze_cal_eyes_locked">Yeux verrouillés</string>
     <string name="gaze_cal_searching">Recherche des yeux…</string>
     <string name="gaze_cal_failed">La qualité du calibrage est trop faible. Tenez le téléphone naturellement sous un bon éclairage et réessayez.</string>
+    <string name="gaze_cal_live_stats">%1$d FPS · %2$d échantillons</string>
+    <string name="gaze_cal_failed_few_samples">Seulement %1$d images oculaires capturées. Assurez un bon éclairage et gardez les yeux visibles par la caméra frontale.</string>
+    <string name="gaze_cal_failed_low_r2">L\'ajustement oculaire est trop faible (R² %1$d%% sur %2$d échantillons). Gardez la tête stable et suivez le point.</string>
     <string name="gaze_cal_retry">Réessayer</string>
     <string name="gaze_status_paused">En pause</string>
     <string name="gaze_status_armed">Suivre vers le haut</string>

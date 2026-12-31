@@ -3174,6 +3174,7 @@ fun ReaderScreen(
                     GazeCalibrationOverlay(
                         chrome = chrome,
                         latestSample = gazeLatestSample,
+                        errorMessage = gazeSetupError ?: gazeEngineError,
                         onCalibrated = { cal ->
                             gazeCalibration = cal
                             showGazeCalibration = false

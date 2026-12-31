@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.os.SystemClock
+import android.util.Log
 import android.util.Range
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2Interop
@@ -95,6 +96,7 @@ class GazeTrackerEngine(
                     .build()
             faceLandmarker = FaceLandmarker.createFromOptions(context, options)
         }.onFailure { err ->
+            Log.e(TAG, "Failed to initialize FaceLandmarker", err)
             started.set(false)
             _errorMessage.value = err.message ?: "Failed to initialize face landmarker"
             analysisExecutor.shutdown()
@@ -144,6 +146,7 @@ class GazeTrackerEngine(
                         analysis,
                     )
                 }.onFailure { err ->
+                    Log.e(TAG, "Unable to start front camera", err)
                     _errorMessage.value = err.message ?: "Unable to start front camera"
                     stop()
                 }
@@ -187,8 +190,11 @@ class GazeTrackerEngine(
             val mpImage = BitmapImageBuilder(uprightBitmap).build()
             val result = landmarker.detect(mpImage)
             _samples.value = extractGazeSample(result, smoothedFps, nowMs)
-        } catch (_: Throwable) {
-            // Keep stream resilient against transient frame conversion failures.
+        } catch (err: Throwable) {
+            Log.e(TAG, "Gaze frame processing error", err)
+            if (_errorMessage.value == null) {
+                _errorMessage.value = err.message ?: err::class.java.simpleName
+            }
         } finally {
             imageProxy.close()
         }
@@ -205,6 +211,7 @@ class GazeTrackerEngine(
     }
 
     companion object {
+        private const val TAG = "GazeTrackerEngine"
         private const val TARGET_WIDTH = 480
         private const val TARGET_HEIGHT = 360
         private const val MIN_FRAME_INTERVAL_MS = 100L // ~10 Hz max

@@ -403,6 +403,7 @@ private fun GazeChipOption(
 internal fun GazeCalibrationOverlay(
     chrome: QuietChromeTokens,
     latestSample: GazeFrameSample,
+    errorMessage: String? = null,
     onCalibrated: (GazeCalibration) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -410,9 +411,25 @@ internal fun GazeCalibrationOverlay(
     var orbYFraction by remember { mutableFloatStateOf(0.14f) }
     var sweepProgress by remember { mutableFloatStateOf(0f) }
     var failedMessage by remember { mutableStateOf<String?>(null) }
+    var failedLowSamples by remember { mutableStateOf<Int?>(null) }
+    var failedLowR2 by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val collectedSamples = remember(attemptId) { mutableStateListOf<Pair<Float, Float>>() }
     var lastSampleTimestamp by remember(attemptId) { mutableStateOf(0L) }
-    val failedText = stringResource(UiR.string.gaze_cal_failed)
+    var eyesLocked by remember(attemptId) { mutableStateOf(false) }
+    val latestEyesLocked by androidx.compose.runtime.rememberUpdatedState(latestSample.faceDetected && latestSample.eyesOpen)
+    val latestErrorMessage by androidx.compose.runtime.rememberUpdatedState(errorMessage)
+
+    LaunchedEffect(latestSample.faceDetected, latestSample.eyesOpen, attemptId) {
+        if (latestSample.faceDetected && latestSample.eyesOpen) {
+            eyesLocked = true
+        }
+    }
+
+    LaunchedEffect(errorMessage, attemptId) {
+        if (!errorMessage.isNullOrBlank()) {
+            failedMessage = errorMessage
+        }
+    }
 
     LaunchedEffect(latestSample.timestampMs, attemptId, sweepProgress, failedMessage) {
         if (failedMessage != null) return@LaunchedEffect
@@ -425,14 +442,29 @@ internal fun GazeCalibrationOverlay(
     }
 
     LaunchedEffect(attemptId) {
-        failedMessage = null
+        failedLowSamples = null
+        failedLowR2 = null
+        failedMessage = latestErrorMessage?.takeIf { it.isNotBlank() }
+        if (failedMessage != null) return@LaunchedEffect
         collectedSamples.clear()
         orbYFraction = 0.14f
         sweepProgress = 0f
+        // Wait for the camera and MediaPipe FaceLandmarker to lock onto the user's eyes before sweeping.
+        while (!latestEyesLocked && !eyesLocked) {
+            if (!latestErrorMessage.isNullOrBlank()) {
+                failedMessage = latestErrorMessage
+                return@LaunchedEffect
+            }
+            withFrameMillis {}
+        }
         val startMs = SystemClock.uptimeMillis()
-        val settleMs = 650L
+        val settleMs = 450L
         val sweepMs = 4200L
         while (true) {
+            if (!latestErrorMessage.isNullOrBlank()) {
+                failedMessage = latestErrorMessage
+                return@LaunchedEffect
+            }
             withFrameMillis {}
             val elapsed = SystemClock.uptimeMillis() - startMs
             if (elapsed < settleMs) {
@@ -448,12 +480,13 @@ internal fun GazeCalibrationOverlay(
             }
         }
         val fitted = fitLinearCalibration(collectedSamples.toList())
-        if (fitted != null && fitted.isGoodQuality) {
-            onCalibrated(fitted)
-        } else {
-            failedMessage = failedText
+        when {
+            fitted != null && fitted.isGoodQuality -> onCalibrated(fitted)
+            fitted == null -> failedLowSamples = collectedSamples.size
+            else -> failedLowR2 = (fitted.rSquared * 100f).roundToInt() to fitted.sampleCount
         }
     }
+    val hasFailure = failedMessage != null || failedLowSamples != null || failedLowR2 != null
 
     BoxWithConstraints(
         modifier =
@@ -501,10 +534,22 @@ internal fun GazeCalibrationOverlay(
                 style = MaterialTheme.typography.labelSmall,
                 color = if (latestSample.faceDetected && latestSample.eyesOpen) chrome.accent else chrome.inkMuted,
             )
+            if (latestSample.fps > 0.1f || collectedSamples.isNotEmpty()) {
+                Text(
+                    text =
+                        stringResource(
+                            UiR.string.gaze_cal_live_stats,
+                            latestSample.fps.roundToInt(),
+                            collectedSamples.size,
+                        ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.inkMuted,
+                )
+            }
         }
 
         // Smooth-pursuit target orb
-        if (failedMessage == null) {
+        if (!hasFailure) {
             val isLocked = latestSample.faceDetected && latestSample.eyesOpen
             val orbX = (maxWidthPx * 0.5f - orbRadiusPx).roundToInt()
             val orbY = (maxHeightPx * orbYFraction - orbRadiusPx).roundToInt()
@@ -549,8 +594,19 @@ internal fun GazeCalibrationOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    val resolvedFailureText =
+                        when {
+                            !failedMessage.isNullOrBlank() -> failedMessage.orEmpty()
+                            failedLowSamples != null ->
+                                stringResource(UiR.string.gaze_cal_failed_few_samples, failedLowSamples ?: 0)
+                            failedLowR2 != null -> {
+                                val (r2Pct, count) = failedLowR2 ?: (0 to 0)
+                                stringResource(UiR.string.gaze_cal_failed_low_r2, r2Pct, count)
+                            }
+                            else -> stringResource(UiR.string.gaze_cal_failed)
+                        }
                     Text(
-                        text = failedMessage.orEmpty(),
+                        text = resolvedFailureText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = chrome.ink,
                         textAlign = TextAlign.Center,

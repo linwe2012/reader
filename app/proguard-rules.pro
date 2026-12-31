@@ -32,5 +32,15 @@
 -keep class com.google.ai.edge.litertlm.** { *; }
 -dontwarn com.google.ai.edge.litertlm.**
 
+# Google MediaPipe Tasks Vision (FaceLandmarker JNI & Protobuf reflection)
+# (Without these rules R8 renames protobuf fields like platform_, causing FaceLandmarker.createFromOptions to fail)
+-keep class com.google.mediapipe.** { *; }
+-keep class com.google.protobuf.** { *; }
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.protobuf.**
+
 # Keep source file and line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable
