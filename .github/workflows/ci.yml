@@ -33,4 +33,7 @@ jobs:
       - name: Check semantic material schema
         run: ./scripts/check-material-schema.sh
       - name: Verify code, tests, and debug build
-        run: ./scripts/verify-gradle-cache.sh
+        run: >-
+          ./gradlew --build-cache --configuration-cache
+          ktlintCheck detekt checkTranslations lintDebug
+          testDebugUnitTest :core:model:test :app:assembleDebug
