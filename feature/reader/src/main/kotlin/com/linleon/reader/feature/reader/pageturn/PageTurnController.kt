@@ -70,6 +70,7 @@ class PageTurnController(
     initialStyle: PageTurnStyle = PageTurnStyle.PHYSICAL_CURL,
     private val onPageCommitted: (Int) -> Unit = {},
     private val onHapticTick: () -> Unit = {},
+    private val onTearTick: (Float) -> Unit = {},
     private val onPlaySound: (PageTurnStyle) -> Unit = {},
     private val onStateChanged: () -> Unit = {},
 ) {
@@ -128,6 +129,7 @@ class PageTurnController(
     private var viewportW: Float = 1080f
     private var viewportH: Float = 1920f
     private var ridgeDetentFired: Boolean = false
+    private var lastTearTickProgress: Float = 0f
     private var animDurationSec: Float = 0.42f
     private var animElapsedSec: Float = 0f
     private var animStartProgress: Float = 0f
@@ -154,6 +156,7 @@ class PageTurnController(
         get() =
             direction == PageTurnDirection.PREVIOUS &&
                 style != PageTurnStyle.SAND_GARDEN &&
+                style != PageTurnStyle.TEAR_STRIP &&
                 style.interactionMode != PageTurnInteractionMode.TAP_ORIGIN
 
     fun syncExternalState(
@@ -190,6 +193,7 @@ class PageTurnController(
         releaseT = 0f
         dragCatchUpElapsedSec = DRAG_CATCHUP_DURATION_SEC
         ridgeDetentFired = false
+        lastTearTickProgress = 0f
     }
 
     /**
@@ -205,7 +209,7 @@ class PageTurnController(
 
         val isLeftSpineZone = startPx.x < viewportW * LEFT_SPINE_ZONE_FRACTION
         val wantsPrevious =
-            if (style == PageTurnStyle.SAND_GARDEN && initialDx != 0f) {
+            if ((style == PageTurnStyle.SAND_GARDEN || style == PageTurnStyle.TEAR_STRIP) && initialDx != 0f) {
                 initialDx > 0f
             } else {
                 isLeftSpineZone || initialDx > 0f
@@ -222,7 +226,8 @@ class PageTurnController(
         isDragging = true
         animMode = PageTurnAnimMode.IDLE
         dragStartPx = startPx
-        if (style == PageTurnStyle.SAND_GARDEN) {
+        lastTearTickProgress = 0f
+        if (style == PageTurnStyle.SAND_GARDEN || style == PageTurnStyle.TEAR_STRIP) {
             originNorm =
                 Offset(
                     (startPx.x / max(1f, viewportW)).coerceIn(0.05f, 0.95f),
@@ -277,12 +282,23 @@ class PageTurnController(
                         }
                         PageTurnInteractionMode.DRAG_HORIZONTAL -> {
                             displayedPointerPx = currentPx
-                            ((-dx) / (w * 0.78f)).coerceIn(0f, 1f)
+                            if (style == PageTurnStyle.TEAR_STRIP) {
+                                val travelSpan = max(w * 0.35f, dragStartPx.x)
+                                ((-dx) / travelSpan).coerceIn(0f, 1f)
+                            } else {
+                                ((-dx) / (w * 0.78f)).coerceIn(0f, 1f)
+                            }
                         }
                         PageTurnInteractionMode.TAP_ORIGIN -> 0f
                     }
                 PageTurnDirection.PREVIOUS -> {
-                    val pPrev = (dx / (w * 0.78f)).coerceIn(0f, 1f)
+                    val pPrev =
+                        if (style == PageTurnStyle.TEAR_STRIP) {
+                            val travelSpan = max(w * 0.35f, w - dragStartPx.x)
+                            (dx / travelSpan).coerceIn(0f, 1f)
+                        } else {
+                            (dx / (w * 0.78f)).coerceIn(0f, 1f)
+                        }
                     if (style.interactionMode == PageTurnInteractionMode.DRAG_EDGE) {
                         val curlX = -w + pPrev * (2f * w)
                         displayedPointerPx = clampCurlToSpine(curlX, currentPx.y, w, h, curlAnchorYNorm * h)
@@ -298,6 +314,14 @@ class PageTurnController(
         if (style == PageTurnStyle.RIDGE_PUSH && !ridgeDetentFired && progress >= RIDGE_TIP_DETENT_PROGRESS) {
             ridgeDetentFired = true
             onHapticTick()
+        } else if (style == PageTurnStyle.TEAR_STRIP) {
+            if (progress - lastTearTickProgress >= TEAR_TICK_PROGRESS_STEP) {
+                lastTearTickProgress = progress
+                onHapticTick()
+                onTearTick(progress)
+            } else if (progress < lastTearTickProgress) {
+                lastTearTickProgress = progress
+            }
         }
     }
 
@@ -393,6 +417,7 @@ class PageTurnController(
             when (style) {
                 PageTurnStyle.BURN_THROUGH -> BURN_THROUGH_INTERRUPT_PROGRESS
                 PageTurnStyle.FLUID_INK_WASH -> FLUID_INK_INTERRUPT_PROGRESS
+                PageTurnStyle.TEAR_STRIP -> TEAR_STRIP_INTERRUPT_PROGRESS
                 else -> return false
             }
         return progress >= threshold
@@ -420,10 +445,10 @@ class PageTurnController(
         when (animMode) {
             PageTurnAnimMode.FORWARD -> {
                 val easedT =
-                    if (style == PageTurnStyle.PHYSICAL_CURL) {
-                        easeOutGentle(rawT)
-                    } else {
-                        easeOutCubic(rawT)
+                    when (style) {
+                        PageTurnStyle.PHYSICAL_CURL -> easeOutGentle(rawT)
+                        PageTurnStyle.TEAR_STRIP -> rawT
+                        else -> easeOutCubic(rawT)
                     }
                 releaseT = easedT
                 progress = (animStartProgress + (1f - animStartProgress) * easedT).coerceIn(0f, 1f)
@@ -522,7 +547,10 @@ class PageTurnController(
     }
 
     private fun effectiveAutoSpeedMultiplier(): Float =
-        if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN || style == PageTurnStyle.SAND_GARDEN) {
+        if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN ||
+            style == PageTurnStyle.SAND_GARDEN ||
+            style == PageTurnStyle.TEAR_STRIP
+        ) {
             speedMultiplier
                 .takeIf { it.isFinite() }
                 ?.coerceIn(
@@ -550,6 +578,11 @@ class PageTurnController(
             // the same fall window (~0.20s-0.28s) so larger triangle folds fall faster.
             return (0.26f * normDist.pow(0.30f) / (safeSpeed * velocityBoost)).coerceIn(0.11f, 0.28f)
         }
+        if (style == PageTurnStyle.TEAR_STRIP) {
+            // Always reserve time for the severed halves to tumble cleanly even after a 95% drag.
+            val tearBoost = 1f + (abs(velocityXPxPerSec) / 3600f).coerceIn(0f, 0.45f)
+            return ((0.48f + 0.24f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.34f, 2.2f)
+        }
         val base =
             when (style) {
                 PageTurnStyle.BURN_THROUGH -> 1.58f
@@ -557,6 +590,7 @@ class PageTurnController(
                 PageTurnStyle.SAND_GARDEN -> 1.20f
                 PageTurnStyle.RIDGE_PUSH -> 0.46f
                 PageTurnStyle.PHYSICAL_CURL -> 0.26f
+                PageTurnStyle.TEAR_STRIP -> 0.72f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
             }
         return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.12f, 20.0f)
@@ -587,6 +621,7 @@ class PageTurnController(
                 PageTurnStyle.BURN_THROUGH -> 1.68f
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
                 PageTurnStyle.SAND_GARDEN -> 1.35f
+                PageTurnStyle.TEAR_STRIP -> 0.78f
                 PageTurnStyle.RIDGE_PUSH -> 0.58f
                 PageTurnStyle.PHYSICAL_CURL -> 0.42f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
@@ -600,6 +635,8 @@ class PageTurnController(
         const val RIDGE_TIP_DETENT_PROGRESS = 0.62f
         const val BURN_THROUGH_INTERRUPT_PROGRESS = 0.78f
         const val FLUID_INK_INTERRUPT_PROGRESS = 0.85f
+        const val TEAR_STRIP_INTERRUPT_PROGRESS = 0.74f
+        const val TEAR_TICK_PROGRESS_STEP = 0.065f
         const val LEFT_SPINE_ZONE_FRACTION = 0.15f
         const val DRAG_CATCHUP_DURATION_SEC = 0.10f
 

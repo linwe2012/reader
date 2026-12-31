@@ -1574,6 +1574,7 @@ fun TextBookReaderView(
                                         PageTurnStyle.BURN_THROUGH,
                                         PageTurnStyle.FLUID_INK_WASH,
                                         PageTurnStyle.SAND_GARDEN,
+                                        PageTurnStyle.TEAR_STRIP,
                                         -> pagerState.scrollToPage(target)
                                     }
                                 }

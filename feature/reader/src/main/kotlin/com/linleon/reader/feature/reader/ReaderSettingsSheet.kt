@@ -1890,6 +1890,7 @@ private fun NavigationTabContent(
                     PageTurnStyle.BURN_THROUGH to stringResource(UiR.string.reader_turn_burn_through),
                     PageTurnStyle.FLUID_INK_WASH to stringResource(UiR.string.reader_turn_fluid_ink_wash),
                     PageTurnStyle.SAND_GARDEN to stringResource(UiR.string.reader_turn_sand_garden),
+                    PageTurnStyle.TEAR_STRIP to stringResource(UiR.string.reader_turn_tear_strip),
                     PageTurnStyle.SLIDE to stringResource(UiR.string.reader_turn_slide),
                     PageTurnStyle.NONE to stringResource(UiR.string.reader_turn_none),
                 )
@@ -1923,6 +1924,8 @@ private fun NavigationTabContent(
                                     it.copy(
                                         pageTurnStyle = style,
                                         animatePageTurns = style != PageTurnStyle.NONE,
+                                        pageTurnSoundEnabled =
+                                            if (style == PageTurnStyle.TEAR_STRIP) true else it.pageTurnSoundEnabled,
                                     )
                                 }
                             },
@@ -1949,7 +1952,8 @@ private fun NavigationTabContent(
                     )
                 }
                 if (effectiveTurnStyle.interactionMode == PageTurnInteractionMode.TAP_ORIGIN ||
-                    effectiveTurnStyle == PageTurnStyle.SAND_GARDEN
+                    effectiveTurnStyle == PageTurnStyle.SAND_GARDEN ||
+                    effectiveTurnStyle == PageTurnStyle.TEAR_STRIP
                 ) {
                     QuietHairlineDivider(chrome)
                     var draftTurnSpeed by remember(settings.sanitizedPageTurnSpeedMultiplier) {

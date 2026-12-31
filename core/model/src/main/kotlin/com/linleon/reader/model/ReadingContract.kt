@@ -15,6 +15,7 @@ enum class PageTurnStyle {
     SLIDE,
     NONE,
     SAND_GARDEN,
+    TEAR_STRIP,
     ;
 
     val isProcedural: Boolean
@@ -25,6 +26,7 @@ enum class PageTurnStyle {
                 BURN_THROUGH,
                 FLUID_INK_WASH,
                 SAND_GARDEN,
+                TEAR_STRIP,
                 -> true
                 SLIDE, NONE -> false
             }

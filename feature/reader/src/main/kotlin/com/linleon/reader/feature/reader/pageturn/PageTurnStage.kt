@@ -259,7 +259,7 @@ fun prewarmPageTurnShader(style: PageTurnStyle) {
         PageTurnStyle.RIDGE_PUSH -> RidgePushRenderer.prewarmShader()
         PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer.prewarmShader()
         PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer.prewarmShader()
-        PageTurnStyle.SAND_GARDEN, PageTurnStyle.SLIDE, PageTurnStyle.NONE -> Unit
+        PageTurnStyle.SAND_GARDEN, PageTurnStyle.TEAR_STRIP, PageTurnStyle.SLIDE, PageTurnStyle.NONE -> Unit
     }
 }
 
@@ -270,6 +270,7 @@ private fun createPageTurnRenderer(style: PageTurnStyle): PageTurnRenderer =
         PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer()
         PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer()
         PageTurnStyle.SAND_GARDEN -> SandGardenRenderer()
+        PageTurnStyle.TEAR_STRIP -> TearStripRenderer()
     }
 
 /**
@@ -367,7 +368,20 @@ internal fun PageTurnStage(
                     bitmapPinStore.onPageCommitted(committed, bitmapCache.renderGeneration)
                     latestOnPageCommitted(committed)
                 },
-                onHapticTick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                onHapticTick = {
+                    val feedbackType =
+                        if (style == PageTurnStyle.TEAR_STRIP) {
+                            HapticFeedbackType.TextHandleMove
+                        } else {
+                            HapticFeedbackType.LongPress
+                        }
+                    haptic.performHapticFeedback(feedbackType)
+                },
+                onTearTick = { tearProgress ->
+                    if (latestSoundEnabled) {
+                        soundSynth.playTearTick(tearProgress)
+                    }
+                },
                 onPlaySound = { activeStyle ->
                     if (latestSoundEnabled) {
                         soundSynth.play(activeStyle)
@@ -399,6 +413,7 @@ internal fun PageTurnStage(
         renderersByStyle[PageTurnStyle.BURN_THROUGH]?.reset()
         renderersByStyle[PageTurnStyle.FLUID_INK_WASH]?.reset()
         renderersByStyle[PageTurnStyle.SAND_GARDEN]?.reset()
+        renderersByStyle[PageTurnStyle.TEAR_STRIP]?.reset()
         frameTick++
     }
 

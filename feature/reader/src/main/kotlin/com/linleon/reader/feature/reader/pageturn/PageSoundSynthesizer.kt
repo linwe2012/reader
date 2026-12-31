@@ -27,12 +27,27 @@ class PageSoundSynthesizer {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val activeLock = Any()
     private var activeTrack: AudioTrack? = null
+    private var activeTickTrack: AudioTrack? = null
+
+    @Volatile
+    private var lastTickPlayMs: Long = 0L
 
     fun play(style: PageTurnStyle) {
         if (!style.isProcedural) return
         scope.launch {
             val pcm = synthesizePcm(style)
-            playPcm(pcm)
+            playPcm(pcm, isTick = false)
+        }
+    }
+
+    /** Plays a crisp, short perforated paper-fiber micro-rip while the user drags a tear strip. */
+    fun playTearTick(progress: Float) {
+        val now = System.currentTimeMillis()
+        if (now - lastTickPlayMs < TEAR_TICK_MIN_INTERVAL_MS) return
+        lastTickPlayMs = now
+        scope.launch {
+            val pcm = synthesizeTearTickPcm(progress)
+            playPcm(pcm, isTick = true)
         }
     }
 
@@ -40,10 +55,14 @@ class PageSoundSynthesizer {
         scope.cancel()
         synchronized(activeLock) {
             releaseTrackLocked()
+            releaseTickTrackLocked()
         }
     }
 
-    private fun playPcm(pcm: ShortArray) {
+    private fun playPcm(
+        pcm: ShortArray,
+        isTick: Boolean = false,
+    ) {
         if (pcm.isEmpty()) return
         val byteLen = pcm.size * 2
         val minBuf =
@@ -87,10 +106,15 @@ class PageSoundSynthesizer {
                 track.release()
                 return
             }
-            track.setVolume(AudioTrack.getMaxVolume())
+            track.setVolume(if (isTick) AudioTrack.getMaxVolume() * 0.72f else AudioTrack.getMaxVolume())
             synchronized(activeLock) {
-                releaseTrackLocked()
-                activeTrack = track
+                if (isTick) {
+                    releaseTickTrackLocked()
+                    activeTickTrack = track
+                } else {
+                    releaseTrackLocked()
+                    activeTrack = track
+                }
             }
             track.play()
         }.onFailure { err ->
@@ -110,6 +134,18 @@ class PageSoundSynthesizer {
         activeTrack = null
     }
 
+    private fun releaseTickTrackLocked() {
+        activeTickTrack?.let { old ->
+            runCatching {
+                if (old.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    old.stop()
+                }
+                old.release()
+            }
+        }
+        activeTickTrack = null
+    }
+
     internal fun synthesizePcm(
         style: PageTurnStyle,
         seed: Long = System.nanoTime(),
@@ -120,8 +156,44 @@ class PageSoundSynthesizer {
             PageTurnStyle.RIDGE_PUSH -> synthesizeRidgeBuckleSnap(rng)
             PageTurnStyle.BURN_THROUGH -> synthesizeThermalCrackle(rng)
             PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SAND_GARDEN -> synthesizeInkWashSplash(rng)
+            PageTurnStyle.TEAR_STRIP -> synthesizePaperTear(rng)
             PageTurnStyle.SLIDE, PageTurnStyle.NONE -> ShortArray(0)
         }
+    }
+
+    /**
+     * Synthesizes a crisp 48ms perforated micro-rip grain for live drag scrubbing.
+     */
+    internal fun synthesizeTearTickPcm(
+        progress: Float,
+        seed: Long = System.nanoTime(),
+    ): ShortArray {
+        val rng = Random(seed)
+        val count = (SAMPLE_RATE * 0.048f).toInt()
+        val raw = FloatArray(count)
+        val clamped = progress.coerceIn(0f, 1f)
+        val lpAlpha = (0.36f + 0.20f * clamped).coerceIn(0.32f, 0.62f)
+        var lp = 0f
+        var hp = 0f
+        var prevLp = 0f
+        var grainEnv = 1f
+        val bridge1 = (count * 0.18f).toInt()
+        val bridge2 = (count * 0.56f).toInt()
+        for (i in 0 until count) {
+            val t = i.toFloat() / count.toFloat()
+            if (i % 140 == 0) {
+                grainEnv = 0.55f + rng.nextFloat() * 0.75f
+            }
+            val white = rng.nextFloat() * 2f - 1f
+            lp += lpAlpha * (white - lp)
+            hp = 0.78f * (hp + lp - prevLp)
+            prevLp = lp
+            val env = sin(t * PI).toFloat() * exp(-t * 1.4f)
+            val snap1 = if (i >= bridge1) exp(-(i - bridge1) / 38f) * 0.85f else 0f
+            val snap2 = if (i >= bridge2) exp(-(i - bridge2) / 34f) * 0.70f else 0f
+            raw[i] = hp * (env * grainEnv + snap1 + snap2)
+        }
+        return normalizeToPcm16(raw, targetPeak = 0.76f, targetRms = 0.20f)
     }
 
     private fun synthesizePaperSweep(
@@ -210,6 +282,88 @@ class PageSoundSynthesizer {
         return normalizeToPcm16(raw, targetPeak = 0.80f)
     }
 
+    /**
+     * Multi-layered perforated paper tear sound:
+     * 1. Rapid cellulose perforation-bridge micro-snaps accelerating across the seam.
+     * 2. Bright, rough fibrous paper-tear noise band (~1.6kHz-6.2kHz).
+     * 3. Crisp final separation snap as the strip tears free from the far edge.
+     * 4. Warm low-mid paper-sheet flutter tail as the two halves part and fall.
+     */
+    private fun synthesizePaperTear(rng: Random): ShortArray {
+        val durationSec = 0.38f
+        val count = (SAMPLE_RATE * durationSec).toInt()
+        val raw = FloatArray(count)
+        var tearLp = 0f
+        var tearHp = 0f
+        var prevTearLp = 0f
+        var bodyLp = 0f
+        var grainMod = 1f
+        var nextBridgeSample = (SAMPLE_RATE * 0.008f).toInt()
+        var bridgeImpulse = 0f
+        val finalSnapSample = (count * 0.74f).toInt()
+
+        for (i in 0 until count) {
+            val t = i.toFloat() / count.toFloat()
+            val white = rng.nextFloat() * 2f - 1f
+
+            // Organic cellulose fiber roughness (~200 Hz modulation).
+            if (i % 210 == 0) {
+                grainMod = 0.45f + rng.nextFloat() * 0.95f
+            }
+
+            // Accelerating perforated bridge snaps up to the final separation point.
+            if (i >= nextBridgeSample && i < finalSnapSample) {
+                bridgeImpulse = 0.75f + rng.nextFloat() * 0.55f
+                val baseSpacing = (SAMPLE_RATE / (42f + 38f * t)).toInt()
+                val jitter = (baseSpacing * (0.72f + rng.nextFloat() * 0.56f)).toInt()
+                nextBridgeSample = i + jitter.coerceAtLeast(180)
+            } else {
+                bridgeImpulse *= 0.972f
+            }
+
+            // Bright fibrous tear bandpass that rises slightly in pitch as the rip zips.
+            val tearAlpha = (0.30f + 0.28f * t).coerceIn(0.24f, 0.62f)
+            tearLp += tearAlpha * (white - tearLp)
+            tearHp = 0.79f * (tearHp + tearLp - prevTearLp)
+            prevTearLp = tearLp
+
+            // Main rip envelope peaks through the zip and cuts cleanly after separation.
+            val ripEnv =
+                if (t < 0.76f) {
+                    val rise = (t / 0.06f).coerceIn(0f, 1f)
+                    val sustain = 0.72f + 0.42f * sin((t / 0.76f) * PI).toFloat()
+                    rise * sustain
+                } else {
+                    exp(-(t - 0.76f) * 26f) * 0.75f
+                }
+
+            // Crisp final separation pop right as the last bridge snaps free.
+            val finalSnap =
+                if (i >= finalSnapSample) {
+                    val dtSnap = (i - finalSnapSample) / (SAMPLE_RATE * 0.012f)
+                    exp(-dtSnap) * 1.15f
+                } else {
+                    0f
+                }
+
+            // Warm paper-body flutter as the two severed halves part and fall.
+            bodyLp += 0.075f * (white - bodyLp)
+            val flutterEnv =
+                if (t > 0.62f) {
+                    val ft = ((t - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                    sin(ft * PI).toFloat() * 0.60f
+                } else {
+                    sin(t * PI).toFloat() * 0.16f
+                }
+            val membrane = sin(2.0 * PI * (270.0 + 90.0 * t) * (i.toDouble() / SAMPLE_RATE)).toFloat()
+
+            val fiberLayer = tearHp * (ripEnv * grainMod + bridgeImpulse * 0.85f + finalSnap)
+            val bodyLayer = (bodyLp * 0.85f + membrane * 0.15f) * flutterEnv
+            raw[i] = fiberLayer * 0.85f + bodyLayer * 0.55f
+        }
+        return normalizeToPcm16(raw, targetPeak = 0.86f, targetRms = 0.25f)
+    }
+
     private fun normalizeToPcm16(
         raw: FloatArray,
         targetPeak: Float,
@@ -243,5 +397,6 @@ class PageSoundSynthesizer {
     companion object {
         private const val TAG = "PageSoundSynth"
         internal const val SAMPLE_RATE = 44_100
+        private const val TEAR_TICK_MIN_INTERVAL_MS = 52L
     }
 }

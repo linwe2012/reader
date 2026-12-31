@@ -764,6 +764,7 @@
     <string name="reader_turn_burn_through">Brûlure</string>
     <string name="reader_turn_fluid_ink_wash">Lavis d\'encre</string>
     <string name="reader_turn_sand_garden">Jardin de sable</string>
+    <string name="reader_turn_tear_strip">Bande à déchirer</string>
     <string name="reader_turn_sound">Son de tournage</string>
     <string name="reader_turn_back_face_text">Texte au verso</string>
     <string name="reader_turn_animation_speed">Vitesse d\'animation</string>

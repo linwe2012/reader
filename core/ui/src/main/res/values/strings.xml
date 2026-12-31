@@ -774,6 +774,7 @@
     <string name="reader_turn_burn_through">Burn-through</string>
     <string name="reader_turn_fluid_ink_wash">Ink wash</string>
     <string name="reader_turn_sand_garden">Sand Garden</string>
+    <string name="reader_turn_tear_strip">Tear strip</string>
     <string name="reader_turn_sound">Page turn sound</string>
     <string name="reader_turn_back_face_text">Show back-face text</string>
     <string name="reader_turn_animation_speed">Animation speed</string>

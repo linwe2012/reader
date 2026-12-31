@@ -764,6 +764,7 @@
     <string name="reader_turn_burn_through">Quemado</string>
     <string name="reader_turn_fluid_ink_wash">Aguada de tinta</string>
     <string name="reader_turn_sand_garden">Jardín de arena</string>
+    <string name="reader_turn_tear_strip">Tira rasgable</string>
     <string name="reader_turn_sound">Sonido al pasar página</string>
     <string name="reader_turn_back_face_text">Texto en el reverso</string>
     <string name="reader_turn_animation_speed">Velocidad de animación</string>
