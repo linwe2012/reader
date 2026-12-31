@@ -120,6 +120,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -153,6 +154,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -2619,7 +2621,11 @@ fun TextBookReaderView(
             IrImageZoomDialog(
                 active = zoomed,
                 irOriginalImageLoader = irOriginalImageLoader,
-                onDismiss = { activeZoomedImage = null },
+                onFirstFrameRendered = { inlinePinchController.clearAll() },
+                onDismiss = {
+                    inlinePinchController.clearAll()
+                    activeZoomedImage = null
+                },
             )
         }
     }
@@ -2815,6 +2821,10 @@ private class InlineImagePinchController {
             session = null
         }
     }
+
+    fun clearAll() {
+        session = null
+    }
 }
 
 @Composable
@@ -2868,8 +2878,6 @@ private fun InlinePinchOverlay(
                         previewBitmap = session.previewBitmap,
                     ),
                 )
-                withFrameNanos {}
-                controller.clear(session.key)
             }
             InlinePinchSettleMode.RETURN_TO_INLINE -> {
                 val springSpec =
@@ -2997,6 +3005,7 @@ private fun IrImageZoomDialog(
     active: ActiveZoomedImage,
     irOriginalImageLoader: (suspend (String) -> Bitmap?)?,
     onDismiss: () -> Unit,
+    onFirstFrameRendered: (() -> Unit)? = null,
 ) {
     var fullResBitmap by remember(active.resourcePath) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(active.resourcePath, irOriginalImageLoader) {
@@ -3010,6 +3019,7 @@ private fun IrImageZoomDialog(
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val latestOnFirstFrameRendered by rememberUpdatedState(onFirstFrameRendered)
     val useLiquidGlass = LocalQuietGlassLiquid.current
     val lensBackdrop = rememberQuietGlassLensBackdrop()
 
@@ -3036,6 +3046,18 @@ private fun IrImageZoomDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.setWindowAnimations(0)
+            dialogWindow?.setDimAmount(0f)
+        }
+        LaunchedEffect(active.resourcePath, containerSize) {
+            if (containerSize.width > 0 && containerSize.height > 0) {
+                withFrameNanos {}
+                withFrameNanos {}
+                latestOnFirstFrameRendered?.invoke()
+            }
+        }
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
