@@ -514,6 +514,7 @@ fun ReaderScreen(
     var searchReturnState by remember(state.book?.id) { mutableStateOf(SearchReturnState()) }
     var jumpHistory by remember(state.book?.id) { mutableStateOf(JumpHistoryState()) }
     var jumpStackExpanded by remember(state.book?.id) { mutableStateOf(false) }
+    var jumpPreviewItem by remember(state.book?.id) { mutableStateOf<JumpStackItem?>(null) }
     LaunchedEffect(state.settings.rememberJumpPosition) {
         if (!state.settings.rememberJumpPosition) {
             jumpHistory = jumpHistory.clear()
@@ -1276,7 +1277,8 @@ fun ReaderScreen(
                 (state.showNoChaptersPrompt && isPlainTextBook && !state.isLoading && !state.showHeadingRulesSheet) ||
                 (state.showCollectionsDialog && state.book != null) ||
                 (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) ||
-                showWhyUtf8Dialog
+                showWhyUtf8Dialog ||
+                jumpPreviewItem != null
         // Hide the reader HUD while a modal Liquid Glass dialog/sheet is open so glass never
         // stacks on glass; closing the modal automatically restores the previous HUD state.
         val effectiveShowHud = state.showOverlay && !isModalSheetOrDialogOpen
@@ -2339,6 +2341,18 @@ fun ReaderScreen(
                 animationSpec = tween(durationMillis = 240, easing = HudSlideEasing),
                 label = "floating_return_pill_lift",
             )
+            val activePreviewItem = jumpPreviewItem
+            if (activePreviewItem != null) {
+                JumpPreviewDialog(
+                    item = activePreviewItem,
+                    chrome = chrome,
+                    onClosePreview = { jumpPreviewItem = null },
+                    onGoTo = {
+                        jumpPreviewItem = null
+                        returnToJumpStackItem(activePreviewItem)
+                    },
+                )
+            }
             AnimatedVisibility(
                 visible = showFloatingReturnPill,
                 enter = slideInVertically(animationSpec = tween(220)) { it } + fadeIn(animationSpec = tween(180)),
@@ -2358,6 +2372,7 @@ fun ReaderScreen(
                     alignStart = showSearchNavPill,
                     onExpandedChange = { jumpStackExpanded = it },
                     onSelectItem = ::returnToJumpStackItem,
+                    onLongPressItem = { jumpPreviewItem = it },
                     onDismissItem = ::dismissJumpStackItem,
                     onDismissAll = {
                         jumpStackExpanded = false

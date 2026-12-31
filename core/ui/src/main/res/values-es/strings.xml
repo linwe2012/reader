@@ -628,6 +628,9 @@
     <string name="reader_jump_back_dismiss">Descartar botón de regreso</string>
     <string name="reader_jump_back_expand">Expandir historial de regreso</string>
     <string name="reader_jump_back_collapse">Contraer historial de regreso</string>
+    <string name="reader_jump_preview_close">Cerrar vista previa</string>
+    <string name="reader_jump_preview_go_to">Ir a</string>
+    <string name="reader_jump_preview_no_excerpt">No hay vista previa de texto para esta ubicación.</string>
     <string name="reader_lookup_dictionary">Buscar en el diccionario</string>
     <string name="reader_more_options">Más opciones</string>
     <string name="reader_switch_day_paper">Cambiar a papel de día</string>

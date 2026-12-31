@@ -628,6 +628,9 @@
     <string name="reader_jump_back_dismiss">关闭返回按钮</string>
     <string name="reader_jump_back_expand">展开返回栈</string>
     <string name="reader_jump_back_collapse">收起返回栈</string>
+    <string name="reader_jump_preview_close">关闭预览</string>
+    <string name="reader_jump_preview_go_to">前往</string>
+    <string name="reader_jump_preview_no_excerpt">此位置暂无文字预览。</string>
     <string name="reader_lookup_dictionary">在词典中查询</string>
     <string name="reader_more_options">更多选项</string>
     <string name="reader_switch_day_paper">切换到日间纸张</string>

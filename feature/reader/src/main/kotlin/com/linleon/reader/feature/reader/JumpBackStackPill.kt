@@ -6,12 +6,14 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -19,10 +21,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,13 +41,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.ArrowLeft
@@ -49,7 +59,9 @@ import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSurface
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
@@ -84,6 +96,7 @@ internal fun JumpBackStackPill(
     alignStart: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onSelectItem: (JumpStackItem) -> Unit,
+    onLongPressItem: (JumpStackItem) -> Unit,
     onDismissItem: (JumpStackItem) -> Unit,
     onDismissAll: () -> Unit,
     modifier: Modifier = Modifier,
@@ -152,6 +165,7 @@ internal fun JumpBackStackPill(
                 onToggleExpand = null,
                 useGlass = true,
                 onClick = { onSelectItem(singleItem) },
+                onLongClick = { onLongPressItem(singleItem) },
                 onDismiss = onDismissAll,
             )
         }
@@ -188,6 +202,7 @@ internal fun JumpBackStackPill(
                             onExpandedChange(false)
                             onSelectItem(item)
                         },
+                        onLongClick = { onLongPressItem(item) },
                         onDismiss = { onDismissItem(item) },
                     )
                 }
@@ -276,6 +291,7 @@ internal fun JumpBackStackPill(
                             onSelectItem(item)
                         }
                     },
+                    onLongClick = { onLongPressItem(item) },
                     onDismiss = {
                         if (isNewest && !showExpanded) {
                             onDismissAll()
@@ -303,6 +319,7 @@ internal fun JumpBackStackPill(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SingleJumpBackPill(
     item: JumpStackItem,
@@ -312,9 +329,11 @@ private fun SingleJumpBackPill(
     onToggleExpand: (() -> Unit)?,
     useGlass: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalHapticFeedback.current
     val entry = item.entry
     val originPct = (entry.progression * STACK_PERCENT_SCALE).roundToInt().coerceIn(0, 100)
     val label =
@@ -341,8 +360,13 @@ private fun SingleJumpBackPill(
                     Modifier
                         .height(PILL_HEIGHT)
                         .clip(CircleShape)
-                        .clickable(onClick = onClick)
-                        .padding(start = 12.dp, end = if (stackCount != null) 8.dp else 12.dp),
+                        .combinedClickable(
+                            onClick = onClick,
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongClick()
+                            },
+                        ).padding(start = 12.dp, end = if (stackCount != null) 8.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -435,6 +459,147 @@ private fun SingleJumpBackPill(
                     .border(1.dp, chrome.borderSubtle, CircleShape),
         ) {
             rowContent()
+        }
+    }
+}
+
+/**
+ * Preview modal opened by long-pressing any jump-back pill, showing chapter/position metadata,
+ * an excerpt from the saved locator when available, Close Preview on the left, and Go To on the right.
+ */
+@Composable
+internal fun JumpPreviewDialog(
+    item: JumpStackItem,
+    chrome: QuietChromeTokens,
+    onClosePreview: () -> Unit,
+    onGoTo: () -> Unit,
+) {
+    val entry = item.entry
+    val originPct = (entry.progression * STACK_PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+    val badgeLabel =
+        if (entry.pageNumber != null) {
+            stringResource(UiR.string.reader_jump_back_page, entry.pageNumber)
+        } else {
+            "$originPct%"
+        }
+    val headerTitle =
+        entry.chapterTitle.trim().ifEmpty {
+            if (entry.kind == JumpOriginKind.SEARCH) {
+                stringResource(UiR.string.reader_search_return_origin_pct, originPct)
+            } else {
+                stringResource(UiR.string.reader_jump_back_pct, originPct)
+            }
+        }
+    val excerpt =
+        remember(entry.locator) {
+            buildString {
+                entry.locator.textBefore
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { append(it.takeLast(60)).append(' ') }
+                entry.locator.highlightText
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { append(it) }
+                entry.locator.textAfter
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let {
+                        if (isNotEmpty()) append(' ')
+                        append(it.take(80))
+                    }
+            }.replace(Regex("\\s+"), " ")
+                .trim()
+        }
+
+    QuietModalDialog(
+        onDismissRequest = onClosePreview,
+        chrome = chrome,
+        role = QuietMaterialRole.MODAL_DIALOG,
+    ) {
+        val adapted = chrome.adaptedForQuietGlass()
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                if (entry.kind == JumpOriginKind.SEARCH) {
+                    CrosshairTargetIcon(
+                        tint = adapted.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Lucide.ArrowLeft,
+                        contentDescription = null,
+                        tint = adapted.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                Text(
+                    text = headerTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = adapted.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = badgeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = adapted.accent,
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .background(adapted.accentSoft)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            HorizontalDivider(thickness = 1.dp, color = adapted.borderSubtle)
+            Text(
+                text = excerpt.ifEmpty { stringResource(UiR.string.reader_jump_preview_no_excerpt) },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (excerpt.isNotEmpty()) adapted.ink else adapted.inkMuted,
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+            )
+            HorizontalDivider(thickness = 1.dp, color = adapted.borderSubtle)
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onClosePreview) {
+                    Text(
+                        text = stringResource(UiR.string.reader_jump_preview_close),
+                        color = adapted.inkMuted,
+                    )
+                }
+                Button(
+                    onClick = onGoTo,
+                    shape = RoundedCornerShape(12.dp),
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = adapted.accent,
+                            contentColor = adapted.surface,
+                        ),
+                ) {
+                    Text(text = stringResource(UiR.string.reader_jump_preview_go_to))
+                }
+            }
         }
     }
 }

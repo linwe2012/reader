@@ -628,6 +628,9 @@
     <string name="reader_jump_back_dismiss">Masquer la pastille de retour</string>
     <string name="reader_jump_back_expand">Déplier la pile de retour</string>
     <string name="reader_jump_back_collapse">Replier la pile de retour</string>
+    <string name="reader_jump_preview_close">Fermer l\'aperçu</string>
+    <string name="reader_jump_preview_go_to">Aller à</string>
+    <string name="reader_jump_preview_no_excerpt">Aucun aperçu de texte pour cet emplacement.</string>
     <string name="reader_lookup_dictionary">Chercher dans le dictionnaire</string>
     <string name="reader_more_options">Plus d\'options</string>
     <string name="reader_switch_day_paper">Passer au papier de jour</string>
