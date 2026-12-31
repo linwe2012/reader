@@ -7,7 +7,7 @@ cd "$REPO_ROOT"
 SERIAL=""
 SKIP_BUILD=false
 DEBUG_KEY=false
-NO_LAUNCH=false
+NO_LAUNCH=true
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -25,6 +25,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-launch)
       NO_LAUNCH=true
+      shift
+      ;;
+    --launch)
+      NO_LAUNCH=false
       shift
       ;;
     *)

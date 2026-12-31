@@ -323,9 +323,8 @@ install_local_release_via_adb() {
 
   echo "Installing signed release APK to ADB device ${target_serial}..."
   adb -s "$target_serial" install -r "$signed_apk"
-  adb -s "$target_serial" shell am start -W -n com.linleon.reader/.MainActivity
   rm -rf "$tmp_adb_dir"
-  echo "ADB install and launch succeeded on ${target_serial}."
+  echo "ADB install succeeded on ${target_serial} (launch skipped)."
 }
 
 if [[ "$LOCAL_ONLY" == true ]]; then
