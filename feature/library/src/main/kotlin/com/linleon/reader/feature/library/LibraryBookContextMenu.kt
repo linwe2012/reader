@@ -71,8 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.CircleCheck
-import com.composables.icons.lucide.FolderOpen
-import com.composables.icons.lucide.FolderPlus
+import com.composables.icons.lucide.Layers
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Pencil
@@ -535,7 +534,7 @@ internal fun LibraryBookContextMenuOverlay(
                         )
                         HorizontalDivider(color = palette.divider, thickness = 0.8.dp)
                         ContextMenuActionRow(
-                            icon = Lucide.FolderPlus,
+                            icon = Lucide.Layers,
                             iconTint = palette.goldAccent,
                             label = stringResource(UiR.string.context_menu_add_to_collection),
                             labelColor = MaterialTheme.colorScheme.onSurface,
@@ -601,7 +600,7 @@ internal fun LibraryBookContextMenuOverlay(
                                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                 ) {
                                                     Icon(
-                                                        imageVector = Lucide.FolderOpen,
+                                                        imageVector = Lucide.Layers,
                                                         contentDescription = null,
                                                         tint =
                                                             if (assigned) {
@@ -1181,7 +1180,7 @@ internal fun LibraryMultiSelectActionBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MultiSelectActionButton(
-                    icon = Lucide.FolderPlus,
+                    icon = Lucide.Layers,
                     label = stringResource(UiR.string.library_multi_collection),
                     tint = scheme.onSurface,
                     enabled = selection.canAct,
@@ -1330,7 +1329,7 @@ internal fun LibraryCollectionBottomSheet(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
-                                imageVector = Lucide.FolderOpen,
+                                imageVector = Lucide.Layers,
                                 contentDescription = null,
                                 tint = if (isFullyAssigned) scheme.primary else scheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),

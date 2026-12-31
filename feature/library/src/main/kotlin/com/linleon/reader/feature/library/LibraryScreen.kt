@@ -138,6 +138,7 @@ import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.FilePlus
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.FolderPlus
+import com.composables.icons.lucide.Layers
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Library
 import com.composables.icons.lucide.List
@@ -829,7 +830,7 @@ fun LibraryScreen(
                                             if (overflowState.showCollections) {
                                                 QuietPopupMenuItem(
                                                     text = stringResource(UiR.string.nav_collections),
-                                                    icon = Lucide.FolderOpen,
+                                                    icon = Lucide.Layers,
                                                     chrome = chrome,
                                                     onClick = {
                                                         showOverflowMenu = false
@@ -1200,7 +1201,7 @@ fun LibraryScreen(
                         )
                         for (collection in state.collections) {
                             ActionDialogRow(
-                                icon = Lucide.FolderOpen,
+                                icon = Lucide.Layers,
                                 label = collection.name,
                                 onClick = {
                                     callbacks.onCollectionSelected(collection.id)
@@ -3022,7 +3023,7 @@ fun LibraryBottomBar(
         buildList {
             add(LibraryTabSpec("library", Lucide.Library, navLibraryLabel, onLibrary))
             if ("collections" in enabledItems) {
-                add(LibraryTabSpec("collections", Lucide.FolderOpen, navCollectionsLabel, onCollections))
+                add(LibraryTabSpec("collections", Lucide.Layers, navCollectionsLabel, onCollections))
             }
             if ("sources" in enabledItems) {
                 add(LibraryTabSpec("sources", Lucide.Cloud, navSourcesLabel, onSources))
@@ -3414,7 +3415,7 @@ fun CollectionsTabScreen(
             items(collections, key = { it.id }) { collection ->
                 val count = books.count { collection.id in it.collectionIds }
                 CollectionRowCard(
-                    icon = Lucide.FolderOpen,
+                    icon = Lucide.Layers,
                     name = collection.name,
                     count = count,
                     onClick = { onSelectCollection(collection.id) },
