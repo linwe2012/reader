@@ -120,7 +120,10 @@ sign_apk() {
 }
 
 if [[ "$SKIP_BUILD" != true ]]; then
-  ./gradlew --build-cache --configuration-cache :app:assembleRelease
+  ./gradlew --build-cache --configuration-cache \
+    -PabiSplitIncludes=arm64-v8a \
+    -PuniversalApk=false \
+    :app:assembleRelease
 fi
 
 if [[ -n "${READER_BUILD_DIR:-}" ]]; then
