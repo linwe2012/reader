@@ -2699,13 +2699,47 @@ internal fun FooterStatusBarBuilder(
                 onUpdateSettings { it.copy(showFooterChapter = v) }
             },
             FooterSlot("progress", stringResource(UiR.string.reader_footer_progress), settings.showFooterProgress) { v ->
-                onUpdateSettings { it.copy(showFooterProgress = v) }
+                onUpdateSettings {
+                    it.copy(
+                        showFooterProgress = v,
+                        showFooterChapterProgress = if (v) false else it.showFooterChapterProgress,
+                    )
+                }
+            },
+            FooterSlot(
+                "chapter_progress",
+                stringResource(UiR.string.reader_footer_chapter_progress),
+                settings.showFooterChapterProgress,
+            ) { v ->
+                onUpdateSettings {
+                    it.copy(
+                        showFooterChapterProgress = v,
+                        showFooterProgress = if (v) false else it.showFooterProgress,
+                    )
+                }
             },
             FooterSlot("page", stringResource(UiR.string.reader_footer_page), settings.showFooterPageNumber) { v ->
                 onUpdateSettings { it.copy(showFooterPageNumber = v) }
             },
             FooterSlot("progress_bar", stringResource(UiR.string.reader_footer_bar), settings.showFooterProgressBar) { v ->
-                onUpdateSettings { it.copy(showFooterProgressBar = v) }
+                onUpdateSettings {
+                    it.copy(
+                        showFooterProgressBar = v,
+                        showFooterChapterProgressBar = if (v) false else it.showFooterChapterProgressBar,
+                    )
+                }
+            },
+            FooterSlot(
+                "chapter_progress_bar",
+                stringResource(UiR.string.reader_footer_chapter_bar),
+                settings.showFooterChapterProgressBar,
+            ) { v ->
+                onUpdateSettings {
+                    it.copy(
+                        showFooterChapterProgressBar = v,
+                        showFooterProgressBar = if (v) false else it.showFooterProgressBar,
+                    )
+                }
             },
             FooterSlot("separator", stringResource(UiR.string.reader_footer_divider), settings.showFooterSeparator) { v ->
                 onUpdateSettings { it.copy(showFooterSeparator = v) }
@@ -2734,6 +2768,7 @@ internal fun FooterStatusBarBuilder(
     val hasRightMetrics =
         settings.showFooterPageNumber ||
             settings.showFooterProgress ||
+            settings.showFooterChapterProgress ||
             settings.showFooterBattery ||
             settings.footerTimeFormat != FooterTimeFormat.OFF
 
@@ -2795,15 +2830,22 @@ internal fun FooterStatusBarBuilder(
                 }
 
                 // Real progress bar track + fill (clickable + wiggling)
-                if (settings.showFooterProgressBar) {
+                if (settings.showFooterProgressBar || settings.showFooterChapterProgressBar) {
                     val barJiggle = rememberJiggleRotation(seed = 202, active = true, amplitudeDeg = 0.6f)
+                    val previewBarFraction = if (settings.showFooterChapterProgressBar) 0.64f else 0.39f
                     Box(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer { rotationZ = barJiggle }
-                                .clickable { onUpdateSettings { it.copy(showFooterProgressBar = false) } }
-                                .padding(vertical = 3.dp),
+                                .clickable {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            showFooterProgressBar = false,
+                                            showFooterChapterProgressBar = false,
+                                        )
+                                    }
+                                }.padding(vertical = 3.dp),
                     ) {
                         Box(
                             modifier =
@@ -2816,7 +2858,7 @@ internal fun FooterStatusBarBuilder(
                             Box(
                                 modifier =
                                     Modifier
-                                        .fillMaxWidth(0.39f)
+                                        .fillMaxWidth(previewBarFraction)
                                         .height(3.dp)
                                         .clip(RoundedCornerShape(999.dp))
                                         .background(chrome.accent.copy(alpha = 0.75f)),
@@ -2879,6 +2921,8 @@ internal fun FooterStatusBarBuilder(
                                         }
                                         if (settings.showFooterProgress) {
                                             add(Triple(505, "39.0%") { onUpdateSettings { it.copy(showFooterProgress = false) } })
+                                        } else if (settings.showFooterChapterProgress) {
+                                            add(Triple(506, "64.0%") { onUpdateSettings { it.copy(showFooterChapterProgress = false) } })
                                         }
                                         when (settings.footerTimeFormat) {
                                             FooterTimeFormat.HOUR ->

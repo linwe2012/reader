@@ -2137,21 +2137,35 @@ fun ReaderScreen(
                 !isTtsPlayerActive &&
                 (
                     state.settings.showFooterProgressBar ||
+                        state.settings.showFooterChapterProgressBar ||
                         state.settings.showFooterSeparator ||
                         state.settings.showFooterChapter ||
                         state.settings.showFooterProgress ||
+                        state.settings.showFooterChapterProgress ||
                         state.settings.showFooterBattery ||
                         state.settings.footerTimeFormat != com.linleon.reader.model.FooterTimeFormat.OFF
                 )
             ) {
-                val fraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
-                val pct = (fraction * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                val globalFraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
+                val chapterFraction =
+                    (state.currentLocator?.progression ?: state.currentProgression)
+                        .toFloat()
+                        .coerceIn(0f, 1f)
+                val showBar =
+                    state.settings.showFooterProgressBar || state.settings.showFooterChapterProgressBar
+                val barFraction =
+                    if (state.settings.showFooterChapterProgressBar) chapterFraction else globalFraction
+                val showPercent =
+                    state.settings.showFooterProgress || state.settings.showFooterChapterProgress
+                val percentFraction =
+                    if (state.settings.showFooterChapterProgress) chapterFraction else globalFraction
+                val pct = (percentFraction * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
                 val batteryPercent = rememberBatteryPercent(state.settings.showFooterBattery)
                 val clockLabel = rememberFormattedClock(state.settings.footerTimeFormat)
                 val footerTint = palette.textColor.copy(alpha = 0.55f)
                 val showFooterRow =
                     (state.settings.showFooterChapter && currentChapterTitle.isNotBlank()) ||
-                        state.settings.showFooterProgress ||
+                        showPercent ||
                         batteryPercent != null ||
                         clockLabel.isNotBlank()
                 Column(
@@ -2172,7 +2186,7 @@ fun ReaderScreen(
                                     .background(palette.textColor.copy(alpha = 0.16f)),
                         )
                     }
-                    if (state.settings.showFooterProgressBar) {
+                    if (showBar) {
                         Box(
                             modifier =
                                 Modifier
@@ -2184,7 +2198,7 @@ fun ReaderScreen(
                             Box(
                                 modifier =
                                     Modifier
-                                        .fillMaxWidth(fraction.coerceAtLeast(0.005f))
+                                        .fillMaxWidth(barFraction.coerceAtLeast(0.005f))
                                         .height(2.5.dp)
                                         .clip(CircleShape)
                                         .background(palette.textColor.copy(alpha = 0.45f)),
@@ -2209,7 +2223,7 @@ fun ReaderScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                if (state.settings.showFooterProgress) {
+                                if (showPercent) {
                                     Text(
                                         text = "$pct%",
                                         style = MaterialTheme.typography.labelSmall,

@@ -355,7 +355,9 @@ private fun MiniSampleReaderPreview(
                 val tint = palette.textColor.copy(alpha = 0.55f)
                 val rightParts =
                     buildList {
-                        if (settings.showFooterProgress) add(progressPercentLabel)
+                        if (settings.showFooterProgress || settings.showFooterChapterProgress) {
+                            add(if (settings.showFooterChapterProgress) "64%" else progressPercentLabel)
+                        }
                         if (settings.showFooterPageNumber) add(pageCounterLabel)
                     }
                 Column(
@@ -375,7 +377,8 @@ private fun MiniSampleReaderPreview(
                                     .background(palette.textColor.copy(alpha = 0.16f)),
                         )
                     }
-                    if (settings.showFooterProgressBar) {
+                    if (settings.showFooterProgressBar || settings.showFooterChapterProgressBar) {
+                        val previewBarFraction = if (settings.showFooterChapterProgressBar) 0.64f else progress
                         Box(
                             modifier =
                                 Modifier
@@ -387,7 +390,7 @@ private fun MiniSampleReaderPreview(
                             Box(
                                 modifier =
                                     Modifier
-                                        .fillMaxWidth(progress)
+                                        .fillMaxWidth(previewBarFraction)
                                         .height(2.5.dp)
                                         .clip(CircleShape)
                                         .background(palette.textColor.copy(alpha = 0.48f)),
@@ -584,7 +587,8 @@ private fun MiniComicReaderPreview(
                             .padding(horizontal = 14.dp, vertical = 5.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (settings.showFooterProgressBar) {
+                    if (settings.showFooterProgressBar || settings.showFooterChapterProgressBar) {
+                        val previewBarFraction = if (settings.showFooterChapterProgressBar) 0.64f else progress
                         Box(
                             modifier =
                                 Modifier
@@ -596,7 +600,7 @@ private fun MiniComicReaderPreview(
                             Box(
                                 modifier =
                                     Modifier
-                                        .fillMaxWidth(progress)
+                                        .fillMaxWidth(previewBarFraction)
                                         .height(2.5.dp)
                                         .clip(CircleShape)
                                         .background(palette.textColor.copy(alpha = 0.48f)),

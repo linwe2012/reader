@@ -562,9 +562,23 @@ class DataStoreReaderSettingsRepository(
             ttsVoiceFemale2Id = prefs[KEY_TTS_VOICE_FEMALE_2]?.takeIf { it.isNotBlank() },
             showFooterBar = prefs[KEY_SHOW_FOOTER_BAR] ?: defaults.showFooterBar,
             showFooterChapter = prefs[KEY_SHOW_FOOTER_CHAPTER] ?: defaults.showFooterChapter,
-            showFooterProgress = prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress,
+            showFooterProgress =
+                if (prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS] == true) {
+                    false
+                } else {
+                    prefs[KEY_SHOW_FOOTER_PROGRESS] ?: defaults.showFooterProgress
+                },
+            showFooterChapterProgress =
+                prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS] ?: defaults.showFooterChapterProgress,
             showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
-            showFooterProgressBar = prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] ?: defaults.showFooterProgressBar,
+            showFooterProgressBar =
+                if (prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR] == true) {
+                    false
+                } else {
+                    prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] ?: defaults.showFooterProgressBar
+                },
+            showFooterChapterProgressBar =
+                prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR] ?: defaults.showFooterChapterProgressBar,
             showFooterBattery = prefs[KEY_SHOW_FOOTER_BATTERY] ?: defaults.showFooterBattery,
             footerTimeFormat =
                 prefs[KEY_FOOTER_TIME_FORMAT]
@@ -873,9 +887,11 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_TTS_VOICE_FEMALE_2] = settings.ttsVoiceFemale2Id.orEmpty()
         prefs[KEY_SHOW_FOOTER_BAR] = settings.showFooterBar
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
-        prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress
+        prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress && !settings.showFooterChapterProgress
+        prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS] = settings.showFooterChapterProgress
         prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
-        prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] = settings.showFooterProgressBar
+        prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] = settings.showFooterProgressBar && !settings.showFooterChapterProgressBar
+        prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR] = settings.showFooterChapterProgressBar
         prefs[KEY_SHOW_FOOTER_BATTERY] = settings.showFooterBattery
         prefs[KEY_FOOTER_TIME_FORMAT] = settings.footerTimeFormat.name
         prefs[KEY_SHOW_FOOTER_SEPARATOR] = settings.showFooterSeparator
@@ -1115,8 +1131,10 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_BAR = booleanPreferencesKey("show_footer_bar")
         private val KEY_SHOW_FOOTER_CHAPTER = booleanPreferencesKey("show_footer_chapter")
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
+        private val KEY_SHOW_FOOTER_CHAPTER_PROGRESS = booleanPreferencesKey("show_footer_chapter_progress")
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
         private val KEY_SHOW_FOOTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_progress_bar")
+        private val KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_chapter_progress_bar")
         private val KEY_SHOW_FOOTER_BATTERY = booleanPreferencesKey("show_footer_battery")
         private val KEY_FOOTER_TIME_FORMAT = stringPreferencesKey("footer_time_format")
         private val KEY_SHOW_FOOTER_SEPARATOR = booleanPreferencesKey("show_footer_separator")

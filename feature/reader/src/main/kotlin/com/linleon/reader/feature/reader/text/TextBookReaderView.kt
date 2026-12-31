@@ -1246,7 +1246,8 @@ fun TextBookReaderView(
                     val footerReserveDp =
                         when {
                             isTtsPlayerActive -> MINI_PLAYER_RESERVE_HEIGHT_DP
-                            settings.showFooterProgressBar -> FOOTER_WITH_BAR_HEIGHT_DP
+                            settings.showFooterProgressBar || settings.showFooterChapterProgressBar ->
+                                FOOTER_WITH_BAR_HEIGHT_DP
                             else -> FOOTER_HEIGHT_DP
                         }
                     val footerReservePx =
@@ -2054,12 +2055,46 @@ fun TextBookReaderView(
                             } else {
                                 activePageIdx.toDouble() / (pages.size - 1)
                             }
+                        val chapterProgression =
+                            remember(
+                                activePageIdx,
+                                activePage.firstLineIndex,
+                                pages,
+                                tocLineEntries,
+                                analyzedBook.headings,
+                                textWindow,
+                                pageProgression,
+                            ) {
+                                val lastPage = pages.lastOrNull()
+                                val lastKnownLine =
+                                    lastPage?.blocks?.lastOrNull()?.lineIndex
+                                        ?: lastPage?.firstLineIndex
+                                        ?: 0
+                                resolvePagedChapterProgression(
+                                    activePageIdx = activePageIdx,
+                                    activeLineIndex = activePage.firstLineIndex,
+                                    pages = pages,
+                                    tocLineEntries = tocLineEntries,
+                                    headings = analyzedBook.headings,
+                                    totalLines = textWindow?.totalLines ?: (lastKnownLine + 1),
+                                    isWindowed = textWindow != null,
+                                    fallbackProgression = pageProgression,
+                                )
+                            }
+                        val showAnyProgress =
+                            settings.showFooterProgress || settings.showFooterChapterProgress
+                        val metricProgression =
+                            if (settings.showFooterChapterProgress) chapterProgression else pageProgression
+                        val showAnyBar =
+                            settings.showFooterProgressBar || settings.showFooterChapterProgressBar
+                        val barProgression =
+                            if (settings.showFooterChapterProgressBar) chapterProgression else pageProgression
                         val pageLabel = pagedTextPageLabel(activePageIdx, pages.size, textWindow)
                         val footerRight =
                             buildFooterMetricText(
-                                showProgress = settings.showFooterProgress,
+                                showProgress = showAnyProgress,
                                 showPageNumber = settings.showFooterPageNumber,
-                                progression = pageProgression,
+                                progression = metricProgression,
                                 pageOrLineLabel = pageLabel,
                                 clockLabel = clockLabel,
                             )
@@ -2068,9 +2103,9 @@ fun TextBookReaderView(
                             rightLabel = footerRight,
                             batteryPercent = batteryPercent,
                             textColor = palette.textColor,
-                            showProgressBar = settings.showFooterProgressBar,
+                            showProgressBar = showAnyBar,
                             showSeparator = settings.showFooterSeparator,
-                            progression = pageProgression,
+                            progression = barProgression,
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -2348,12 +2383,22 @@ fun TextBookReaderView(
                             if (footerState.chapter != headingTitle) {
                                 footerState.chapter = headingTitle
                             }
+                            val chapterProg =
+                                resolveLineChapterProgression(
+                                    lineIndex = block.lineIndex,
+                                    tocLineEntries = continuousTocLineEntries,
+                                    headings = analyzedBook.headings,
+                                    totalLines = textWindow?.totalLines ?: ((blocks.lastOrNull()?.lineIndex ?: 0) + 1),
+                                    reachedDocumentEnd = reachedDocumentEnd,
+                                    fallbackProgression = totalProg,
+                                )
                             val progPermille = (totalProg * 1000.0).toInt()
                             if (!snapshot.isScrollInProgress || progPermille != lastProgPermille ||
                                 reachedDocumentEnd != lastEmittedDocEnd
                             ) {
                                 lastProgPermille = progPermille
                                 footerState.progression = totalProg
+                                footerState.chapterProgression = chapterProg
                                 footerState.anchorLine = block.lineIndex
                             }
                             lastEmittedDocEnd = reachedDocumentEnd
@@ -3467,10 +3512,12 @@ private class ScrollAnchorRef(
 private class ContinuousFooterState(
     initialChapter: String = "",
     initialProgression: Double = 0.0,
+    initialChapterProgression: Double = initialProgression,
     initialAnchorLine: Int = 0,
 ) {
     var chapter by mutableStateOf(initialChapter)
     var progression by mutableDoubleStateOf(initialProgression)
+    var chapterProgression by mutableDoubleStateOf(initialChapterProgression)
     var anchorLine by mutableIntStateOf(initialAnchorLine)
 }
 
@@ -3504,11 +3551,16 @@ private fun ContinuousReaderFooter(
         } else {
             "L${footerState.anchorLine + 1}"
         }
+    val chapterProg = footerState.chapterProgression
+    val showAnyProgress = settings.showFooterProgress || settings.showFooterChapterProgress
+    val metricProg = if (settings.showFooterChapterProgress) chapterProg else currentProg
+    val showAnyBar = settings.showFooterProgressBar || settings.showFooterChapterProgressBar
+    val barProg = if (settings.showFooterChapterProgressBar) chapterProg else currentProg
     val rightLabel =
         buildFooterMetricText(
-            showProgress = settings.showFooterProgress,
+            showProgress = showAnyProgress,
             showPageNumber = settings.showFooterPageNumber,
-            progression = currentProg,
+            progression = metricProg,
             pageOrLineLabel = scrollPageLabel,
             clockLabel = clockLabel,
         )
@@ -3517,9 +3569,9 @@ private fun ContinuousReaderFooter(
         rightLabel = rightLabel,
         batteryPercent = batteryPercent,
         textColor = textColor,
-        showProgressBar = settings.showFooterProgressBar,
+        showProgressBar = showAnyBar,
         showSeparator = settings.showFooterSeparator,
-        progression = currentProg,
+        progression = barProg,
         modifier = modifier,
     )
 }
@@ -4944,6 +4996,91 @@ internal fun resolveFooterChapterTitle(
         }
     }
     return text
+}
+
+internal fun resolveLineChapterProgression(
+    lineIndex: Int,
+    tocLineEntries: List<Pair<Int, String>>,
+    headings: List<DetectedHeading>,
+    totalLines: Int,
+    reachedDocumentEnd: Boolean = false,
+    fallbackProgression: Double = 0.0,
+): Double {
+    val starts =
+        if (tocLineEntries.isNotEmpty()) {
+            tocLineEntries.map { it.first }.distinct().sorted()
+        } else {
+            headings.map { it.lineIndex }.distinct().sorted()
+        }
+    if (starts.isEmpty()) return fallbackProgression.coerceIn(0.0, 1.0)
+    val idx = starts.indexOfLast { it <= lineIndex }
+    val chapterStart = if (idx < 0) 0 else starts[idx]
+    val chapterEnd =
+        if (idx < 0) {
+            (starts.first() - 1).coerceAtLeast(0)
+        } else if (idx + 1 < starts.size) {
+            (starts[idx + 1] - 1).coerceAtLeast(chapterStart)
+        } else {
+            (totalLines - 1).coerceAtLeast(chapterStart)
+        }
+    if (reachedDocumentEnd && idx == starts.lastIndex) return 1.0
+    val span = chapterEnd - chapterStart
+    if (span <= 0) return 1.0
+    return ((lineIndex - chapterStart).toDouble() / span.toDouble()).coerceIn(0.0, 1.0)
+}
+
+internal fun resolvePagedChapterProgression(
+    activePageIdx: Int,
+    activeLineIndex: Int,
+    pages: List<RenderedPage>,
+    tocLineEntries: List<Pair<Int, String>>,
+    headings: List<DetectedHeading>,
+    totalLines: Int,
+    isWindowed: Boolean,
+    fallbackProgression: Double,
+): Double {
+    if (isWindowed || pages.isEmpty()) {
+        return resolveLineChapterProgression(
+            lineIndex = activeLineIndex,
+            tocLineEntries = tocLineEntries,
+            headings = headings,
+            totalLines = totalLines,
+            reachedDocumentEnd = pages.isNotEmpty() && activePageIdx >= pages.lastIndex && !isWindowed,
+            fallbackProgression = fallbackProgression,
+        )
+    }
+    val starts =
+        if (tocLineEntries.isNotEmpty()) {
+            tocLineEntries.map { it.first }.distinct().sorted()
+        } else {
+            headings.map { it.lineIndex }.distinct().sorted()
+        }
+    if (starts.isEmpty()) return fallbackProgression.coerceIn(0.0, 1.0)
+    val idx = starts.indexOfLast { it <= activeLineIndex }
+    val chapterStart = if (idx < 0) 0 else starts[idx]
+    val nextChapterStart =
+        if (idx < 0) {
+            starts.first()
+        } else if (idx + 1 < starts.size) {
+            starts[idx + 1]
+        } else {
+            null
+        }
+    val firstChapterPage =
+        if (chapterStart == 0) {
+            0
+        } else {
+            pages.indexOfLast { it.firstLineIndex <= chapterStart }.coerceAtLeast(0)
+        }
+    val lastChapterPage =
+        if (nextChapterStart != null) {
+            pages.indexOfLast { it.firstLineIndex < nextChapterStart }.coerceAtLeast(firstChapterPage)
+        } else {
+            pages.lastIndex
+        }
+    val pageSpan = lastChapterPage - firstChapterPage
+    if (pageSpan <= 0) return 1.0
+    return ((activePageIdx - firstChapterPage).toDouble() / pageSpan.toDouble()).coerceIn(0.0, 1.0)
 }
 
 private fun extractExcerptFull(block: TextBlock): String =

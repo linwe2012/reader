@@ -75,6 +75,80 @@ class TextPagedFooterLabelTest {
         assertEquals("Preface", resolveFooterChapterTitle(12, tocEntries, headings))
     }
 
+    @Test
+    fun lineChapterProgressionComputesWithinActiveChapterSpan() {
+        val tocEntries =
+            parseTocLineEntries(
+                listOf(
+                    TocItem(href = "line:0", title = "Chapter 1", level = 0),
+                    TocItem(href = "line:100", title = "Chapter 2", level = 0),
+                ),
+            )
+        assertEquals(0.0, resolveLineChapterProgression(0, tocEntries, emptyList(), totalLines = 200), 1e-6)
+        assertEquals(50.0 / 99.0, resolveLineChapterProgression(50, tocEntries, emptyList(), totalLines = 200), 1e-6)
+        assertEquals(1.0, resolveLineChapterProgression(99, tocEntries, emptyList(), totalLines = 200), 1e-6)
+        assertEquals(0.0, resolveLineChapterProgression(100, tocEntries, emptyList(), totalLines = 200), 1e-6)
+        assertEquals(50.0 / 99.0, resolveLineChapterProgression(150, tocEntries, emptyList(), totalLines = 200), 1e-6)
+        assertEquals(
+            1.0,
+            resolveLineChapterProgression(180, tocEntries, emptyList(), totalLines = 200, reachedDocumentEnd = true),
+            1e-6,
+        )
+    }
+
+    @Test
+    fun lineChapterProgressionFallsBackToGlobalWhenNoChapters() {
+        assertEquals(
+            0.42,
+            resolveLineChapterProgression(20, emptyList(), emptyList(), totalLines = 100, fallbackProgression = 0.42),
+            1e-6,
+        )
+    }
+
+    @Test
+    fun pagedChapterProgressionAlignsToChapterPages() {
+        val tocEntries =
+            parseTocLineEntries(
+                listOf(
+                    TocItem(href = "line:0", title = "Chapter 1", level = 0),
+                    TocItem(href = "line:60", title = "Chapter 2", level = 0),
+                ),
+            )
+        val pages =
+            listOf(
+                RenderedPage(blocks = emptyList(), firstLineIndex = 0, charOffsetInLine = 0, progression = 0.0),
+                RenderedPage(blocks = emptyList(), firstLineIndex = 20, charOffsetInLine = 0, progression = 0.25),
+                RenderedPage(blocks = emptyList(), firstLineIndex = 40, charOffsetInLine = 0, progression = 0.5),
+                RenderedPage(blocks = emptyList(), firstLineIndex = 60, charOffsetInLine = 0, progression = 0.75),
+                RenderedPage(blocks = emptyList(), firstLineIndex = 80, charOffsetInLine = 0, progression = 1.0),
+            )
+        assertEquals(
+            0.0,
+            resolvePagedChapterProgression(0, 0, pages, tocEntries, emptyList(), 100, isWindowed = false, fallbackProgression = 0.0),
+            1e-6,
+        )
+        assertEquals(
+            0.5,
+            resolvePagedChapterProgression(1, 20, pages, tocEntries, emptyList(), 100, isWindowed = false, fallbackProgression = 0.25),
+            1e-6,
+        )
+        assertEquals(
+            1.0,
+            resolvePagedChapterProgression(2, 40, pages, tocEntries, emptyList(), 100, isWindowed = false, fallbackProgression = 0.5),
+            1e-6,
+        )
+        assertEquals(
+            0.0,
+            resolvePagedChapterProgression(3, 60, pages, tocEntries, emptyList(), 100, isWindowed = false, fallbackProgression = 0.75),
+            1e-6,
+        )
+        assertEquals(
+            1.0,
+            resolvePagedChapterProgression(4, 80, pages, tocEntries, emptyList(), 100, isWindowed = false, fallbackProgression = 1.0),
+            1e-6,
+        )
+    }
+
     private fun textWindow(
         startChunk: Int,
         endChunk: Int,

@@ -606,8 +606,10 @@ class RoomAppDataBackupManager(
             .put("showFooterBar", s.showFooterBar)
             .put("showFooterChapter", s.showFooterChapter)
             .put("showFooterProgress", s.showFooterProgress)
+            .put("showFooterChapterProgress", s.showFooterChapterProgress)
             .put("showFooterPageNumber", s.showFooterPageNumber)
             .put("showFooterProgressBar", s.showFooterProgressBar)
+            .put("showFooterChapterProgressBar", s.showFooterChapterProgressBar)
             .put("showFooterBattery", s.showFooterBattery)
             .put("footerTimeFormat", s.footerTimeFormat.name)
             .put("showFooterSeparator", s.showFooterSeparator)
@@ -1053,9 +1055,23 @@ class RoomAppDataBackupManager(
             ttsOpenAiCustomVoice = o.optString("ttsOpenAiCustomVoice", base.ttsOpenAiCustomVoice),
             showFooterBar = o.optBoolean("showFooterBar", base.showFooterBar),
             showFooterChapter = o.optBoolean("showFooterChapter", base.showFooterChapter),
-            showFooterProgress = o.optBoolean("showFooterProgress", base.showFooterProgress),
+            showFooterProgress =
+                if (o.optBoolean("showFooterChapterProgress", base.showFooterChapterProgress)) {
+                    false
+                } else {
+                    o.optBoolean("showFooterProgress", base.showFooterProgress)
+                },
+            showFooterChapterProgress =
+                o.optBoolean("showFooterChapterProgress", base.showFooterChapterProgress),
             showFooterPageNumber = o.optBoolean("showFooterPageNumber", base.showFooterPageNumber),
-            showFooterProgressBar = o.optBoolean("showFooterProgressBar", base.showFooterProgressBar),
+            showFooterProgressBar =
+                if (o.optBoolean("showFooterChapterProgressBar", base.showFooterChapterProgressBar)) {
+                    false
+                } else {
+                    o.optBoolean("showFooterProgressBar", base.showFooterProgressBar)
+                },
+            showFooterChapterProgressBar =
+                o.optBoolean("showFooterChapterProgressBar", base.showFooterChapterProgressBar),
             showFooterBattery = o.optBoolean("showFooterBattery", base.showFooterBattery),
             footerTimeFormat = o.optEnum("footerTimeFormat", base.footerTimeFormat),
             showFooterSeparator = o.optBoolean("showFooterSeparator", base.showFooterSeparator),

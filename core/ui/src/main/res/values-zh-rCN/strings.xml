@@ -790,8 +790,10 @@
     <string name="reader_keep_awake_min_unit">分钟</string>
     <string name="reader_footer_chapter">章节</string>
     <string name="reader_footer_progress">进度</string>
+    <string name="reader_footer_chapter_progress">章节进度</string>
     <string name="reader_footer_page">页码</string>
     <string name="reader_footer_bar">进度条</string>
+    <string name="reader_footer_chapter_bar">章节进度条</string>
     <string name="reader_footer_divider">分隔符</string>
     <string name="reader_footer_battery">电量</string>
     <string name="reader_footer_hour">小时</string>

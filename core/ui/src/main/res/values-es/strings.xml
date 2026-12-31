@@ -790,8 +790,10 @@
     <string name="reader_keep_awake_min_unit">min</string>
     <string name="reader_footer_chapter">Capítulo</string>
     <string name="reader_footer_progress">Progreso</string>
+    <string name="reader_footer_chapter_progress">Progreso cap.</string>
     <string name="reader_footer_page">Página</string>
     <string name="reader_footer_bar">Barra</string>
+    <string name="reader_footer_chapter_bar">Barra cap.</string>
     <string name="reader_footer_divider">Separador</string>
     <string name="reader_footer_battery">Batería</string>
     <string name="reader_footer_hour">Hora</string>
