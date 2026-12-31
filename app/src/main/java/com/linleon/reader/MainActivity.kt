@@ -542,9 +542,19 @@ class MainActivity : AppCompatActivity() {
                     val navController = rememberNavController()
                     val scope = rememberCoroutineScope()
                     val appSnackbarHostState = remember { SnackbarHostState() }
+                    val coldLaunchPrefs =
+                        remember {
+                            getSharedPreferences("cold_launch_hints", MODE_PRIVATE)
+                        }
+                    val cachedOpenLastBook =
+                        remember {
+                            coldLaunchPrefs.getBoolean("open_last_book_on_launch", false)
+                        }
                     var autoOpenedLastBook by rememberSaveable { mutableStateOf(savedInstanceState != null) }
                     var readerFirstLoadDone by rememberSaveable { mutableStateOf(false) }
-                    var mountLibraryHost by rememberSaveable { mutableStateOf(savedInstanceState != null) }
+                    var mountLibraryHost by rememberSaveable {
+                        mutableStateOf(savedInstanceState != null || !cachedOpenLastBook)
+                    }
                     val exportBackupLauncher =
                         rememberLauncherForActivityResult(
                             contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -730,6 +740,10 @@ class MainActivity : AppCompatActivity() {
                         if (!autoOpenedLastBook) {
                             val (initialSettings, lastBook) = coldLaunchPrefetch.await()
                             prefetchedSettings = initialSettings
+                            coldLaunchPrefs
+                                .edit()
+                                .putBoolean("open_last_book_on_launch", initialSettings.openLastBookOnLaunch)
+                                .apply()
                             var openedDirectly = false
                             if (initialSettings.openLastBookOnLaunch && !bookStageController.isBookMounted && lastBook != null) {
                                 stageHostRoute = ROUTE_LIBRARY
@@ -749,6 +763,14 @@ class MainActivity : AppCompatActivity() {
                                 mountLibraryHost = true
                             }
                             autoOpenedLastBook = true
+                        }
+                    }
+                    LaunchedEffect(prefetchedSettings != null, appSettings.openLastBookOnLaunch) {
+                        if (prefetchedSettings != null) {
+                            coldLaunchPrefs
+                                .edit()
+                                .putBoolean("open_last_book_on_launch", appSettings.openLastBookOnLaunch)
+                                .apply()
                         }
                     }
                     // Mount LibraryScreen quietly in the background after the auto-opened book finishes its first load.
@@ -3659,6 +3681,8 @@ class MainActivity : AppCompatActivity() {
             isStageSettled,
             rawBookId,
             state.settings.fullScreenMode,
+            state.settings.hideReaderStatusBar,
+            state.settings.hideReaderNavigationBar,
             state.focusModeEnabled,
             state.showOverlay,
             state.settings.themePreset,
@@ -3674,13 +3698,16 @@ class MainActivity : AppCompatActivity() {
                     .getInsetsController(window, window.decorView)
             if (!applyImmersiveSystemBars) {
                 controller.isAppearanceLightStatusBars = !isAppDark
+                controller.isAppearanceLightNavigationBars = !isAppDark
                 controller.show(
                     androidx.core.view.WindowInsetsCompat.Type
                         .systemBars(),
                 )
                 return@LaunchedEffect
             }
-            val immersive = state.settings.fullScreenMode || state.focusModeEnabled
+            val hideStatusBar = state.focusModeEnabled || state.settings.hideReaderStatusBar
+            val hideNavBar = state.focusModeEnabled || state.settings.hideReaderNavigationBar
+            val immersive = state.settings.fullScreenMode || hideStatusBar || hideNavBar
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val cutoutMode =
                     if (immersive) {
@@ -3702,34 +3729,34 @@ class MainActivity : AppCompatActivity() {
                     .parseHexColor(readerPalette.backgroundHex)
             val bgLuma = 0.299f * readerBg.red + 0.587f * readerBg.green + 0.114f * readerBg.blue
             controller.isAppearanceLightStatusBars = bgLuma > 0.5f
+            controller.isAppearanceLightNavigationBars = bgLuma > 0.5f
             controller.systemBarsBehavior =
                 androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            when {
-                !immersive -> {
-                    controller.show(
+            if (isStageSettled || state.showOverlay) {
+                if (hideStatusBar) {
+                    controller.hide(
                         androidx.core.view.WindowInsetsCompat.Type
-                            .systemBars(),
+                            .statusBars(),
                     )
-                }
-                state.showOverlay && !state.focusModeEnabled -> {
+                } else {
                     controller.show(
                         androidx.core.view.WindowInsetsCompat.Type
                             .statusBars(),
                     )
+                }
+                if (hideNavBar) {
                     controller.hide(
                         androidx.core.view.WindowInsetsCompat.Type
                             .navigationBars(),
                     )
-                }
-                isStageSettled -> {
-                    controller.hide(
+                } else {
+                    controller.show(
                         androidx.core.view.WindowInsetsCompat.Type
-                            .systemBars(),
+                            .navigationBars(),
                     )
                 }
-                else -> {
-                    // Keep the status bar visible until the book finishes opening to avoid layout jumps and flicker.
-                }
+            } else {
+                // Keep the status bar visible until the book finishes opening to avoid layout jumps and flicker.
             }
         }
         DisposableEffect(Unit) {
@@ -3746,6 +3773,7 @@ class MainActivity : AppCompatActivity() {
                     androidx.core.view.WindowCompat
                         .getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = !isAppDark
+                controller.isAppearanceLightNavigationBars = !isAppDark
                 controller.show(
                     androidx.core.view.WindowInsetsCompat.Type
                         .systemBars(),

@@ -310,7 +310,15 @@ fun SettingsScreen(
                         title = stringResource(UiR.string.settings_fullscreen),
                         subtitle = stringResource(UiR.string.settings_fullscreen_sub),
                         checked = settings.fullScreenMode,
-                        onCheckedChange = { enabled -> onUpdateSettings { it.copy(fullScreenMode = enabled) } },
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings {
+                                it.copy(
+                                    fullScreenMode = enabled,
+                                    hideReaderStatusBar = enabled,
+                                    hideReaderNavigationBar = enabled,
+                                )
+                            }
+                        },
                         chrome = chrome,
                     )
                     QuietHairlineDivider(chrome)

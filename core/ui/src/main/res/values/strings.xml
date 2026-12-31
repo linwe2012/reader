@@ -1570,4 +1570,16 @@
     <string name="tts_cloud_cache_title">Cloud audio cache</string>
     <string name="tts_cloud_cache_sub">%1$s cached on device (avoids re-fetching replays)</string>
     <string name="tts_cloud_cache_clear">Clear cache</string>
+    <string name="gesture_edge_callout_hint">Tap any edge control to preview its gesture on the screen.</string>
+    <string name="gesture_edge_short_top_guard">Top guard</string>
+    <string name="gesture_edge_short_left">Left edge</string>
+    <string name="gesture_edge_short_right">Right edge</string>
+    <string name="gesture_edge_short_width">Edge width</string>
+    <string name="gesture_edge_desc_left_active">Slide up or down along the left edge to adjust %1$s while reading.</string>
+    <string name="gesture_edge_desc_left_off">Left edge sliding is off. Tap to assign Brightness, Extra dim, or Font size.</string>
+    <string name="gesture_edge_desc_right_active">Slide up or down along the right edge to adjust %1$s while reading.</string>
+    <string name="gesture_edge_desc_right_off">Right edge sliding is off. Tap to assign Brightness, Extra dim, or Font size.</string>
+    <string name="gesture_edge_desc_width">Sets how wide the left and right slide strips are (%1$d dp). Wider strips are easier to grab; narrower strips leave more room for page taps.</string>
+    <string name="gesture_edge_desc_top_guard_active">Keeps a %1$d dp safe strip at the top so pulling down always opens your system notification shade.</string>
+    <string name="gesture_edge_desc_top_guard_off">Top OS guard is off (0 dp). Pulling down from the very top may trigger reader gestures instead of the notification shade.</string>
 </resources>

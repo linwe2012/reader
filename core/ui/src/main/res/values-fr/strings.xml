@@ -1570,4 +1570,16 @@
     <string name="tts_cloud_cache_title">Cache audio cloud</string>
     <string name="tts_cloud_cache_sub">%1$s en cache sur l\'appareil (évite les requêtes répétées)</string>
     <string name="tts_cloud_cache_clear">Vider le cache</string>
+    <string name="gesture_edge_callout_hint">Touchez une commande de bord pour prévisualiser le geste à l\'écran.</string>
+    <string name="gesture_edge_short_top_guard">Garde haute</string>
+    <string name="gesture_edge_short_left">Bord gauche</string>
+    <string name="gesture_edge_short_right">Bord droit</string>
+    <string name="gesture_edge_short_width">Largeur</string>
+    <string name="gesture_edge_desc_left_active">Glissez verticalement le long du bord gauche pour régler %1$s pendant la lecture.</string>
+    <string name="gesture_edge_desc_left_off">Le glissement du bord gauche est désactivé. Touchez pour assigner Luminosité, Atténuation ou Taille du texte.</string>
+    <string name="gesture_edge_desc_right_active">Glissez verticalement le long du bord droit pour régler %1$s pendant la lecture.</string>
+    <string name="gesture_edge_desc_right_off">Le glissement du bord droit est désactivé. Touchez pour assigner Luminosité, Atténuation ou Taille du texte.</string>
+    <string name="gesture_edge_desc_width">Définit la largeur des bandes latérales (%1$d dp). Plus large facilite le geste ; plus fin laisse plus d\'espace pour tourner les pages.</string>
+    <string name="gesture_edge_desc_top_guard_active">Conserve une bande libre de %1$d dp en haut afin que glisser vers le bas ouvre toujours le volet de notifications.</string>
+    <string name="gesture_edge_desc_top_guard_off">La garde supérieure est désactivée (0 dp). Glisser depuis le haut peut déclencher un geste du lecteur au lieu des notifications.</string>
 </resources>

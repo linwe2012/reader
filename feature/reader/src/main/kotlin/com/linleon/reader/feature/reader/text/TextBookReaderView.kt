@@ -877,16 +877,20 @@ fun TextBookReaderView(
         )
     }
 
-    val isImmersive = settings.fullScreenMode || focusModeEnabled
-    val readerInsets =
-        if (isImmersive) {
+    val hideStatusBar = settings.hideReaderStatusBar || focusModeEnabled
+    val hideNavBar = settings.hideReaderNavigationBar || focusModeEnabled
+    val topInsets =
+        if (hideStatusBar) {
             // Keep the paper full-bleed, but keep text outside physical cutouts.
-            // Unlike status-bar visibility, the cutout inset stays stable during transitions.
             WindowInsets.displayCutout
         } else {
-            WindowInsets.statusBarsIgnoringVisibility
-                .union(WindowInsets.displayCutout)
-                .union(WindowInsets.navigationBarsIgnoringVisibility)
+            WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        }
+    val readerInsets =
+        if (hideNavBar) {
+            topInsets
+        } else {
+            topInsets.union(WindowInsets.navigationBarsIgnoringVisibility)
         }
 
     CompositionLocalProvider(

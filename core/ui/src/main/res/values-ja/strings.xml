@@ -1564,4 +1564,16 @@
     <string name="tts_cloud_cache_title">クラウド音声キャッシュ</string>
     <string name="tts_cloud_cache_sub">端末に %1$s キャッシュ済み（再生時の再取得を防止）</string>
     <string name="tts_cloud_cache_clear">キャッシュを削除</string>
+    <string name="gesture_edge_callout_hint">各エッジ項目をタップすると、画面図にジェスチャーのアニメーションが表示されます。</string>
+    <string name="gesture_edge_short_top_guard">上端ガード</string>
+    <string name="gesture_edge_short_left">左端</string>
+    <string name="gesture_edge_short_right">右端</string>
+    <string name="gesture_edge_short_width">反応幅</string>
+    <string name="gesture_edge_desc_left_active">読書中に画面の左端を上下にスワイプして%1$sを調整します。</string>
+    <string name="gesture_edge_desc_left_off">左端ドラッグはオフです。タップして明るさ・超暗・文字サイズを割り当てられます。</string>
+    <string name="gesture_edge_desc_right_active">読書中に画面の右端を上下にスワイプして%1$sを調整します。</string>
+    <string name="gesture_edge_desc_right_off">右端ドラッグはオフです。タップして明るさ・超暗・文字サイズを割り当てられます。</string>
+    <string name="gesture_edge_desc_width">左右の反応帯の幅（%1$d dp）を設定します。広いほど操作しやすく、狭いほどタップ領域を広く保てます。</string>
+    <string name="gesture_edge_desc_top_guard_active">上端に %1$d dp の保護帯を設け、下スワイプで常にシステムの通知バーを開けるようにします。</string>
+    <string name="gesture_edge_desc_top_guard_off">上端ガードはオフ（0 dp）です。上端からの下スワイプで通知バーの代わりに読書ジェスチャーが反応する場合があります。</string>
 </resources>

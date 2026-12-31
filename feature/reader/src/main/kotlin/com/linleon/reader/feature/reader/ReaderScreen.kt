@@ -1097,7 +1097,14 @@ fun ReaderScreen(
             }
             ReaderAction.TOGGLE_FOCUS_MODE -> Unit
             ReaderAction.TOGGLE_FULLSCREEN ->
-                callbacks.onUpdateSettings { it.copy(fullScreenMode = !it.fullScreenMode) }
+                callbacks.onUpdateSettings {
+                    val next = !it.fullScreenMode
+                    it.copy(
+                        fullScreenMode = next,
+                        hideReaderStatusBar = next,
+                        hideReaderNavigationBar = next,
+                    )
+                }
         }
     }
 
@@ -1826,7 +1833,7 @@ fun ReaderScreen(
                         .effectiveGestureConfig(activeReadingMode)
                         .topEdgeGuardDp.dp
                 val ribbonInsetModifier =
-                    if (state.settings.fullScreenMode) {
+                    if (state.settings.hideReaderStatusBar || state.focusModeEnabled) {
                         Modifier.padding(top = topGuardDp, end = BOOKMARK_RIBBON_END_DP.dp)
                     } else {
                         Modifier

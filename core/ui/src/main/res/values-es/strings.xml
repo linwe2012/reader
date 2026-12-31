@@ -1570,4 +1570,16 @@
     <string name="tts_cloud_cache_title">Caché de audio en la nube</string>
     <string name="tts_cloud_cache_sub">%1$s en caché en el dispositivo (evita volver a descargar)</string>
     <string name="tts_cloud_cache_clear">Limpiar caché</string>
+    <string name="gesture_edge_callout_hint">Toca cualquier control de borde para previsualizar el gesto en la pantalla.</string>
+    <string name="gesture_edge_short_top_guard">Borde superior</string>
+    <string name="gesture_edge_short_left">Borde izquierdo</string>
+    <string name="gesture_edge_short_right">Borde derecho</string>
+    <string name="gesture_edge_short_width">Ancho de borde</string>
+    <string name="gesture_edge_desc_left_active">Desliza arriba o abajo por el borde izquierdo para ajustar %1$s al leer.</string>
+    <string name="gesture_edge_desc_left_off">El deslizamiento del borde izquierdo está desactivado. Toca para asignar Brillo, Atenuación extra o Tamaño de texto.</string>
+    <string name="gesture_edge_desc_right_active">Desliza arriba o abajo por el borde derecho para ajustar %1$s al leer.</string>
+    <string name="gesture_edge_desc_right_off">El deslizamiento del borde derecho está desactivado. Toca para asignar Brillo, Atenuación extra o Tamaño de texto.</string>
+    <string name="gesture_edge_desc_width">Define el ancho de las franjas laterales (%1$d dp). Más ancho facilita el gesto; más estrecho deja más zona para tocar páginas.</string>
+    <string name="gesture_edge_desc_top_guard_active">Mantiene una franja segura de %1$d dp arriba para que deslizar hacia abajo abra siempre las notificaciones del sistema.</string>
+    <string name="gesture_edge_desc_top_guard_off">La protección superior está desactivada (0 dp). Deslizar desde arriba puede activar gestos del lector en lugar de las notificaciones.</string>
 </resources>

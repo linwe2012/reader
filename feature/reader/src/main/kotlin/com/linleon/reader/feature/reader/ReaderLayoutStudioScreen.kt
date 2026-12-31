@@ -410,7 +410,7 @@ private fun CondensedReaderSchematic(
                     Modifier
                         .fillMaxWidth()
                         .height(22.dp)
-                        .background(barColor.copy(alpha = 0.85f))
+                        .background(barColor.copy(alpha = barColor.alpha * 0.85f))
                         .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -498,7 +498,7 @@ private fun CondensedReaderSchematic(
                         .fillMaxWidth()
                         .height(24.dp)
                         .alpha(footerAlpha)
-                        .background(if (showFooter) barColor.copy(alpha = 0.55f) else Color.Transparent)
+                        .background(if (showFooter) barColor.copy(alpha = barColor.alpha * 0.55f) else Color.Transparent)
                         .padding(horizontal = 7.dp, vertical = 3.5.dp)
                         .onGloballyPositioned { coords ->
                             onRegionBounds(ChromeCalloutKey.FOOTER, coords.boundsInRoot())
@@ -624,7 +624,7 @@ private fun CompactChromeToggleRow(
     modifier: Modifier = Modifier,
 ) {
     val bgColor by animateColorAsState(
-        targetValue = if (spec.checked) chrome.accentSoft else chrome.card.copy(alpha = 0.55f),
+        targetValue = if (spec.checked) chrome.accentSoft else chrome.card.copy(alpha = chrome.card.alpha * 0.55f),
         label = "chrome toggle bg",
     )
     val borderColor by animateColorAsState(

@@ -1570,4 +1570,16 @@
     <string name="tts_cloud_cache_title">云端音频缓存</string>
     <string name="tts_cloud_cache_sub">已在本地缓存 %1$s（重听不消耗额度）</string>
     <string name="tts_cloud_cache_clear">清理缓存</string>
+    <string name="gesture_edge_callout_hint">点击任意边缘选项，在屏幕示意图中预览对应手势动画。</string>
+    <string name="gesture_edge_short_top_guard">顶部防误触</string>
+    <string name="gesture_edge_short_left">左侧边缘</string>
+    <string name="gesture_edge_short_right">右侧边缘</string>
+    <string name="gesture_edge_short_width">触发宽度</string>
+    <string name="gesture_edge_desc_left_active">阅读时沿屏幕左侧边缘上下滑动，即可实时调节%1$s。</string>
+    <string name="gesture_edge_desc_left_off">左侧边缘滑动已关闭，点击可指定亮度、超暗过滤或字号。</string>
+    <string name="gesture_edge_desc_right_active">阅读时沿屏幕右侧边缘上下滑动，即可实时调节%1$s。</string>
+    <string name="gesture_edge_desc_right_off">右侧边缘滑动已关闭，点击可指定亮度、超暗过滤或字号。</string>
+    <string name="gesture_edge_desc_width">设置左右边缘滑动触发带的宽度（%1$d dp）。越宽越易触发，越窄则保留更多翻页点击区。</string>
+    <string name="gesture_edge_desc_top_guard_active">在屏幕顶部保留 %1$d dp 防误触带，确保下拉时顺畅打开系统通知栏而不误触阅读手势。</string>
+    <string name="gesture_edge_desc_top_guard_off">顶部防误触已关闭（0 dp），从屏幕顶端下拉可能误触阅读器手势而非系统通知栏。</string>
 </resources>

@@ -65,7 +65,6 @@ import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietSwitchRow
-import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.localizedLabel
@@ -77,7 +76,6 @@ import com.linleon.reader.model.ReaderActionCategory
 import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.VolumeKeyAction
-import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
 
 internal sealed interface GesturePickerTarget {
@@ -130,65 +128,14 @@ internal fun EdgeDragCard(
     onWidthChange: (Int) -> Unit,
     onTopGuardChange: (Int) -> Unit,
 ) {
-    QuietGroupCard(chrome = chrome) {
-        Text(stringResource(UiR.string.gesture_section_edge_drags), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-        GestureDropdownRow(
-            title = stringResource(UiR.string.gesture_left_edge_swipe),
-            selected = config.leftEdgeDrag,
-            options = EdgeDragAction.entries.toList(),
-            labelOf = { it.localizedLabel() },
-            iconOf = { it.pickerIcon() },
-            chrome = chrome,
-            onSelect = onSelectLeft,
-        )
-        QuietHairlineDivider(chrome)
-        GestureDropdownRow(
-            title = stringResource(UiR.string.gesture_right_edge_swipe),
-            selected = config.rightEdgeDrag,
-            options = EdgeDragAction.entries.toList(),
-            labelOf = { it.localizedLabel() },
-            iconOf = { it.pickerIcon() },
-            chrome = chrome,
-            onSelect = onSelectRight,
-        )
-        QuietHairlineDivider(chrome)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(stringResource(UiR.string.gesture_edge_strip_width), style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
-            Text("${config.edgeStripWidthDp} dp", style = MaterialTheme.typography.bodySmall, color = chrome.inkMuted)
-        }
-        val range =
-            ReaderGestureConfig.MIN_EDGE_STRIP_DP.toFloat()..ReaderGestureConfig.MAX_EDGE_STRIP_DP.toFloat()
-        QuietThinSlider(
-            value = config.edgeStripWidthDp.toFloat(),
-            valueRange = range,
-            onValueChange = { onWidthChange(it.roundToInt()) },
-            chrome = chrome,
-        )
-        QuietHairlineDivider(chrome)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(stringResource(UiR.string.gesture_top_edge_guard), style = MaterialTheme.typography.bodyMedium, color = chrome.ink)
-            Text("${config.topEdgeGuardDp} dp", style = MaterialTheme.typography.bodySmall, color = chrome.inkMuted)
-        }
-        Text(
-            text = stringResource(UiR.string.gesture_top_edge_guard_sub),
-            style = MaterialTheme.typography.bodySmall,
-            color = chrome.inkMuted,
-        )
-        val guardRange =
-            ReaderGestureConfig.MIN_TOP_GUARD_DP.toFloat()..ReaderGestureConfig.MAX_TOP_GUARD_DP.toFloat()
-        QuietThinSlider(
-            value = config.topEdgeGuardDp.toFloat(),
-            valueRange = guardRange,
-            onValueChange = { onTopGuardChange(it.roundToInt()) },
-            chrome = chrome,
-        )
-    }
+    EdgeDragCalloutCard(
+        config = config,
+        chrome = chrome,
+        onSelectLeft = onSelectLeft,
+        onSelectRight = onSelectRight,
+        onWidthChange = onWidthChange,
+        onTopGuardChange = onTopGuardChange,
+    )
 }
 
 @Composable
