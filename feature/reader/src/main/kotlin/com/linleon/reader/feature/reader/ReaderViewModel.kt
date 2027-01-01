@@ -604,7 +604,8 @@ class ReaderViewModel(
                             val openedSession = outcome.session
                             val initChapter =
                                 effectiveLocator?.position?.let { openedSession.findChapterForLine(it) }
-                                    ?: outcome.initialWindow.startChunk
+                                    ?: outcome.initialWindow?.startChunk
+                                    ?: 0
                             val initStartLine = openedSession.chapterStartLine(initChapter)
                             _uiState.update {
                                 it.copy(
