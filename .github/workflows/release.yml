@@ -175,6 +175,7 @@ jobs:
       - name: Publish GitHub Release with downloadable artifacts
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           IS_BETA: ${{ needs.build-release.outputs.is_beta }}
         shell: bash
         run: |

@@ -34,6 +34,7 @@ jobs:
         run: ./scripts/check-material-schema.sh
       - name: Verify code, tests, and debug build
         run: >-
-          ./gradlew --build-cache --configuration-cache
+          ./gradlew --build-cache --configuration-cache --stacktrace
+          -PabiSplitIncludes=arm64-v8a -PuniversalApk=false
           ktlintCheck detekt checkTranslations lintDebug
           testDebugUnitTest :core:model:test :app:assembleDebug
