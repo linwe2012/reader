@@ -1525,6 +1525,8 @@ fun TextBookReaderView(
 
                     val bgFontFamilyResolver = LocalFontFamilyResolver.current
                     val bgLayoutDirection = LocalLayoutDirection.current
+                    val bgAccentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
+                    val bgCodeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
                     val paragraphMeasurer =
                         remember(
                             bgFontFamilyResolver,
@@ -1542,8 +1544,8 @@ fun TextBookReaderView(
                             settings.chineseScriptMode,
                             textReplacementRules,
                             palette.textColor,
-                            accentColor,
-                            codeBg,
+                            bgAccentColor,
+                            bgCodeBg,
                         ) {
                             ParagraphTextMeasurer(
                                 textMeasurer =
@@ -1565,8 +1567,8 @@ fun TextBookReaderView(
                                 chineseScriptMode = settings.chineseScriptMode,
                                 textReplacementRules = textReplacementRules,
                                 textColor = palette.textColor,
-                                accentColor = accentColor,
-                                codeBg = codeBg,
+                                accentColor = bgAccentColor,
+                                codeBg = bgCodeBg,
                             )
                         }
 
