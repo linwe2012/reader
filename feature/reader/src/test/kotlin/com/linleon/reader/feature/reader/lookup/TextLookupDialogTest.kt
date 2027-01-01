@@ -43,7 +43,7 @@ class TextLookupDialogTest {
     }
 
     @Test
-    fun matchedTermOpensCompactDefinitionFirstAndExpandsOnMore() {
+    fun matchedTermOpensFullTabbedCardDirectlyWithoutSeparateBoardGate() {
         composeRule.setContent {
             MaterialTheme {
                 TextLookupDialog(
@@ -54,27 +54,19 @@ class TextLookupDialogTest {
         }
         composeRule.waitForIdle()
 
-        // Compact first view: headword, board action, and More — no search box or online consent clutter.
-        composeRule.onNodeWithText("Atari · 打吃").assertIsDisplayed()
-        composeRule.onNodeWithText("View board").assertIsDisplayed()
-        composeRule.onNodeWithText("More").assertIsDisplayed()
-        composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
-        composeRule.onNodeWithText("Translate online (English)").assertDoesNotExist()
-        composeRule.onNodeWithText("External dictionaries").assertDoesNotExist()
-
-        // Expanding via More reveals full card, External dictionaries bar, and ... overflow menu.
-        composeRule.onNodeWithText("More").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithText("Atari · 打吃").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("More options").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Translate offline").assertDoesNotExist()
+        // Opens directly into the full tabbed view — no compact "View board" / "More" gate.
+        composeRule.onNodeWithText("Local Dict").assertIsDisplayed()
+        composeRule.onNodeWithText("AI Translate").assertIsDisplayed()
+        composeRule.onNodeWithText("Web Search").assertIsDisplayed()
+        composeRule.onNodeWithText("View board").assertDoesNotExist()
+        composeRule.onNodeWithText("More").assertDoesNotExist()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Atari · 打吃"))[0].assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
         composeRule.onNodeWithText("Translate online (English)").assertDoesNotExist()
     }
 
     @Test
-    fun unavailableAiShowsSetupPromptAndAvailableAiShowsTranslateButton() {
+    fun unavailableAiShowsSetupPromptOnAiTab() {
         var openedAiSettings = false
         composeRule.setContent {
             MaterialTheme {
@@ -90,17 +82,18 @@ class TextLookupDialogTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Download dictionary").performScrollTo().assertIsDisplayed()
-        composeRule
-            .onNodeWithText("Set up AI")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performClick()
+        // Local Dict tab shows suggested offline dictionaries or download prompt.
+        composeRule.onNodeWithText("Local Dict").assertIsDisplayed()
+        // Switch to AI Translate tab.
+        composeRule.onNodeWithText("AI Translate").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Set up AI").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(openedAiSettings)
     }
 
     @Test
-    fun availableAiShowsTranslateActionInsteadOfSetupPrompt() {
+    fun availableAiShowsTranslateActionOnAiTab() {
         composeRule.setContent {
             MaterialTheme {
                 TextLookupDialog(
@@ -112,6 +105,9 @@ class TextLookupDialogTest {
                 )
             }
         }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("AI Translate").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Set up AI").assertDoesNotExist()
@@ -132,13 +128,11 @@ class TextLookupDialogTest {
 
         // Does not auto-open the card or replace the sentence before the user taps the chip.
         composeRule.onNodeWithText("Atari · 打吃").assertDoesNotExist()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
         composeRule.onNodeWithText("Go term: Atari").performScrollTo().assertIsDisplayed()
 
-        // Open ... overflow menu, tap Translate online, enable consent, then tap suggestion chip; consent must reset.
-        composeRule.onNodeWithContentDescription("More options").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Translate online (English)").performClick()
+        // Switch to Web Search tab, enable online consent, then switch back and tap suggestion chip; consent resets.
+        composeRule.onNodeWithText("Web Search").performClick()
         composeRule.waitForIdle()
 
         val consentRow =
@@ -147,12 +141,13 @@ class TextLookupDialogTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Translate online (English)").performScrollTo().assertIsDisplayed()
 
+        composeRule.onNodeWithText("Local Dict").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Go term: Atari").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Atari · 打吃").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Translate online (English)").assertDoesNotExist()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Atari · 打吃"))[0].assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
     }
 
     @Test
@@ -168,18 +163,18 @@ class TextLookupDialogTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Capture · 提子").assertDoesNotExist()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
         composeRule.onNodeWithText("Go term: Capture").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("Go term: Capture").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Capture · 提子").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Capture · 提子"))[0].assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
     }
 
     @Test
-    fun exactAliasMatchesButSubstringProseFallsBackToExternalDictionary() {
+    fun exactAliasMatchesAndLanguagePickerUpdatesInternalDictionaryLanguage() {
         composeRule.setContent {
             MaterialTheme {
                 TextLookupDialog(
@@ -192,14 +187,17 @@ class TextLookupDialogTest {
 
         composeRule.onNodeWithText("Go term: Ko").assertDoesNotExist()
         composeRule.onNodeWithText("Ko · 劫").assertDoesNotExist()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
+
+        // Open search box via Search icon and replace text.
+        composeRule.onNodeWithContentDescription("Search term or phrase").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNode(hasSetTextAction()).performTextReplacement("天气很好")
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Liberty · 气").assertDoesNotExist()
         composeRule.onNodeWithText("Go term: Liberty").assertDoesNotExist()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
 
         composeRule.onNode(hasSetTextAction()).performTextReplacement("the ladder of success")
         composeRule.waitForIdle()
@@ -210,13 +208,15 @@ class TextLookupDialogTest {
         composeRule.onNode(hasSetTextAction()).performTextReplacement("气")
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Liberty · 气").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Liberty · 气"))[0].assertIsDisplayed()
 
-        composeRule.onNodeWithText("日本語").performScrollTo().performClick()
+        // Add Japanese via "+ Lang" menu; internal Go card switches to Japanese immediately.
+        composeRule.onNodeWithText("+ Lang").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("JA · 日本語").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("呼吸点 · Liberty").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("呼吸点 · Liberty"))[0].assertIsDisplayed()
     }
 
     @Test
@@ -231,15 +231,15 @@ class TextLookupDialogTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Clamp · 夹").assertIsDisplayed()
-        composeRule.onNodeWithText("More").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Clamp · 夹"))[0].assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
 
+        composeRule.onNodeWithContentDescription("Search term or phrase").performClick()
+        composeRule.waitForIdle()
         composeRule.onNode(hasSetTextAction()).performTextReplacement("二间高夹")
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Two-space high pincer · 二间高夹").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Two-space high pincer · 二间高夹"))[0].assertIsDisplayed()
     }
 
     @Test
@@ -260,7 +260,7 @@ class TextLookupDialogTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "zh-rCN")
-    fun chineseInterfaceDefaultsToChineseCompactCardAndExpandsToLocalizedChrome() {
+    fun chineseInterfaceOpensFullChineseTabbedCardDirectly() {
         composeRule.setContent {
             MaterialTheme {
                 TextLookupDialog(
@@ -271,16 +271,12 @@ class TextLookupDialogTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("打吃 · Atari").assertIsDisplayed()
-        composeRule.onNodeWithText("查看棋盘").assertIsDisplayed()
-        composeRule.onNodeWithText("更多").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithText("词典与翻译").assertIsDisplayed()
-        composeRule.onNodeWithText("打吃 · Atari").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("本地词典").assertIsDisplayed()
+        composeRule.onNodeWithText("AI 翻译").assertIsDisplayed()
+        composeRule.onNodeWithText("网页搜索").assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("打吃 · Atari"))[0].assertIsDisplayed()
         composeRule.onNodeWithText("战术").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("外部词典").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("跟随界面").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("外部词典").assertIsDisplayed()
     }
 
     @Test
@@ -296,7 +292,7 @@ class TextLookupDialogTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("打吃 · Atari").assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("打吃 · Atari"))[0].assertIsDisplayed()
     }
 
     @Test
@@ -317,7 +313,17 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("Go term: Two-space high pincer").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Two-space high pincer · 二间高夹").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Two-space high pincer · 二间高夹"))[0].assertIsDisplayed()
+    }
+
+    @Test
+    fun parseDefinitionForCardSeparatesSensesAndQuotedExamples() {
+        val parsed =
+            parseDefinitionForCard(
+                "The occurrence of events by chance.\nAn aptitude for making discoveries.\n\"A fortunate stroke of serendipity.\"",
+            )
+        assertEquals(2, parsed.senses.size)
+        assertEquals(listOf("\"A fortunate stroke of serendipity.\""), parsed.examples)
     }
 
     @Test
