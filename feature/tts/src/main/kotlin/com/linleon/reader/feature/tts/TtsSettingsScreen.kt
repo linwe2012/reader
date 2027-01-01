@@ -1141,12 +1141,7 @@ private fun TtsPlayerStyleCard(
     onSetShadow: (Float) -> Unit,
     chrome: QuietChromeTokens,
 ) {
-    val effectiveGlassStyle =
-        if (glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
-            TtsPlayerGlassStyle.FROSTED
-        } else {
-            glassStyle
-        }
+    val effectiveGlassStyle = glassStyle
     val isGlass = effectiveGlassStyle != TtsPlayerGlassStyle.SOLID
     val isLiquid = effectiveGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS
     val activeDim =
@@ -1198,31 +1193,17 @@ private fun TtsPlayerStyleCard(
             compactValueStyle,
         )
     val glassStyles =
-        if (developerOptionsEnabled) {
-            listOf(
-                TtsPlayerGlassStyle.SOLID,
-                TtsPlayerGlassStyle.FROSTED,
-                TtsPlayerGlassStyle.LIQUID_GLASS,
-            )
-        } else {
-            listOf(
-                TtsPlayerGlassStyle.SOLID,
-                TtsPlayerGlassStyle.FROSTED,
-            )
-        }
+        listOf(
+            TtsPlayerGlassStyle.SOLID,
+            TtsPlayerGlassStyle.FROSTED,
+            TtsPlayerGlassStyle.LIQUID_GLASS,
+        )
     val glassStyleLabels =
-        if (developerOptionsEnabled) {
-            listOf(
-                stringResource(UiR.string.tts_player_style_solid_short),
-                stringResource(UiR.string.tts_player_style_frosted_short),
-                stringResource(UiR.string.tts_player_style_liquid_short),
-            )
-        } else {
-            listOf(
-                stringResource(UiR.string.tts_player_style_solid_short),
-                stringResource(UiR.string.tts_player_style_frosted_short),
-            )
-        }
+        listOf(
+            stringResource(UiR.string.tts_player_style_solid_short),
+            stringResource(UiR.string.tts_player_style_frosted_short),
+            stringResource(UiR.string.tts_player_style_liquid_short),
+        )
     QuietGroupCard(chrome = chrome) {
         TtsPlayerStylePreview(
             glassStyle = effectiveGlassStyle,

@@ -1442,6 +1442,7 @@
     <string name="glass_studio_adaptive_nav_hint">Adaptive nav bar color enabled (tint ≤ 25%)</string>
     <string name="glass_studio_preview_light">Light</string>
     <string name="glass_studio_preview_dark">Dark</string>
+    <string name="glass_studio_blur_short">Blur</string>
     <string name="glass_studio_preview_popup_title">Convert to UTF-8?</string>
     <string name="glass_studio_preview_popup_sub">Heavily tinted glass keeps dialogs crisp and easy to read over busy pages.</string>
     <string name="glass_studio_preview_popup_cancel">Not now</string>
@@ -1486,7 +1487,7 @@
     <string name="settings_dev_pbr_visuals_title">Material maps &amp; lighting inspector</string>
     <string name="settings_dev_pbr_visuals_sub">Display Albedo, Roughness, Metallic, Normal, and Depth maps and lighting controls on Book Details</string>
     <string name="settings_dev_section_other">Other developer options</string>
-    <string name="settings_dev_liquid_glass_sub">Unlocks Liquid Glass mode and shader controls in Glass &amp; Overlays</string>
+    <string name="settings_dev_liquid_glass_sub">Unlocks advanced Regular glass, Active lens, and Modal controls in Navigation &amp; glass</string>
     <string name="settings_dev_tts_glass_sub">Unlocks Liquid Glass, depth, and shadow controls for the TTS player</string>
     <string name="settings_dev_master_sub">Turn off to hide this page and disable developer options</string>
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms (system %3$s×)</string>

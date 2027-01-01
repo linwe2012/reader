@@ -446,8 +446,8 @@ data class ReaderSettings(
     val overlayLiquidPopupDispersion: Float = DEFAULT_OVERLAY_LIQUID_POPUP_DISPERSION,
     val overlayLiquidPopupHighlight: Float = DEFAULT_OVERLAY_LIQUID_POPUP_HIGHLIGHT,
     val overlayLiquidPopupCornerRadiusDp: Float = DEFAULT_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP,
-    val overlayLiquidPopupTintHex: String? = null,
-    val overlayGlassTintHex: String? = null,
+    val overlayLiquidPopupTintHex: String? = DEFAULT_OVERLAY_LIQUID_POPUP_TINT_HEX,
+    val overlayGlassTintHex: String? = DEFAULT_OVERLAY_GLASS_TINT_HEX,
     val ttsOverlayBlurEnabled: Boolean = true,
     val ttsPlayerGlassStyle: TtsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
     val ttsPlayerDimLevel: Float = DEFAULT_TTS_PLAYER_DIM_LEVEL,
@@ -780,10 +780,8 @@ data class ReaderSettings(
 
     val effectiveReaderOverlayGlassStyle: TtsPlayerGlassStyle
         get() =
-            when {
-                readerOverlayGlassStyle == TtsPlayerGlassStyle.AUTO -> TtsPlayerGlassStyle.FROSTED
-                readerOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled ->
-                    TtsPlayerGlassStyle.FROSTED
+            when (readerOverlayGlassStyle) {
+                TtsPlayerGlassStyle.AUTO -> TtsPlayerGlassStyle.FROSTED
                 else -> readerOverlayGlassStyle
             }
 
@@ -796,9 +794,10 @@ data class ReaderSettings(
                     } else {
                         TtsPlayerGlassStyle.FROSTED
                     }
-                TtsPlayerGlassStyle.LIQUID_GLASS ->
-                    if (developerOptionsEnabled) TtsPlayerGlassStyle.LIQUID_GLASS else TtsPlayerGlassStyle.FROSTED
-                TtsPlayerGlassStyle.SOLID, TtsPlayerGlassStyle.FROSTED -> ttsPlayerGlassStyle
+                TtsPlayerGlassStyle.LIQUID_GLASS,
+                TtsPlayerGlassStyle.SOLID,
+                TtsPlayerGlassStyle.FROSTED,
+                -> ttsPlayerGlassStyle
             }
 
     fun toTtsDialogueConfig(): TtsDialogueConfig =
@@ -1120,22 +1119,25 @@ data class ReaderSettings(
         const val MAX_OVERLAY_FROSTED_TRANSPARENCY = 1.0f
         const val DEFAULT_OVERLAY_FROSTED_TRANSPARENCY = 0.28f
 
+        const val DEFAULT_OVERLAY_GLASS_TINT_HEX = "THEME"
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_TINT_HEX = "THEME"
+
         const val MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP = 0f
         const val MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP = 32f
         const val DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP = 2f
-        const val DEFAULT_OVERLAY_LIQUID_DIM_LEVEL = 0.10f
+        const val DEFAULT_OVERLAY_LIQUID_DIM_LEVEL = 0.0f
         const val MIN_OVERLAY_LIQUID_TRANSPARENCY = 0.0f
         const val MAX_OVERLAY_LIQUID_TRANSPARENCY = 1.0f
-        const val DEFAULT_OVERLAY_LIQUID_TRANSPARENCY = 0.68f
+        const val DEFAULT_OVERLAY_LIQUID_TRANSPARENCY = 0.65f
         const val MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = 0f
         const val MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = 32f
-        const val DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = 8f
+        const val DEFAULT_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP = 20f
         const val MIN_OVERLAY_LIQUID_REFRACTION = 0.0f
         const val MAX_OVERLAY_LIQUID_REFRACTION = 1.0f
-        const val DEFAULT_OVERLAY_LIQUID_REFRACTION = 0.35f
+        const val DEFAULT_OVERLAY_LIQUID_REFRACTION = 0.60f
         const val MIN_OVERLAY_LIQUID_DISPERSION = 0.0f
         const val MAX_OVERLAY_LIQUID_DISPERSION = 1.0f
-        const val DEFAULT_OVERLAY_LIQUID_DISPERSION = 0.0f
+        const val DEFAULT_OVERLAY_LIQUID_DISPERSION = 0.02f
         const val MIN_OVERLAY_LIQUID_HIGHLIGHT = 0.0f
         const val MAX_OVERLAY_LIQUID_HIGHLIGHT = 1.5f
         const val DEFAULT_OVERLAY_LIQUID_HIGHLIGHT = 0.75f
@@ -1161,7 +1163,7 @@ data class ReaderSettings(
         const val MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = 0.0f
         const val MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = 0.95f
         const val DEFAULT_OVERLAY_LIQUID_POPUP_BLUR_RADIUS_DP = 18f
-        const val DEFAULT_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = 0.58f
+        const val DEFAULT_OVERLAY_LIQUID_POPUP_TINT_STRENGTH = 0.60f
         const val DEFAULT_OVERLAY_LIQUID_POPUP_DIM_LEVEL = 0.0f
         const val DEFAULT_OVERLAY_LIQUID_POPUP_REFRACTION_HEIGHT_DP = 10f
         const val DEFAULT_OVERLAY_LIQUID_POPUP_REFRACTION = 0.30f

@@ -483,8 +483,18 @@ class DataStoreReaderSettingsRepository(
             overlayLiquidPopupCornerRadiusDp =
                 (prefs[KEY_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP] ?: defaults.overlayLiquidPopupCornerRadiusDp)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
-            overlayLiquidPopupTintHex = prefs[KEY_OVERLAY_LIQUID_POPUP_TINT_HEX]?.takeIf { it.isNotBlank() },
-            overlayGlassTintHex = prefs[KEY_OVERLAY_GLASS_TINT_HEX]?.takeIf { it.isNotBlank() },
+            overlayLiquidPopupTintHex =
+                if (prefs.contains(KEY_OVERLAY_LIQUID_POPUP_TINT_HEX)) {
+                    prefs[KEY_OVERLAY_LIQUID_POPUP_TINT_HEX]?.takeIf { it.isNotBlank() }
+                } else {
+                    defaults.overlayLiquidPopupTintHex
+                },
+            overlayGlassTintHex =
+                if (prefs.contains(KEY_OVERLAY_GLASS_TINT_HEX)) {
+                    prefs[KEY_OVERLAY_GLASS_TINT_HEX]?.takeIf { it.isNotBlank() }
+                } else {
+                    defaults.overlayGlassTintHex
+                },
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
             ttsPlayerGlassStyle = resolvedTtsGlassStyle,
             ttsPlayerDimLevel =

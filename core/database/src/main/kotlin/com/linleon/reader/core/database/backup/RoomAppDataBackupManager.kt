@@ -994,8 +994,17 @@ class RoomAppDataBackupManager(
                     .optFloat("overlayLiquidPopupCornerRadiusDp", base.overlayLiquidPopupCornerRadiusDp)
                     .coerceIn(ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP, ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP),
             overlayLiquidPopupTintHex =
-                o.optString("overlayLiquidPopupTintHex").takeIf { !o.isNull("overlayLiquidPopupTintHex") && it.isNotBlank() },
-            overlayGlassTintHex = o.optString("overlayGlassTintHex").takeIf { !o.isNull("overlayGlassTintHex") && it.isNotBlank() },
+                if (o.has("overlayLiquidPopupTintHex")) {
+                    o.optString("overlayLiquidPopupTintHex").takeIf { !o.isNull("overlayLiquidPopupTintHex") && it.isNotBlank() }
+                } else {
+                    base.overlayLiquidPopupTintHex
+                },
+            overlayGlassTintHex =
+                if (o.has("overlayGlassTintHex")) {
+                    o.optString("overlayGlassTintHex").takeIf { !o.isNull("overlayGlassTintHex") && it.isNotBlank() }
+                } else {
+                    base.overlayGlassTintHex
+                },
             ttsOverlayBlurEnabled = resolvedTtsGlassStyle != TtsPlayerGlassStyle.SOLID,
             ttsPlayerGlassStyle = resolvedTtsGlassStyle,
             ttsPlayerDimLevel =

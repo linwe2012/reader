@@ -177,31 +177,18 @@ fun OverlayGlassSettingsScreen(
             )
         }
     val glassStyles =
-        if (settings.developerOptionsEnabled) {
-            listOf(
-                TtsPlayerGlassStyle.SOLID,
-                TtsPlayerGlassStyle.FROSTED,
-                TtsPlayerGlassStyle.LIQUID_GLASS,
-            )
-        } else {
-            listOf(
-                TtsPlayerGlassStyle.SOLID,
-                TtsPlayerGlassStyle.FROSTED,
-            )
-        }
+        listOf(
+            TtsPlayerGlassStyle.SOLID,
+            TtsPlayerGlassStyle.FROSTED,
+            TtsPlayerGlassStyle.LIQUID_GLASS,
+        )
     val glassStyleLabels =
-        if (settings.developerOptionsEnabled) {
-            listOf(
-                stringResource(UiR.string.tts_player_style_solid_short),
-                stringResource(UiR.string.tts_player_style_frosted_short),
-                stringResource(UiR.string.tts_player_style_liquid_short),
-            )
-        } else {
-            listOf(
-                stringResource(UiR.string.tts_player_style_solid_short),
-                stringResource(UiR.string.tts_player_style_frosted_short),
-            )
-        }
+        listOf(
+            stringResource(UiR.string.tts_player_style_solid_short),
+            stringResource(UiR.string.tts_player_style_frosted_short),
+            stringResource(UiR.string.tts_player_style_liquid_short),
+        )
+    val effectiveLiquidTabIndex = if (settings.developerOptionsEnabled) liquidTabIndex else 0
 
     val scrollState = rememberScrollState()
     val topBarHeightPx = with(localDensity) { GLASS_TOP_BAR_HEIGHT_DP.toPx() }
@@ -396,48 +383,49 @@ fun OverlayGlassSettingsScreen(
                     }
                 }
                 TtsPlayerGlassStyle.LIQUID_GLASS -> {
-                    val blurRange =
-                        ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP
-                    val dimRange =
-                        ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL
-                    val tintStrengthRange =
-                        ReaderSettings.MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH..ReaderSettings.MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH
-                    val refractionRange =
-                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION
-                    val bezelRange =
-                        ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP
-                    val cornerRadiusRange =
-                        ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP
-                    val liquidTabLabels =
-                        listOf(
-                            stringResource(UiR.string.glass_studio_tab_regular),
-                            stringResource(UiR.string.glass_studio_tab_active_lens),
-                            stringResource(UiR.string.glass_studio_tab_popups),
+                    if (settings.developerOptionsEnabled) {
+                        val blurRange =
+                            ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP
+                        val dimRange =
+                            ReaderSettings.MIN_OVERLAY_GLASS_DIM_LEVEL..ReaderSettings.MAX_OVERLAY_GLASS_DIM_LEVEL
+                        val tintStrengthRange =
+                            ReaderSettings.MIN_OVERLAY_LIQUID_POPUP_TINT_STRENGTH..ReaderSettings.MAX_OVERLAY_LIQUID_POPUP_TINT_STRENGTH
+                        val refractionRange =
+                            ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION
+                        val bezelRange =
+                            ReaderSettings.MIN_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP..ReaderSettings.MAX_OVERLAY_LIQUID_REFRACTION_HEIGHT_DP
+                        val cornerRadiusRange =
+                            ReaderSettings.MIN_OVERLAY_LIQUID_CORNER_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_CORNER_RADIUS_DP
+                        val liquidTabLabels =
+                            listOf(
+                                stringResource(UiR.string.glass_studio_tab_regular),
+                                stringResource(UiR.string.glass_studio_tab_active_lens),
+                                stringResource(UiR.string.glass_studio_tab_popups),
+                            )
+                        QuietUnderlineTabs(
+                            labels = liquidTabLabels,
+                            selectedIndex = liquidTabIndex.coerceIn(0, liquidTabLabels.lastIndex),
+                            onSelect = { liquidTabIndex = it },
+                            chrome = chrome,
                         )
-                    QuietUnderlineTabs(
-                        labels = liquidTabLabels,
-                        selectedIndex = liquidTabIndex.coerceIn(0, liquidTabLabels.lastIndex),
-                        onSelect = { liquidTabIndex = it },
-                        chrome = chrome,
-                    )
-                    val minLiquidTabHeightDp = with(localDensity) { maxLiquidTabHeightPx.toDp() }
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = minLiquidTabHeightDp),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
+                        val minLiquidTabHeightDp = with(localDensity) { maxLiquidTabHeightPx.toDp() }
                         Box(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .onSizeChanged { size ->
-                                        if (size.height > maxLiquidTabHeightPx) {
-                                            maxLiquidTabHeightPx = size.height
-                                        }
-                                    },
+                                    .heightIn(min = minLiquidTabHeightDp),
+                            contentAlignment = Alignment.TopCenter,
                         ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { size ->
+                                            if (size.height > maxLiquidTabHeightPx) {
+                                                maxLiquidTabHeightPx = size.height
+                                            }
+                                        },
+                            ) {
                             when (liquidTabIndex) {
                                 0 -> {
                                     QuietGroupCard(chrome = chrome) {
@@ -561,7 +549,7 @@ fun OverlayGlassSettingsScreen(
                                                         overlayLiquidHighlight = ReaderSettings.DEFAULT_OVERLAY_LIQUID_HIGHLIGHT,
                                                         overlayLiquidCornerRadiusDp =
                                                             ReaderSettings.DEFAULT_OVERLAY_LIQUID_CORNER_RADIUS_DP,
-                                                        overlayGlassTintHex = null,
+                                                        overlayGlassTintHex = ReaderSettings.DEFAULT_OVERLAY_GLASS_TINT_HEX,
                                                     )
                                                 }
                                             },
@@ -752,7 +740,7 @@ fun OverlayGlassSettingsScreen(
                                                             ReaderSettings.DEFAULT_OVERLAY_LIQUID_POPUP_HIGHLIGHT,
                                                         overlayLiquidPopupCornerRadiusDp =
                                                             ReaderSettings.DEFAULT_OVERLAY_LIQUID_POPUP_CORNER_RADIUS_DP,
-                                                        overlayLiquidPopupTintHex = null,
+                                                        overlayLiquidPopupTintHex = ReaderSettings.DEFAULT_OVERLAY_LIQUID_POPUP_TINT_HEX,
                                                     )
                                                 }
                                             },
@@ -761,6 +749,7 @@ fun OverlayGlassSettingsScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -806,18 +795,64 @@ fun OverlayGlassSettingsScreen(
                 GlassStudioLivePreview(
                     isGlass = isGlass,
                     isLiquid = isLiquid,
-                    activeLiquidTab = liquidTabIndex,
+                    activeLiquidTab = effectiveLiquidTabIndex,
                     floatingPill = settings.floatingLibraryBottomBar,
                     config = previewConfig,
                     chrome = previewChrome,
                     previewHeight = previewHeight,
                 )
-                GlassPreviewThemeToggle(
-                    isDark = previewIsDark,
-                    onSelectDark = { previewIsDark = it },
-                    chrome = chrome,
-                    modifier = Modifier.align(Alignment.End).padding(top = 6.dp),
-                )
+                if (isLiquid && !settings.developerOptionsEnabled) {
+                    val blurRange =
+                        ReaderSettings.MIN_OVERLAY_LIQUID_BLUR_RADIUS_DP..ReaderSettings.MAX_OVERLAY_LIQUID_BLUR_RADIUS_DP
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.glass_studio_blur_short),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.ink,
+                                maxLines = 1,
+                            )
+                            QuietThinSlider(
+                                value = settings.sanitizedOverlayLiquidBlurRadiusDp,
+                                onValueChange = { v -> onUpdateSettings { it.copy(overlayLiquidBlurRadiusDp = v) } },
+                                chrome = chrome,
+                                modifier = Modifier.weight(1f),
+                                valueRange = blurRange,
+                                defaultValue = ReaderSettings.DEFAULT_OVERLAY_LIQUID_BLUR_RADIUS_DP,
+                                height = 28.dp,
+                            )
+                            Text(
+                                text = "${settings.sanitizedOverlayLiquidBlurRadiusDp.roundToInt()}dp",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.inkMuted,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                modifier = Modifier.widthIn(min = 30.dp),
+                            )
+                        }
+                        GlassPreviewThemeToggle(
+                            isDark = previewIsDark,
+                            onSelectDark = { previewIsDark = it },
+                            chrome = chrome,
+                        )
+                    }
+                } else {
+                    GlassPreviewThemeToggle(
+                        isDark = previewIsDark,
+                        onSelectDark = { previewIsDark = it },
+                        chrome = chrome,
+                        modifier = Modifier.align(Alignment.End).padding(top = 6.dp),
+                    )
+                }
             }
             Box(
                 modifier =

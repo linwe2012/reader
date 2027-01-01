@@ -602,18 +602,19 @@ fun TtsDrawerContent(
 private fun resolveEffectiveTtsGlassStyle(
     glassStyle: TtsPlayerGlassStyle,
     globalOverlayGlassStyle: TtsPlayerGlassStyle,
-    developerOptionsEnabled: Boolean,
+    @Suppress("UNUSED_PARAMETER") developerOptionsEnabled: Boolean,
 ): TtsPlayerGlassStyle =
     when (glassStyle) {
         TtsPlayerGlassStyle.AUTO ->
-            if (globalOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && developerOptionsEnabled) {
+            if (globalOverlayGlassStyle == TtsPlayerGlassStyle.LIQUID_GLASS) {
                 TtsPlayerGlassStyle.LIQUID_GLASS
             } else {
                 TtsPlayerGlassStyle.FROSTED
             }
-        TtsPlayerGlassStyle.LIQUID_GLASS ->
-            if (developerOptionsEnabled) TtsPlayerGlassStyle.LIQUID_GLASS else TtsPlayerGlassStyle.FROSTED
-        TtsPlayerGlassStyle.SOLID, TtsPlayerGlassStyle.FROSTED -> glassStyle
+        TtsPlayerGlassStyle.LIQUID_GLASS,
+        TtsPlayerGlassStyle.SOLID,
+        TtsPlayerGlassStyle.FROSTED,
+        -> glassStyle
     }
 
 @Composable
@@ -738,45 +739,23 @@ private fun TtsDrawerPlayerStyleSection(
             ) {
                 if (onSetGlassStyle != null) {
                     val glassStyles =
-                        if (developerOptionsEnabled) {
-                            listOf(
-                                TtsPlayerGlassStyle.AUTO,
-                                TtsPlayerGlassStyle.SOLID,
-                                TtsPlayerGlassStyle.FROSTED,
-                                TtsPlayerGlassStyle.LIQUID_GLASS,
-                            )
-                        } else {
-                            listOf(
-                                TtsPlayerGlassStyle.AUTO,
-                                TtsPlayerGlassStyle.SOLID,
-                                TtsPlayerGlassStyle.FROSTED,
-                            )
-                        }
+                        listOf(
+                            TtsPlayerGlassStyle.AUTO,
+                            TtsPlayerGlassStyle.SOLID,
+                            TtsPlayerGlassStyle.FROSTED,
+                            TtsPlayerGlassStyle.LIQUID_GLASS,
+                        )
                     val glassStyleLabels =
-                        if (developerOptionsEnabled) {
-                            listOf(
-                                stringResource(UiR.string.tts_player_style_auto_short),
-                                stringResource(UiR.string.tts_player_style_solid_short),
-                                stringResource(UiR.string.tts_player_style_frosted_short),
-                                stringResource(UiR.string.tts_player_style_liquid_short),
-                            )
-                        } else {
-                            listOf(
-                                stringResource(UiR.string.tts_player_style_auto_short),
-                                stringResource(UiR.string.tts_player_style_solid_short),
-                                stringResource(UiR.string.tts_player_style_frosted_short),
-                            )
-                        }
-                    val selectedChipStyle =
-                        if (glassStyle == TtsPlayerGlassStyle.LIQUID_GLASS && !developerOptionsEnabled) {
-                            TtsPlayerGlassStyle.FROSTED
-                        } else {
-                            glassStyle
-                        }
+                        listOf(
+                            stringResource(UiR.string.tts_player_style_auto_short),
+                            stringResource(UiR.string.tts_player_style_solid_short),
+                            stringResource(UiR.string.tts_player_style_frosted_short),
+                            stringResource(UiR.string.tts_player_style_liquid_short),
+                        )
                     QuietSegmentedRow(
                         title = stringResource(UiR.string.tts_player_glass_style),
                         items = glassStyleLabels,
-                        selectedIndex = glassStyles.indexOf(selectedChipStyle).coerceAtLeast(0),
+                        selectedIndex = glassStyles.indexOf(glassStyle).coerceAtLeast(0),
                         onSelect = { idx -> onSetGlassStyle(glassStyles[idx]) },
                         chrome = chrome,
                     )

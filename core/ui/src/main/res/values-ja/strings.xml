@@ -1436,6 +1436,7 @@
     <string name="glass_studio_adaptive_nav_hint">ナビバーの自動適応カラーが有効です（ティント ≤ 25%）</string>
     <string name="glass_studio_preview_light">ライト</string>
     <string name="glass_studio_preview_dark">ダーク</string>
+    <string name="glass_studio_blur_short">ぼかし</string>
     <string name="glass_studio_preview_popup_title">UTF-8 に変換しますか？</string>
     <string name="glass_studio_preview_popup_sub">濃いティントを適用することで、本文の上でもダイアログがくっきり読めます。</string>
     <string name="glass_studio_preview_popup_cancel">あとで</string>
@@ -1480,7 +1481,7 @@
     <string name="settings_dev_pbr_visuals_title">マテリアルマップと照明インスペクタ</string>
     <string name="settings_dev_pbr_visuals_sub">本の詳細画面にアルベド・ラフネス・メタリック・法線・深度マップと照明コントロールを表示</string>
     <string name="settings_dev_section_other">その他の開発者向けオプション</string>
-    <string name="settings_dev_liquid_glass_sub">「ガラスとオーバーレイ」でリキッドガラスとシェーダー設定を解放</string>
+    <string name="settings_dev_liquid_glass_sub">「ナビゲーションとガラス」で通常ガラス・アクティブレンズ・モーダルの詳細設定を解放</string>
     <string name="settings_dev_tts_glass_sub">TTS プレーヤーでリキッドガラス・奥行き・影の調整を解放</string>
     <string name="settings_dev_master_sub">オフにするとこのページを非表示にし、開発者向けオプションを無効化します</string>
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms（システム %3$s×）</string>

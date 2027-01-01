@@ -1442,6 +1442,7 @@
     <string name="glass_studio_adaptive_nav_hint">已启用导航栏自适应配色（着色强度 ≤ 25%）</string>
     <string name="glass_studio_preview_light">浅色</string>
     <string name="glass_studio_preview_dark">深色</string>
+    <string name="glass_studio_blur_short">模糊</string>
     <string name="glass_studio_preview_popup_title">转换为 UTF-8？</string>
     <string name="glass_studio_preview_popup_sub">高强度着色让弹窗和对话框在复杂页面上依然清晰易读。</string>
     <string name="glass_studio_preview_popup_cancel">暂不</string>
@@ -1486,7 +1487,7 @@
     <string name="settings_dev_pbr_visuals_title">材质贴图与光照调试控件</string>
     <string name="settings_dev_pbr_visuals_sub">在书籍详情页显示反照率、粗糙度、金属度、法线、深度贴图与光照调节控件</string>
     <string name="settings_dev_section_other">其他开发者选项</string>
-    <string name="settings_dev_liquid_glass_sub">在「玻璃与浮层」中解锁液态玻璃模式与着色器参数</string>
+    <string name="settings_dev_liquid_glass_sub">在「导航与玻璃」中解锁常规玻璃、激活透镜和模态窗口高级参数</string>
     <string name="settings_dev_tts_glass_sub">为朗读播放器解锁液态玻璃、景深与阴影控件</string>
     <string name="settings_dev_master_sub">关闭后隐藏此页面并停用实验性开发者选项</string>
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms（系统 %3$s×）</string>

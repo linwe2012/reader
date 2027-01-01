@@ -118,14 +118,22 @@ class ModelContractTest {
         assertFalse(defaults.readerOverlayBlurEnabled)
         assertEquals(TtsPlayerGlassStyle.SOLID, defaults.readerOverlayGlassStyle)
         assertFalse(defaults.floatingLibraryBottomBar)
-        assertEquals(0.0f, defaults.sanitizedOverlayLiquidDispersion, 0.001f)
+        assertEquals(0.02f, defaults.sanitizedOverlayLiquidDispersion, 0.001f)
         assertEquals(0.02f, defaults.sanitizedOverlayLiquidLensDispersion, 0.001f)
         assertEquals(0.15f, defaults.sanitizedOverlayLiquidLensRefraction, 0.001f)
         assertEquals(2f, defaults.sanitizedOverlayLiquidBlurRadiusDp, 0.001f)
-        assertEquals(0.10f, defaults.sanitizedOverlayLiquidDimLevel, 0.001f)
-        assertEquals(0.68f, defaults.sanitizedOverlayLiquidTransparency, 0.001f)
-        assertEquals(8f, defaults.sanitizedOverlayLiquidRefractionHeightDp, 0.001f)
-        assertEquals(0.35f, defaults.sanitizedOverlayLiquidRefraction, 0.001f)
+        assertEquals(0.0f, defaults.sanitizedOverlayLiquidDimLevel, 0.001f)
+        assertEquals(0.65f, defaults.sanitizedOverlayLiquidTransparency, 0.001f)
+        assertEquals(20f, defaults.sanitizedOverlayLiquidRefractionHeightDp, 0.001f)
+        assertEquals(0.60f, defaults.sanitizedOverlayLiquidRefraction, 0.001f)
+        assertEquals(0.75f, defaults.sanitizedOverlayLiquidHighlight, 0.001f)
+        assertEquals(24f, defaults.sanitizedOverlayLiquidCornerRadiusDp, 0.001f)
+        assertEquals(ReaderSettings.DEFAULT_OVERLAY_GLASS_TINT_HEX, defaults.overlayGlassTintHex)
+        assertEquals(18f, defaults.sanitizedOverlayLiquidPopupBlurRadiusDp, 0.001f)
+        assertEquals(0.60f, defaults.sanitizedOverlayLiquidPopupTintStrength, 0.001f)
+        assertEquals(10f, defaults.sanitizedOverlayLiquidPopupRefractionHeightDp, 0.001f)
+        assertEquals(0.30f, defaults.sanitizedOverlayLiquidPopupRefraction, 0.001f)
+        assertEquals(ReaderSettings.DEFAULT_OVERLAY_LIQUID_POPUP_TINT_HEX, defaults.overlayLiquidPopupTintHex)
         assertEquals(10f, defaults.sanitizedOverlayLiquidLargeBlurRadiusDp, 0.001f)
         assertEquals(0.64f, defaults.sanitizedOverlayLiquidLargeTransparency, 0.001f)
         assertEquals(0.66f, defaults.sanitizedOverlayLiquidLargeRefraction, 0.001f)
@@ -194,15 +202,15 @@ class ModelContractTest {
     }
 
     @Test
-    fun liquidGlassRequiresDeveloperOptions() {
+    fun liquidGlassAvailableWithoutDeveloperOptions() {
         val devOffLiquid =
             ReaderSettings(
                 developerOptionsEnabled = false,
                 readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
                 ttsPlayerGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
             )
-        assertEquals(TtsPlayerGlassStyle.FROSTED, devOffLiquid.effectiveReaderOverlayGlassStyle)
-        assertEquals(TtsPlayerGlassStyle.FROSTED, devOffLiquid.effectiveTtsPlayerGlassStyle)
+        assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, devOffLiquid.effectiveReaderOverlayGlassStyle)
+        assertEquals(TtsPlayerGlassStyle.LIQUID_GLASS, devOffLiquid.effectiveTtsPlayerGlassStyle)
 
         val devOnLiquid =
             ReaderSettings(
@@ -224,7 +232,7 @@ class ModelContractTest {
 
         val autoOverSolid =
             ReaderSettings(
-                developerOptionsEnabled = true,
+                developerOptionsEnabled = false,
                 readerOverlayGlassStyle = TtsPlayerGlassStyle.SOLID,
                 ttsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
             )
@@ -232,7 +240,7 @@ class ModelContractTest {
 
         val autoOverFrosted =
             ReaderSettings(
-                developerOptionsEnabled = true,
+                developerOptionsEnabled = false,
                 readerOverlayGlassStyle = TtsPlayerGlassStyle.FROSTED,
                 ttsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
             )
@@ -240,7 +248,7 @@ class ModelContractTest {
 
         val autoOverLiquid =
             ReaderSettings(
-                developerOptionsEnabled = true,
+                developerOptionsEnabled = false,
                 readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
                 ttsPlayerGlassStyle = TtsPlayerGlassStyle.AUTO,
             )

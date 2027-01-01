@@ -1442,6 +1442,7 @@
     <string name="glass_studio_adaptive_nav_hint">Color adaptativo de la barra de navegación activado (tinte ≤ 25 %)</string>
     <string name="glass_studio_preview_light">Claro</string>
     <string name="glass_studio_preview_dark">Oscuro</string>
+    <string name="glass_studio_blur_short">Desenf.</string>
     <string name="glass_studio_preview_popup_title">¿Convertir a UTF-8?</string>
     <string name="glass_studio_preview_popup_sub">Un cristal con tinte intenso mantiene los diálogos nítidos sobre páginas densas.</string>
     <string name="glass_studio_preview_popup_cancel">Ahora no</string>
@@ -1486,7 +1487,7 @@
     <string name="settings_dev_pbr_visuals_title">Mapas de materiales e iluminación</string>
     <string name="settings_dev_pbr_visuals_sub">Mostrar mapas de albedo, rugosidad, metálico, normal y profundidad junto con los controles de iluminación en Detalles del libro</string>
     <string name="settings_dev_section_other">Otras opciones de desarrollador</string>
-    <string name="settings_dev_liquid_glass_sub">Desbloquea el modo Liquid Glass y los controles de shader en Cristal y superposiciones</string>
+    <string name="settings_dev_liquid_glass_sub">Desbloquea los controles avanzados de cristal regular, lente activa y ventanas modales</string>
     <string name="settings_dev_tts_glass_sub">Desbloquea Liquid Glass, profundidad y sombra para el reproductor TTS</string>
     <string name="settings_dev_master_sub">Desactívalo para ocultar esta página y deshabilitar las opciones de desarrollador</string>
     <string name="library_settings_animation_speed_scaled">%1$s · %2$d ms (sistema %3$s×)</string>
