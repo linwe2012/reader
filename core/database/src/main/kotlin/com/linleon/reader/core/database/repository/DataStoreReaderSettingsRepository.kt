@@ -35,6 +35,7 @@ import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.PageTurnStyle
+import com.linleon.reader.model.PublisherColorMode
 import com.linleon.reader.model.ReaderGestureCodec
 import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.ReaderSettings
@@ -146,6 +147,10 @@ class DataStoreReaderSettingsRepository(
             publisherStyles = prefs[KEY_PUBLISHER_STYLES] ?: defaults.publisherStyles,
             epubPublisherStyles = prefs[KEY_EPUB_PUBLISHER_STYLES] ?: defaults.epubPublisherStyles,
             azw3PublisherStyles = prefs[KEY_AZW3_PUBLISHER_STYLES] ?: defaults.azw3PublisherStyles,
+            publisherColorMode =
+                prefs[KEY_PUBLISHER_COLOR_MODE]
+                    ?.let { runCatching { PublisherColorMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.publisherColorMode,
             fontFamily = prefs[KEY_FONT_FAMILY] ?: defaults.fontFamily,
             customFontId = prefs[KEY_CUSTOM_FONT_ID]?.takeIf { it.isNotBlank() },
             curatedFontFamilies =
@@ -642,6 +647,8 @@ class DataStoreReaderSettingsRepository(
                 com.linleon.reader.model.ExternalDictionaryPlacementCodec.decodeMap(
                     prefs[KEY_EXTERNAL_DICTIONARY_APP_PLACEMENTS],
                 ),
+            preferredDefinitionLanguage =
+                prefs[KEY_PREFERRED_DEFINITION_LANGUAGE] ?: defaults.preferredDefinitionLanguage,
             bookCoverStyles = BookCoverStyleCodec.decodeMap(prefs[KEY_BOOK_COVER_STYLES]),
             epubRenderEngineMode =
                 prefs[KEY_EPUB_RENDER_ENGINE_MODE]
@@ -761,6 +768,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_PUBLISHER_STYLES] = settings.publisherStyles
         prefs[KEY_EPUB_PUBLISHER_STYLES] = settings.epubPublisherStyles
         prefs[KEY_AZW3_PUBLISHER_STYLES] = settings.azw3PublisherStyles
+        prefs[KEY_PUBLISHER_COLOR_MODE] = settings.publisherColorMode.name
         prefs[KEY_FONT_FAMILY] = settings.fontFamily
         prefs[KEY_CUSTOM_FONT_ID] = settings.customFontId.orEmpty()
         prefs[KEY_CURATED_FONT_FAMILIES] =
@@ -940,7 +948,9 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS] = settings.pinnedExternalDictionaryAppIds.joinToString(",")
         prefs[KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED] = settings.externalDictionaryAppsConfigured
         prefs[KEY_EXTERNAL_DICTIONARY_APP_PLACEMENTS] =
-            com.linleon.reader.model.ExternalDictionaryPlacementCodec.encodeMap(settings.externalDictionaryAppPlacements)
+            com.linleon.reader.model.ExternalDictionaryPlacementCodec
+                .encodeMap(settings.externalDictionaryAppPlacements)
+        prefs[KEY_PREFERRED_DEFINITION_LANGUAGE] = settings.preferredDefinitionLanguage
         prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
         prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
         prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
@@ -1014,6 +1024,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
         private val KEY_EPUB_PUBLISHER_STYLES = booleanPreferencesKey("epub_publisher_styles")
         private val KEY_AZW3_PUBLISHER_STYLES = booleanPreferencesKey("azw3_publisher_styles")
+        private val KEY_PUBLISHER_COLOR_MODE = stringPreferencesKey("publisher_color_mode")
         private val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
         private val KEY_CUSTOM_FONT_ID = stringPreferencesKey("custom_font_id")
         private val KEY_CURATED_FONT_FAMILIES = stringPreferencesKey("curated_font_families")
@@ -1187,6 +1198,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS = stringPreferencesKey("pinned_external_dictionary_app_ids")
         private val KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED = booleanPreferencesKey("external_dictionary_apps_configured")
         private val KEY_EXTERNAL_DICTIONARY_APP_PLACEMENTS = stringPreferencesKey("external_dictionary_app_placements")
+        private val KEY_PREFERRED_DEFINITION_LANGUAGE = stringPreferencesKey("preferred_definition_language")
         private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
         private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
         private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")

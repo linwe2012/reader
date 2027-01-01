@@ -2358,6 +2358,14 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                         },
+                                        preferredDefinitionLanguage = appSettings.preferredDefinitionLanguage,
+                                        onSetPreferredDefinitionLanguage = { langCode ->
+                                            scope.launch {
+                                                settingsRepository.update { cur ->
+                                                    cur.copy(preferredDefinitionLanguage = langCode)
+                                                }
+                                            }
+                                        },
                                         onBack = { navController.popBackStack() },
                                     )
                                 }

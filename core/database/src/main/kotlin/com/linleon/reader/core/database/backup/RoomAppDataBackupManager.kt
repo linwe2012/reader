@@ -25,6 +25,7 @@ import com.linleon.reader.model.CustomFont
 import com.linleon.reader.model.CustomThemePreset
 import com.linleon.reader.model.DownloadState
 import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.PublisherColorMode
 import com.linleon.reader.model.ReaderGestureCodec
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
@@ -454,6 +455,7 @@ class RoomAppDataBackupManager(
             .put("publisherStyles", s.publisherStyles)
             .put("epubPublisherStyles", s.epubPublisherStyles)
             .put("azw3PublisherStyles", s.azw3PublisherStyles)
+            .put("publisherColorMode", s.publisherColorMode.name)
             .put("fontFamily", s.fontFamily)
             .put("customFontId", s.customFontId ?: JSONObject.NULL)
             .put("curatedFontFamilies", JSONArray(s.curatedFontFamilies))
@@ -619,8 +621,9 @@ class RoomAppDataBackupManager(
             .put("externalDictionaryAppsConfigured", s.externalDictionaryAppsConfigured)
             .put(
                 "externalDictionaryAppPlacements",
-                com.linleon.reader.model.ExternalDictionaryPlacementCodec.encodeMap(s.externalDictionaryAppPlacements),
-            )
+                com.linleon.reader.model.ExternalDictionaryPlacementCodec
+                    .encodeMap(s.externalDictionaryAppPlacements),
+            ).put("preferredDefinitionLanguage", s.preferredDefinitionLanguage)
             .put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
             .put("epubRenderEngineMode", s.epubRenderEngineMode.name)
             .put("bookRenderEngineModes", BookRenderEngineModeCodec.encodeMap(s.bookRenderEngineModes))
@@ -722,6 +725,7 @@ class RoomAppDataBackupManager(
             publisherStyles = o.optBoolean("publisherStyles", base.publisherStyles),
             epubPublisherStyles = o.optBoolean("epubPublisherStyles", base.epubPublisherStyles),
             azw3PublisherStyles = o.optBoolean("azw3PublisherStyles", base.azw3PublisherStyles),
+            publisherColorMode = o.optEnum("publisherColorMode", base.publisherColorMode),
             fontFamily = o.optString("fontFamily", base.fontFamily),
             customFontId = o.optStringOrNull("customFontId"),
             curatedFontFamilies =
@@ -1102,6 +1106,8 @@ class RoomAppDataBackupManager(
                     .optStringOrNull("externalDictionaryAppPlacements")
                     ?.let(com.linleon.reader.model.ExternalDictionaryPlacementCodec::decodeMap)
                     ?: base.externalDictionaryAppPlacements,
+            preferredDefinitionLanguage =
+                o.optStringOrNull("preferredDefinitionLanguage") ?: base.preferredDefinitionLanguage,
             bookCoverStyles =
                 o.optStringOrNull("bookCoverStyles")?.let(BookCoverStyleCodec::decodeMap) ?: base.bookCoverStyles,
             epubRenderEngineMode = o.optEnum("epubRenderEngineMode", base.epubRenderEngineMode),

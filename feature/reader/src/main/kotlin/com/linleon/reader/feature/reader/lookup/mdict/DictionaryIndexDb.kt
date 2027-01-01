@@ -27,7 +27,23 @@ data class InstalledExternalDictionary(
     val hasMdd: Boolean = false,
     val sourceStem: String = "",
     val createdAtEpochMs: Long = System.currentTimeMillis(),
+    val sourceLanguage: String = "",
+    val definitionLanguage: String = "",
 ) {
+    /** Normalized ISO-like source headword language code (e.g. `en`, `zh`, `ja`). */
+    val resolvedSourceLanguage: String
+        get() =
+            normalizeLanguageCode(sourceLanguage).ifEmpty {
+                parseLanguagePair(languagePair).first
+            }
+
+    /** Normalized ISO-like definition language code (e.g. `zh`, `en`, `ja`). */
+    val resolvedDefinitionLanguage: String
+        get() =
+            normalizeLanguageCode(definitionLanguage).ifEmpty {
+                parseLanguagePair(languagePair).second
+            }
+
     fun toJson(): JSONObject =
         JSONObject().apply {
             put("id", id)
@@ -41,6 +57,8 @@ data class InstalledExternalDictionary(
             put("hasMdd", hasMdd)
             put("sourceStem", sourceStem)
             put("createdAtEpochMs", createdAtEpochMs)
+            if (sourceLanguage.isNotBlank()) put("sourceLanguage", sourceLanguage)
+            if (definitionLanguage.isNotBlank()) put("definitionLanguage", definitionLanguage)
         }
 
     companion object {
@@ -61,8 +79,40 @@ data class InstalledExternalDictionary(
                     hasMdd = json.optBoolean("hasMdd", false),
                     sourceStem = json.optString("sourceStem", ""),
                     createdAtEpochMs = json.optLong("createdAtEpochMs", 0L),
+                    sourceLanguage = json.optString("sourceLanguage", ""),
+                    definitionLanguage = json.optString("definitionLanguage", ""),
                 )
             }.getOrNull()
+
+        /** Parses strings such as `EN → ZH`, `ZH->EN`, or `YUE → EN` into `(source, definition)`. */
+        fun parseLanguagePair(pair: String): Pair<String, String> {
+            val cleaned = pair.trim()
+            if (cleaned.isEmpty()) return "" to ""
+            val parts = cleaned.split(Regex("\\s*(?:→|->|=>|/|-)\\s*"), limit = 2)
+            if (parts.size != 2) return "" to ""
+            return normalizeLanguageCode(parts[0]) to normalizeLanguageCode(parts[1])
+        }
+
+        fun normalizeLanguageCode(raw: String): String {
+            val base =
+                raw
+                    .trim()
+                    .lowercase()
+                    .substringBefore('-')
+                    .substringBefore('_')
+            return when (base) {
+                "en", "eng", "english" -> "en"
+                "zh", "zho", "chi", "cn", "yue", "chinese" -> "zh"
+                "ja", "jpn", "jp", "japanese" -> "ja"
+                "es", "spa", "spanish" -> "es"
+                "fr", "fra", "fre", "french" -> "fr"
+                "de", "deu", "ger", "german" -> "de"
+                "ru", "rus", "russian" -> "ru"
+                "nl", "nld", "dut", "dutch" -> "nl"
+                "hu", "hun", "hungarian" -> "hu"
+                else -> base
+            }
+        }
     }
 }
 
@@ -77,6 +127,8 @@ data class ExternalDictionaryHit(
     val crossReferences: List<String> = emptyList(),
     val inlineImages: List<ByteArray> = emptyList(),
     val format: ExternalDictionaryFormat,
+    val isExactMatch: Boolean = true,
+    val definitionLanguage: String = "",
 )
 
 /** Lightweight entry preview returned when browsing or filtering external dictionaries. */
@@ -242,8 +294,18 @@ object DictionaryIndexDb {
         query: String,
     ): List<ExternalDictionaryHit> {
         val candidates = buildCandidateKeys(query)
-        for (candidate in candidates) {
-            val hits = resolveMdictKey(meta, db, mdxReader, mddReader, candidate, visited = HashSet(), depth = 0)
+        for ((idx, candidate) in candidates.withIndex()) {
+            val hits =
+                resolveMdictKey(
+                    meta = meta,
+                    db = db,
+                    mdxReader = mdxReader,
+                    mddReader = mddReader,
+                    normKey = candidate,
+                    isExactMatch = idx == 0,
+                    visited = HashSet(),
+                    depth = 0,
+                )
             if (hits.isNotEmpty()) return hits
         }
         return emptyList()
@@ -255,6 +317,7 @@ object DictionaryIndexDb {
         mdxReader: MdictReader,
         mddReader: MdictReader?,
         normKey: String,
+        isExactMatch: Boolean,
         visited: MutableSet<String>,
         depth: Int,
     ): List<ExternalDictionaryHit> {
@@ -270,7 +333,17 @@ object DictionaryIndexDb {
             if (redirectTarget != null) {
                 val targetNorm = normalizeLookupKey(redirectTarget)
                 if (targetNorm.isNotEmpty()) {
-                    hits += resolveMdictKey(meta, db, mdxReader, mddReader, targetNorm, visited, depth + 1)
+                    hits +=
+                        resolveMdictKey(
+                            meta = meta,
+                            db = db,
+                            mdxReader = mdxReader,
+                            mddReader = mddReader,
+                            normKey = targetNorm,
+                            isExactMatch = isExactMatch,
+                            visited = visited,
+                            depth = depth + 1,
+                        )
                 }
             } else {
                 val formatted = MdictArticleFormatter.format(rawText)
@@ -291,6 +364,8 @@ object DictionaryIndexDb {
                         crossReferences = formatted.crossReferences,
                         inlineImages = images,
                         format = ExternalDictionaryFormat.MDICT,
+                        isExactMatch = isExactMatch,
+                        definitionLanguage = meta.resolvedDefinitionLanguage,
                     ),
                 )
             }
@@ -306,7 +381,7 @@ object DictionaryIndexDb {
         val list = mutableListOf<Triple<String, Long, Long>>()
         db
             .rawQuery(
-                "SELECT raw_key, rec_offset, rec_end FROM mdict_entries WHERE norm_key = ? LIMIT $MAX_HITS_PER_DICT",
+                "SELECT raw_key, rec_offset, rec_end FROM mdict_entries WHERE norm_key = ? ORDER BY id ASC LIMIT $MAX_HITS_PER_DICT",
                 arrayOf(normKey),
             ).use { cursor ->
                 while (cursor.moveToNext()) {
@@ -323,11 +398,11 @@ object DictionaryIndexDb {
         query: String,
     ): List<ExternalDictionaryHit> {
         val candidates = buildCandidateKeys(query)
-        for (candidate in candidates) {
+        for ((idx, candidate) in candidates.withIndex()) {
             val hits = mutableListOf<ExternalDictionaryHit>()
             db
                 .rawQuery(
-                    "SELECT headword, reading, pos, definition FROM catalog_entries WHERE norm_key = ? LIMIT $MAX_HITS_PER_DICT",
+                    "SELECT headword, reading, pos, definition FROM catalog_entries WHERE norm_key = ? ORDER BY id ASC LIMIT $MAX_HITS_PER_DICT",
                     arrayOf(candidate),
                 ).use { cursor ->
                     while (cursor.moveToNext()) {
@@ -340,6 +415,8 @@ object DictionaryIndexDb {
                                 partOfSpeech = cursor.getString(2),
                                 definitionText = cursor.getString(3),
                                 format = ExternalDictionaryFormat.CATALOG_SQLITE,
+                                isExactMatch = idx == 0,
+                                definitionLanguage = meta.resolvedDefinitionLanguage,
                             ),
                         )
                     }

@@ -94,6 +94,63 @@ class CustomDictionaryTest {
             assertEquals(1, registry.state.value.entryCount)
         }
 
+    @Test
+    fun lookupAllExactRetainsCollidingSensesRespectsPriorityAndNormalizesCurlyQuotes() =
+        runTest {
+            val registry = CustomDictionaryRegistry()
+            val financePack =
+                DictionaryPack(
+                    schemaVersion = 1,
+                    packId = "finance",
+                    name = LocalizedDictText(en = "Finance"),
+                    domain = "general",
+                    priority = 20,
+                    entries =
+                        listOf(
+                            DictionaryEntry(
+                                id = "bank-finance",
+                                packId = "finance",
+                                title = LocalizedDictText(en = "Bank", zh = "银行"),
+                                aliases = listOf("bank"),
+                                summary = LocalizedDictText(en = "Financial institution", zh = "金融机构"),
+                            ),
+                        ),
+                )
+            val naturePack =
+                DictionaryPack(
+                    schemaVersion = 1,
+                    packId = "nature",
+                    name = LocalizedDictText(en = "Nature"),
+                    domain = "general",
+                    priority = 10,
+                    entries =
+                        listOf(
+                            DictionaryEntry(
+                                id = "bank-river",
+                                packId = "nature",
+                                title = LocalizedDictText(en = "Bank", zh = "河岸"),
+                                aliases = listOf("bank"),
+                                summary = LocalizedDictText(en = "Side of a river", zh = "河流的边缘"),
+                            ),
+                        ),
+                )
+            registry.registerPack(naturePack)
+            registry.registerPack(financePack)
+
+            val all = registry.lookupAllExact("“Bank”")
+            assertEquals(listOf("bank-finance", "bank-river"), all.map { it.entry.id })
+
+            // Reverse priority: naturePack should now rank first while still retaining financePack.
+            registry.registerPack(naturePack.copy(priority = 30))
+            val reversed = registry.lookupAllExact("bank")
+            assertEquals(listOf("bank-river", "bank-finance"), reversed.map { it.entry.id })
+
+            // Disable naturePack: only financePack remains.
+            registry.setDisabledPackIds(setOf("nature"))
+            val remaining = registry.lookupAllExact("bank")
+            assertEquals(listOf("bank-finance"), remaining.map { it.entry.id })
+        }
+
     private fun samplePack(): DictionaryPack =
         DictionaryPack(
             schemaVersion = 1,

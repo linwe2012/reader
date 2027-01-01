@@ -3383,6 +3383,7 @@ fun ReaderScreen(
                     pinnedExternalAppIds = state.settings.pinnedExternalDictionaryAppIds,
                     externalAppsConfigured = state.settings.externalDictionaryAppsConfigured,
                     externalAppPlacements = state.settings.externalDictionaryAppPlacements,
+                    preferredDefinitionLanguage = state.settings.preferredDefinitionLanguage,
                     onOpenDictionarySettings = {
                         callbacks.onDismissLookup()
                         callbacks.onOpenDictionarySettings()

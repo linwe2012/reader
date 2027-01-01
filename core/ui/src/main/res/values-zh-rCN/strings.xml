@@ -724,6 +724,10 @@
     <string name="reader_font_size">字号</string>
     <string name="reader_font_weight">字重</string>
     <string name="reader_respect_publisher">遵循出版商样式</string>
+    <string name="reader_publisher_colors">出版商文字颜色</string>
+    <string name="reader_publisher_color_off">关闭</string>
+    <string name="reader_publisher_color_theme">适配主题</string>
+    <string name="reader_publisher_color_original">原色</string>
     <string name="reader_chapter_headings">章节标题</string>
     <string name="reader_bold_headings">标题加粗</string>
     <string name="reader_heading_size">标题字号</string>
@@ -1722,4 +1726,12 @@
     <string name="reader_text_tools_preset_site_watermarks">过滤网文站点水印</string>
     <string name="reader_text_tools_preset_extra_blank_lines">合并多余空行</string>
     <string name="reader_text_tools_active_count">%1$d 项启用</string>
+    <string name="lookup_more">更多</string>
+    <string name="lookup_view_board">查看棋盘</string>
+    <string name="lookup_alt_sources">其他词典</string>
+    <string name="lookup_back">返回</string>
+    <string name="lookup_translate_section">翻译</string>
+    <string name="lookup_no_dict_for_pair">尚未安装该语言离线词典。</string>
+    <string name="dict_preferred_definition_language">首选释义语言</string>
+    <string name="dict_preferred_definition_language_sub">独立于界面语言，优先显示对应释义语言的离线词典</string>
 </resources>

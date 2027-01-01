@@ -221,6 +221,13 @@ enum class ColumnMode {
     TWO_COLUMNS,
 }
 
+/** How publisher-specified CSS/HTML text and container colors are rendered. */
+enum class PublisherColorMode {
+    OFF,
+    ADAPT_TO_THEME,
+    ORIGINAL,
+}
+
 /** User-imported custom font stored in private app storage. */
 data class CustomFont(
     val id: String,
@@ -332,6 +339,7 @@ data class ReaderSettings(
     val publisherStyles: Boolean = true,
     val epubPublisherStyles: Boolean = true,
     val azw3PublisherStyles: Boolean = true,
+    val publisherColorMode: PublisherColorMode = PublisherColorMode.ADAPT_TO_THEME,
     val fontFamily: String = "System Serif",
     val customFontId: String? = null,
     val curatedFontFamilies: List<String> = DEFAULT_CURATED_FONTS,
@@ -501,6 +509,7 @@ data class ReaderSettings(
     val pinnedExternalDictionaryAppIds: Set<String> = emptySet(),
     val externalDictionaryAppsConfigured: Boolean = false,
     val externalDictionaryAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
+    val preferredDefinitionLanguage: String = "",
     val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),

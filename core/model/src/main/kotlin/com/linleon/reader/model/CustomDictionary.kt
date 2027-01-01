@@ -363,7 +363,7 @@ class CustomDictionaryRegistry(
         val index = snapshotIndex
         val normalized = normalizeQuery(query)
         if (normalized.isEmpty()) return null
-        index.exactAliases[normalized]?.let { hit ->
+        index.exactAliases[normalized]?.firstOrNull()?.let { hit ->
             return DictionaryMatch(
                 entry = hit.entry,
                 pack = hit.pack,
@@ -386,6 +386,26 @@ class CustomDictionaryRegistry(
             matchedAlias = fallback.alias,
             isExactMatch = false,
         )
+    }
+
+    /**
+     * Returns all exact normalized matches for [query] across active packs in priority order,
+     * retaining colliding senses instead of discarding secondary entries.
+     */
+    fun lookupAllExact(query: String): List<DictionaryMatch> {
+        val index = snapshotIndex
+        val normalized = normalizeQuery(query)
+        if (normalized.isEmpty()) return emptyList()
+        val hits = index.exactAliases[normalized].orEmpty()
+        if (hits.isEmpty()) return emptyList()
+        return hits.map { hit ->
+            DictionaryMatch(
+                entry = hit.entry,
+                pack = hit.pack,
+                matchedAlias = hit.alias,
+                isExactMatch = true,
+            )
+        }
     }
 
     /**
@@ -496,7 +516,7 @@ class CustomDictionaryRegistry(
     }
 
     private fun buildIndex(packs: List<DictionaryPack>): DictionaryIndex {
-        val exact = HashMap<String, IndexedAlias>()
+        val exact = HashMap<String, MutableList<IndexedAlias>>()
         var entryTotal = 0
         for (pack in packs) {
             entryTotal += pack.entries.size
@@ -512,21 +532,31 @@ class CustomDictionaryRegistry(
                                 }
                             }
                     }
+                val seenKeysForEntry = HashSet<String>()
                 for (rawAlias in entry.aliases + titleTerms) {
                     val key = normalizeQuery(rawAlias)
-                    if (key.isNotEmpty() && key !in exact) {
-                        exact[key] =
-                            IndexedAlias(
-                                alias = key,
-                                entry = entry,
-                                pack = pack,
-                                isAscii = key.all { it in 'a'..'z' || it in '0'..'9' || it == ' ' },
+                    if (key.isNotEmpty() && seenKeysForEntry.add(key)) {
+                        val bucket = exact.getOrPut(key) { mutableListOf() }
+                        val alreadyPresent =
+                            bucket.any { it.pack.packId == pack.packId && it.entry.id == entry.id }
+                        if (!alreadyPresent) {
+                            bucket.add(
+                                IndexedAlias(
+                                    alias = key,
+                                    entry = entry,
+                                    pack = pack,
+                                    isAscii = key.all { it in 'a'..'z' || it in '0'..'9' || it == ' ' },
+                                ),
                             )
+                        }
                     }
                 }
             }
         }
-        val sorted = exact.values.sortedByDescending { it.alias.length }
+        val sorted =
+            exact.values
+                .mapNotNull { it.firstOrNull() }
+                .sortedByDescending { it.alias.length }
         return DictionaryIndex(
             packs = packs,
             exactAliases = exact,
@@ -544,7 +574,7 @@ class CustomDictionaryRegistry(
 
     private class DictionaryIndex(
         val packs: List<DictionaryPack>,
-        val exactAliases: Map<String, IndexedAlias>,
+        val exactAliases: Map<String, List<IndexedAlias>>,
         val sortedAliases: List<IndexedAlias>,
         val entryCount: Int,
     ) {

@@ -137,6 +137,9 @@ object CustomDictionaryStore {
     /** Performs an O(1) exact alias lookup with short-passage substring fallback. */
     fun lookup(query: String): DictionaryMatch? = registry.lookup(query)
 
+    /** Returns all exact normalized matches across enabled packs in priority order. */
+    fun lookupAllExact(query: String): List<DictionaryMatch> = registry.lookupAllExact(query)
+
     /** Returns the loaded [DictionaryPack] for [packId], whether enabled or disabled. */
     fun getPack(packId: String): DictionaryPack? = registry.getPack(packId)
 

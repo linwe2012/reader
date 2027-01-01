@@ -361,11 +361,14 @@ object ExternalDictionaryStore {
     }
 
     /**
-     * Queries all enabled installed MDict and Free Catalog dictionaries off the main thread.
+     * Queries all enabled installed MDict and Free Catalog dictionaries off the main thread,
+     * ranking literal matches ahead of inflections and preferring dictionaries whose definition
+     * language matches [preferredDefinitionLanguage].
      */
     suspend fun lookupAll(
         context: Context,
         query: String,
+        preferredDefinitionLanguage: String? = null,
     ): List<ExternalDictionaryHit> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
@@ -392,8 +395,44 @@ object ExternalDictionaryStore {
                     }
                 }
             }
-            hits
+            rankAndDeduplicateHits(hits, preferredDefinitionLanguage)
         }
+
+    /**
+     * Ranks hits by: (1) preferred definition language match, (2) literal/exact match over
+     * inflection fallback, (3) deterministic source order; deduplicating identical glosses.
+     */
+    internal fun rankAndDeduplicateHits(
+        hits: List<ExternalDictionaryHit>,
+        preferredDefinitionLanguage: String?,
+    ): List<ExternalDictionaryHit> {
+        if (hits.size <= 1) return hits
+        val prefLang =
+            preferredDefinitionLanguage
+                ?.let(InstalledExternalDictionary::normalizeLanguageCode)
+                ?.takeIf { it.isNotEmpty() }
+        val ranked =
+            hits.sortedWith(
+                compareByDescending<ExternalDictionaryHit> {
+                    prefLang != null && it.definitionLanguage == prefLang
+                }.thenByDescending { it.isExactMatch }
+                    .thenBy { it.dictionaryTitle.lowercase() },
+            )
+        val seen = HashSet<String>()
+        val deduped = ArrayList<ExternalDictionaryHit>(ranked.size)
+        for (hit in ranked) {
+            val normDef =
+                hit.definitionText
+                    .trim()
+                    .replace(Regex("\\s+"), " ")
+                    .lowercase()
+            val key = "${hit.headword.trim().lowercase()}|$normDef"
+            if (seen.add(key)) {
+                deduped.add(hit)
+            }
+        }
+        return deduped
+    }
 
     /**
      * Lists or filters entry previews across active external dictionaries (or a single [dictionaryId]

@@ -718,6 +718,10 @@
     <string name="reader_font_size">文字サイズ</string>
     <string name="reader_font_weight">文字の太さ</string>
     <string name="reader_respect_publisher">出版社のスタイルを優先</string>
+    <string name="reader_publisher_colors">出版社の文字色</string>
+    <string name="reader_publisher_color_off">オフ</string>
+    <string name="reader_publisher_color_theme">テーマ</string>
+    <string name="reader_publisher_color_original">元の色</string>
     <string name="reader_chapter_headings">章見出し</string>
     <string name="reader_bold_headings">見出しを太字にする</string>
     <string name="reader_heading_size">見出しサイズ</string>
@@ -1716,4 +1720,12 @@
     <string name="reader_text_tools_preset_site_watermarks">Web小説サイトの透かしを削除</string>
     <string name="reader_text_tools_preset_extra_blank_lines">余分な空行をまとめる</string>
     <string name="reader_text_tools_active_count">%1$d 件有効</string>
+    <string name="lookup_more">詳細</string>
+    <string name="lookup_view_board">盤面を見る</string>
+    <string name="lookup_alt_sources">その他の辞書</string>
+    <string name="lookup_back">戻る</string>
+    <string name="lookup_translate_section">翻訳</string>
+    <string name="lookup_no_dict_for_pair">この言語のオフライン辞書がインストールされていません。</string>
+    <string name="dict_preferred_definition_language">優先する解説言語</string>
+    <string name="dict_preferred_definition_language_sub">アプリ言語とは別に、一致するオフライン辞書を優先します</string>
 </resources>

@@ -79,6 +79,7 @@ import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
+import com.linleon.reader.feature.reader.lookup.LookupTargetLanguage
 import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryFormat
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
@@ -120,6 +121,8 @@ fun DictionarySettingsScreen(
     externalAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     onToggleExternalAppPinned: ((appId: String, enabled: Boolean, currentInstalledIds: Set<String>) -> Unit)? = null,
     onSetExternalAppPlacement: ((appId: String, placement: ExternalDictionaryPlacement) -> Unit)? = null,
+    preferredDefinitionLanguage: String = "",
+    onSetPreferredDefinitionLanguage: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -336,6 +339,43 @@ fun DictionarySettingsScreen(
                         chrome = chrome,
                         onSelectEntry = { selectedEntry = it },
                     )
+                }
+                if (onSetPreferredDefinitionLanguage != null) {
+                    QuietGroupCard(chrome = chrome) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(UiR.string.dict_preferred_definition_language),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.ink,
+                            )
+                            Text(
+                                text = stringResource(UiR.string.dict_preferred_definition_language_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                val normPref = preferredDefinitionLanguage.trim().lowercase()
+                                QuietChoicePill(
+                                    label = stringResource(UiR.string.lookup_match_interface_language),
+                                    selected = normPref.isEmpty(),
+                                    chrome = chrome,
+                                    onClick = { onSetPreferredDefinitionLanguage("") },
+                                )
+                                for (lang in LookupTargetLanguage.entries) {
+                                    QuietChoicePill(
+                                        label = lang.label,
+                                        selected = normPref == lang.code,
+                                        chrome = chrome,
+                                        onClick = { onSetPreferredDefinitionLanguage(lang.code) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 // Summary + Import action
                 QuietGroupCard(chrome = chrome) {
