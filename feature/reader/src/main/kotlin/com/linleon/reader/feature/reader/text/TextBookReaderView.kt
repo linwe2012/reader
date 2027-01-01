@@ -6790,6 +6790,9 @@ internal fun buildParagraphContinuationPreview(
     return if (snippet.isEmpty()) "" else sep + snippet
 }
 
+internal fun resolveSplitParagraphOverflow(useContinuation: Boolean): TextOverflow =
+    if (useContinuation) TextOverflow.Visible else TextOverflow.Clip
+
 internal fun appendTransparentContinuation(
     base: AnnotatedString,
     continuation: String,
@@ -6933,7 +6936,10 @@ private fun RichInlineText(
         color = textColor,
         style = style,
         maxLines = effectiveMaxLines,
-        overflow = TextOverflow.Clip,
+        // Split paragraphs append transparent continuation text so Android justifies the bottom line.
+        // Using TextOverflow.Visible prevents Compose from clipping last-line descenders (g, y, p, q)
+        // at layout.size.height when hasVisualOverflow is true, while maxLines still caps rendered lines.
+        overflow = resolveSplitParagraphOverflow(useContinuation),
         onTextLayout = { layout ->
             if (highlightSpans.isNotEmpty()) highlightLayout = layout
             onHitTargetUpdate?.invoke(decorated.text, layout, null, inlineMath.annotated)

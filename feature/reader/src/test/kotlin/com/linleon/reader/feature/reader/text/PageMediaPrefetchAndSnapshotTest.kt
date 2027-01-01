@@ -1,5 +1,6 @@
 package com.linleon.reader.feature.reader.text
 
+import androidx.compose.ui.text.style.TextOverflow
 import com.linleon.reader.feature.reader.pageturn.ComposePageBitmapCache
 import com.linleon.reader.model.HeadingSource
 import com.linleon.reader.model.IrInlineStyle
@@ -111,5 +112,11 @@ class PageMediaPrefetchAndSnapshotTest {
         assertNull(cache.getCached(0))
         cache.put(pageIndex = 0, generation = gen2, bitmap = "page-with-embedded-font")
         assertEquals("page-with-embedded-font", cache.getCached(0))
+    }
+
+    @Test
+    fun splitParagraphWithContinuationUsesVisibleOverflowToPreserveDescenders() {
+        assertEquals(TextOverflow.Visible, resolveSplitParagraphOverflow(useContinuation = true))
+        assertEquals(TextOverflow.Clip, resolveSplitParagraphOverflow(useContinuation = false))
     }
 }
