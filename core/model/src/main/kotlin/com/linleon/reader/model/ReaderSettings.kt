@@ -65,6 +65,12 @@ enum class LibrarySpineWidth(
     WIDE(1.22f),
 }
 
+/** Display row layout mode for the Library screen top title bar. */
+enum class LibraryTitleBarMode {
+    TWO_ROW,
+    ONE_ROW,
+}
+
 /** Cover texture quality used during the 3D book-open transition. */
 enum class BookOpenRenderQuality {
     AUTO,
@@ -414,6 +420,7 @@ data class ReaderSettings(
     val librarySpineShowRibbons: Boolean = true,
     val librarySpineShowFormat: Boolean = true,
     val librarySpineShowProgress: Boolean = true,
+    val libraryTitleBarMode: LibraryTitleBarMode = LibraryTitleBarMode.TWO_ROW,
     val libraryBarItems: Set<String> = DEFAULT_LIBRARY_BAR_ITEMS,
     val lastLibraryCollectionId: String? = null,
     val showReaderBottomTabBar: Boolean = true,

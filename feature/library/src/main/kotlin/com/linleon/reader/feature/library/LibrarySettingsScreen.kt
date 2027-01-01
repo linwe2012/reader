@@ -78,6 +78,7 @@ import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibraryCoverRatio
 import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySpineWidth
+import com.linleon.reader.model.LibraryTitleBarMode
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.launch
@@ -592,6 +593,27 @@ fun LibrarySettingsScreen(
                         }
                     }
                 }
+            }
+
+            QuietGroupCard(chrome = chrome) {
+                val titleBarModes =
+                    listOf(
+                        LibraryTitleBarMode.TWO_ROW,
+                        LibraryTitleBarMode.ONE_ROW,
+                    )
+                QuietSegmentedRow(
+                    title = stringResource(UiR.string.library_settings_title_bar),
+                    items =
+                        listOf(
+                            stringResource(UiR.string.library_title_bar_two_row),
+                            stringResource(UiR.string.library_title_bar_one_row),
+                        ),
+                    selectedIndex = titleBarModes.indexOf(settings.libraryTitleBarMode).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        onUpdateSettings { it.copy(libraryTitleBarMode = titleBarModes[idx]) }
+                    },
+                    chrome = chrome,
+                )
             }
 
             SettingsSectionLabel(stringResource(UiR.string.library_settings_book_animation_section), chrome)

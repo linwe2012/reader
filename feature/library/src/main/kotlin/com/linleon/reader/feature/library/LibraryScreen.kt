@@ -206,6 +206,7 @@ import com.linleon.reader.model.LibraryCardDisplayMode
 import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySortOrder
+import com.linleon.reader.model.LibraryTitleBarMode
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
@@ -307,6 +308,39 @@ internal fun computeLibraryCollectionsBarCollapseState(
     )
 }
 
+/** Resolved layout and collapse state for the Library screen top title bar. */
+internal data class LibraryHeaderState(
+    val effectiveCollapsed: Boolean,
+    val targetCollapseProgress: Float,
+    val showCompactTitle: Boolean,
+    val reserveExpandedClearance: Boolean,
+)
+
+internal fun computeLibraryHeaderState(
+    titleBarMode: LibraryTitleBarMode,
+    isScrollCollapsed: Boolean,
+    forceHeaderExpanded: Boolean,
+    customCollectionCount: Int,
+): LibraryHeaderState =
+    when (titleBarMode) {
+        LibraryTitleBarMode.ONE_ROW ->
+            LibraryHeaderState(
+                effectiveCollapsed = true,
+                targetCollapseProgress = 1f,
+                showCompactTitle = customCollectionCount == 0,
+                reserveExpandedClearance = false,
+            )
+        LibraryTitleBarMode.TWO_ROW -> {
+            val collapsed = isScrollCollapsed && !forceHeaderExpanded
+            LibraryHeaderState(
+                effectiveCollapsed = collapsed,
+                targetCollapseProgress = if (collapsed) 1f else 0f,
+                showCompactTitle = false,
+                reserveExpandedClearance = true,
+            )
+        }
+    }
+
 /** Callbacks exposed from LibraryScreen to the host activity / navigation layer. */
 data class LibraryScreenCallbacks(
     val onOpenBook: (Book) -> Unit,
@@ -337,6 +371,7 @@ data class LibraryScreenCallbacks(
     val onSortOrderChanged: (LibrarySortOrder) -> Unit,
     val onCollectionSelected: (String?) -> Unit,
     val onToggleViewMode: () -> Unit,
+    val onSetTitleBarMode: (LibraryTitleBarMode) -> Unit = {},
     val onCreateCollection: (String) -> Unit,
     val onSaveMetadata: (BookId, String?, String?) -> Unit,
     val onSetCollections: (BookId, Set<String>) -> Unit,
@@ -557,6 +592,7 @@ fun LibraryScreen(
                 }
 
                 val headerDensity = LocalDensity.current
+                val titleBarMode = state.readerSettings.libraryTitleBarMode
                 var isHeaderCollapsed by remember { mutableStateOf(false) }
                 val forceHeaderExpanded =
                     selectionState.isActive || showSearch || state.isLoading || state.books.isEmpty()
@@ -565,7 +601,20 @@ fun LibraryScreen(
                         isHeaderCollapsed = false
                     }
                 }
+                LaunchedEffect(titleBarMode) {
+                    if (titleBarMode == LibraryTitleBarMode.TWO_ROW) {
+                        isHeaderCollapsed = false
+                    }
+                }
+                val headerState =
+                    computeLibraryHeaderState(
+                        titleBarMode = titleBarMode,
+                        isScrollCollapsed = isHeaderCollapsed,
+                        forceHeaderExpanded = forceHeaderExpanded,
+                        customCollectionCount = state.collections.size,
+                    )
                 val latestForceExpanded by rememberUpdatedState(forceHeaderExpanded)
+                val latestTitleBarMode by rememberUpdatedState(titleBarMode)
                 val headerScrollConnection =
                     remember(headerDensity) {
                         val collapseThresholdPx = with(headerDensity) { 32.dp.toPx() }
@@ -578,6 +627,11 @@ fun LibraryScreen(
                                 available: Offset,
                                 source: NestedScrollSource,
                             ): Offset {
+                                if (latestTitleBarMode == LibraryTitleBarMode.ONE_ROW) {
+                                    downAccum = 0f
+                                    upAccum = 0f
+                                    return Offset.Zero
+                                }
                                 if (latestForceExpanded) {
                                     downAccum = 0f
                                     upAccum = 0f
@@ -613,7 +667,7 @@ fun LibraryScreen(
                         }
                     }
                 val headerCollapseProgress by animateFloatAsState(
-                    targetValue = if (isHeaderCollapsed && !forceHeaderExpanded) 1f else 0f,
+                    targetValue = headerState.targetCollapseProgress,
                     animationSpec =
                         spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -700,7 +754,9 @@ fun LibraryScreen(
                     val statusBarTopPadding = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding()
                     val headerHeight = lerpDp(expandedHeaderHeight, chipsRowHeight, headerCollapseProgress)
                     val hasTopBanner = state.isImporting || showSearch || selectionState.isActive
-                    val contentTopClearance = statusBarTopPadding + expandedHeaderHeight
+                    val contentTopClearance =
+                        statusBarTopPadding +
+                            if (headerState.reserveExpandedClearance) expandedHeaderHeight else chipsRowHeight
 
                     Box(
                         modifier =
@@ -839,7 +895,12 @@ fun LibraryScreen(
                             }
                         }
 
-                        val titleAlpha = (1f - headerCollapseProgress * 1.45f).coerceIn(0f, 1f)
+                        val titleAlpha =
+                            if (headerState.showCompactTitle) {
+                                1f
+                            } else {
+                                (1f - headerCollapseProgress * 1.45f).coerceIn(0f, 1f)
+                            }
                         val foldAlpha = (1f - headerCollapseProgress * 1.55f).coerceIn(0f, 1f)
                         val foldScale = 1f - 0.42f * headerCollapseProgress
                         val glassPillProgress =
@@ -869,7 +930,7 @@ fun LibraryScreen(
                                 showBottomBar = state.readerSettings.showLibraryBottomBar,
                                 barItems = state.readerSettings.libraryBarItems,
                             )
-                        val showPlusIcon = overflowState.showPlusIcon && !isHeaderCollapsed
+                        val showPlusIcon = overflowState.showPlusIcon && !headerState.effectiveCollapsed
                         val chrome = headerChrome
                         val actionIconTint = lerp(chrome.ink, lensAdaptiveInk, glassPillProgress)
                         val useThemeCollectionsAppearance =
@@ -891,27 +952,62 @@ fun LibraryScreen(
                                             .windowInsetsPadding(TopAppBarDefaults.windowInsets)
                                             .height(headerHeight),
                                 ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .align(Alignment.TopStart)
-                                                .height(topRowHeight)
-                                                .padding(start = 16.dp, end = 196.dp)
-                                                .graphicsLayer {
-                                                    alpha = titleAlpha
-                                                    translationY = -headerCollapseProgress * titleLiftPx
-                                                    val s = 1f - 0.08f * headerCollapseProgress
-                                                    scaleX = s
-                                                    scaleY = s
-                                                },
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        Text(
-                                            text = stringResource(UiR.string.library_title),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                    if (headerState.showCompactTitle && useLiquidHeader && glassPillProgress > 0.01f) {
+                                        QuietGlassSurface(
+                                            chrome = chrome,
+                                            shape = CircleShape,
+                                            color = chrome.surface,
+                                            contentColor = chrome.ink,
+                                            border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                                            shadowElevation = 12.dp * glassPillProgress,
+                                            surfaceAlphaMultiplier = glassPillProgress,
+                                            useThemeAppearance = useThemeCollectionsAppearance,
+                                            modifier =
+                                                Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(start = 12.dp, end = 112.dp, bottom = 2.dp)
+                                                    .height(44.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 16.dp),
+                                                contentAlignment = Alignment.CenterStart,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(UiR.string.library_title),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = LocalQuietGlassContentColor.current ?: chrome.ink,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .height(if (headerState.showCompactTitle) chipsRowHeight else topRowHeight)
+                                                    .padding(
+                                                        start = 16.dp,
+                                                        end = if (headerState.showCompactTitle) 108.dp else 196.dp,
+                                                    ).graphicsLayer {
+                                                        alpha = titleAlpha
+                                                        if (!headerState.showCompactTitle) {
+                                                            translationY = -headerCollapseProgress * titleLiftPx
+                                                            val s = 1f - 0.08f * headerCollapseProgress
+                                                            scaleX = s
+                                                            scaleY = s
+                                                        }
+                                                    },
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            Text(
+                                                text = stringResource(UiR.string.library_title),
+                                                style = MaterialTheme.typography.titleLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
 
                                     val collectionsBarState =
@@ -1084,7 +1180,7 @@ fun LibraryScreen(
                                                     contentDescription = stringResource(UiR.string.library_sort_books_cd),
                                                 )
                                             }
-                                            if (!isHeaderCollapsed) {
+                                            if (!headerState.effectiveCollapsed) {
                                                 CompositionLocalProvider(
                                                     LocalQuietGlassBackdrop provides
                                                         if (useClearGlassContextMenu) libraryPopupBackdrop else null,
@@ -1127,7 +1223,7 @@ fun LibraryScreen(
                                                 LocalQuietGlassBackdrop provides
                                                     if (useClearGlassContextMenu) libraryPopupBackdrop else null,
                                             ) {
-                                                if (isHeaderCollapsed) {
+                                                if (headerState.effectiveCollapsed) {
                                                     SortDropdownMenu(
                                                         expanded = showSortMenu,
                                                         current = state.query.sortOrder,
@@ -1144,7 +1240,7 @@ fun LibraryScreen(
                                                     chrome = chrome,
                                                 ) {
                                                     val menuChrome = chrome.adaptedForQuietGlass()
-                                                    if (isHeaderCollapsed) {
+                                                    if (headerState.effectiveCollapsed) {
                                                         QuietPopupMenuItem(
                                                             text = stringResource(UiR.string.library_switch_layout_cd),
                                                             icon = viewModeIcon,
@@ -1164,6 +1260,28 @@ fun LibraryScreen(
                                                             },
                                                         )
                                                     }
+                                                    val nextTitleBarMode =
+                                                        if (titleBarMode == LibraryTitleBarMode.ONE_ROW) {
+                                                            LibraryTitleBarMode.TWO_ROW
+                                                        } else {
+                                                            LibraryTitleBarMode.ONE_ROW
+                                                        }
+                                                    QuietPopupMenuItem(
+                                                        text =
+                                                            stringResource(
+                                                                if (nextTitleBarMode == LibraryTitleBarMode.ONE_ROW) {
+                                                                    UiR.string.library_menu_title_bar_one_row
+                                                                } else {
+                                                                    UiR.string.library_menu_title_bar_two_row
+                                                                },
+                                                            ),
+                                                        icon = Lucide.Layers,
+                                                        chrome = chrome,
+                                                        onClick = {
+                                                            showOverflowMenu = false
+                                                            callbacks.onSetTitleBarMode(nextTitleBarMode)
+                                                        },
+                                                    )
                                                     QuietPopupMenuItem(
                                                         text = stringResource(UiR.string.library_file_scan),
                                                         icon = Lucide.FolderOpen,

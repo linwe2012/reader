@@ -33,6 +33,7 @@ import com.linleon.reader.model.LibraryCardFrameMode
 import com.linleon.reader.model.LibraryCoverRatio
 import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySpineWidth
+import com.linleon.reader.model.LibraryTitleBarMode
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.PageTurnStyle
@@ -359,6 +360,10 @@ class DataStoreReaderSettingsRepository(
             librarySpineShowRibbons = prefs[KEY_LIBRARY_SPINE_SHOW_RIBBONS] ?: defaults.librarySpineShowRibbons,
             librarySpineShowFormat = prefs[KEY_LIBRARY_SPINE_SHOW_FORMAT] ?: defaults.librarySpineShowFormat,
             librarySpineShowProgress = prefs[KEY_LIBRARY_SPINE_SHOW_PROGRESS] ?: defaults.librarySpineShowProgress,
+            libraryTitleBarMode =
+                prefs[KEY_LIBRARY_TITLE_BAR_MODE]
+                    ?.let { runCatching { LibraryTitleBarMode.valueOf(it) }.getOrNull() }
+                    ?: defaults.libraryTitleBarMode,
             libraryBarItems =
                 prefs[KEY_LIBRARY_BAR_ITEMS]
                     ?.split(',')
@@ -865,6 +870,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LIBRARY_SPINE_SHOW_RIBBONS] = settings.librarySpineShowRibbons
         prefs[KEY_LIBRARY_SPINE_SHOW_FORMAT] = settings.librarySpineShowFormat
         prefs[KEY_LIBRARY_SPINE_SHOW_PROGRESS] = settings.librarySpineShowProgress
+        prefs[KEY_LIBRARY_TITLE_BAR_MODE] = settings.libraryTitleBarMode.name
         prefs[KEY_LIBRARY_BAR_ITEMS] = settings.libraryBarItems.joinToString(",")
         prefs[KEY_LAST_LIBRARY_COLLECTION_ID] = settings.lastLibraryCollectionId.orEmpty()
         prefs[KEY_SHOW_READER_BOTTOM_TAB_BAR] = settings.showReaderBottomTabBar
@@ -1123,6 +1129,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LIBRARY_SPINE_SHOW_RIBBONS = booleanPreferencesKey("library_spine_show_ribbons")
         private val KEY_LIBRARY_SPINE_SHOW_FORMAT = booleanPreferencesKey("library_spine_show_format")
         private val KEY_LIBRARY_SPINE_SHOW_PROGRESS = booleanPreferencesKey("library_spine_show_progress")
+        private val KEY_LIBRARY_TITLE_BAR_MODE = stringPreferencesKey("library_title_bar_mode")
         private val KEY_LIBRARY_BAR_ITEMS = stringPreferencesKey("library_bar_items")
         private val KEY_LAST_LIBRARY_COLLECTION_ID = stringPreferencesKey("last_library_collection_id")
         private const val UNSET_LIST_ITEMS = "__UNSET__"

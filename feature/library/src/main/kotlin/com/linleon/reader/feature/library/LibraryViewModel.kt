@@ -22,6 +22,7 @@ import com.linleon.reader.model.FolderScanRepository
 import com.linleon.reader.model.ImportResult
 import com.linleon.reader.model.LibraryQuery
 import com.linleon.reader.model.LibrarySortOrder
+import com.linleon.reader.model.LibraryTitleBarMode
 import com.linleon.reader.model.LibraryViewMode
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
@@ -513,6 +514,10 @@ class LibraryViewModel(
                 settingsFlow.update(transform)
             }
         }
+    }
+
+    fun onSetLibraryTitleBarMode(mode: LibraryTitleBarMode) {
+        onUpdateScanSettings { it.copy(libraryTitleBarMode = mode) }
     }
 
     fun onOpenFolderRulesDialog() {

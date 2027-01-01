@@ -1806,4 +1806,9 @@
     <string name="dict_external_placement_popup_desc">選択ツールバーのみ</string>
     <string name="dict_external_placement_define_desc">辞書ページのみ</string>
     <string name="ai_cloud_api_key_placeholder">sk-…</string>
+    <string name="library_settings_title_bar">タイトルバー</string>
+    <string name="library_title_bar_two_row">2行</string>
+    <string name="library_title_bar_one_row">1行</string>
+    <string name="library_menu_title_bar_one_row">1行タイトルバー</string>
+    <string name="library_menu_title_bar_two_row">2行タイトルバー</string>
 </resources>

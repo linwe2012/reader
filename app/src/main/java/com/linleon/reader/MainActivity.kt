@@ -1370,6 +1370,7 @@ class MainActivity : AppCompatActivity() {
                                                     libraryViewModel.onToggleViewMode()
                                                 }
                                             },
+                                            onSetTitleBarMode = libraryViewModel::onSetLibraryTitleBarMode,
                                             onCreateCollection = libraryViewModel::onCreateCollection,
                                             onSaveMetadata = libraryViewModel::onSaveMetadataOverride,
                                             onSetCollections = libraryViewModel::onSetBookCollections,

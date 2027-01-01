@@ -1812,4 +1812,9 @@
     <string name="dict_external_placement_popup_desc">仅在划词工具栏显示</string>
     <string name="dict_external_placement_define_desc">仅在查词页显示</string>
     <string name="ai_cloud_api_key_placeholder">sk-…</string>
+    <string name="library_settings_title_bar">标题栏</string>
+    <string name="library_title_bar_two_row">双行</string>
+    <string name="library_title_bar_one_row">单行</string>
+    <string name="library_menu_title_bar_one_row">单行标题栏</string>
+    <string name="library_menu_title_bar_two_row">双行标题栏</string>
 </resources>

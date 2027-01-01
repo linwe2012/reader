@@ -533,6 +533,7 @@ class RoomAppDataBackupManager(
             .put("librarySpineShowRibbons", s.librarySpineShowRibbons)
             .put("librarySpineShowFormat", s.librarySpineShowFormat)
             .put("librarySpineShowProgress", s.librarySpineShowProgress)
+            .put("libraryTitleBarMode", s.libraryTitleBarMode.name)
             .put("libraryBarItems", JSONArray(s.libraryBarItems.toList()))
             .put("lastLibraryCollectionId", s.lastLibraryCollectionId ?: JSONObject.NULL)
             .put("showReaderBottomTabBar", s.showReaderBottomTabBar)
@@ -860,6 +861,7 @@ class RoomAppDataBackupManager(
             librarySpineShowRibbons = o.optBoolean("librarySpineShowRibbons", base.librarySpineShowRibbons),
             librarySpineShowFormat = o.optBoolean("librarySpineShowFormat", base.librarySpineShowFormat),
             librarySpineShowProgress = o.optBoolean("librarySpineShowProgress", base.librarySpineShowProgress),
+            libraryTitleBarMode = o.optEnum("libraryTitleBarMode", base.libraryTitleBarMode),
             libraryBarItems =
                 o.optStringList("libraryBarItems")?.toSet() ?: base.libraryBarItems,
             lastLibraryCollectionId = o.optStringOrNull("lastLibraryCollectionId")?.takeIf { it.isNotBlank() },

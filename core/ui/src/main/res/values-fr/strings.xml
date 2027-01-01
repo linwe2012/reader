@@ -1812,4 +1812,9 @@
     <string name="dict_external_placement_popup_desc">Barre de sélection uniquement</string>
     <string name="dict_external_placement_define_desc">Fiche de définition uniquement</string>
     <string name="ai_cloud_api_key_placeholder">sk-…</string>
+    <string name="library_settings_title_bar">Barre de titre</string>
+    <string name="library_title_bar_two_row">Deux lignes</string>
+    <string name="library_title_bar_one_row">Une ligne</string>
+    <string name="library_menu_title_bar_one_row">Barre sur une ligne</string>
+    <string name="library_menu_title_bar_two_row">Barre sur deux lignes</string>
 </resources>

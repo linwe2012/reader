@@ -1812,4 +1812,9 @@
     <string name="dict_external_placement_popup_desc">Selection toolbar only</string>
     <string name="dict_external_placement_define_desc">Lookup sheet only</string>
     <string name="ai_cloud_api_key_placeholder">sk-…</string>
+    <string name="library_settings_title_bar">Title bar</string>
+    <string name="library_title_bar_two_row">Two rows</string>
+    <string name="library_title_bar_one_row">One row</string>
+    <string name="library_menu_title_bar_one_row">One-row title bar</string>
+    <string name="library_menu_title_bar_two_row">Two-row title bar</string>
 </resources>
