@@ -324,6 +324,10 @@ internal fun LibraryBookContextMenuOverlay(
         remember(anchor.book.collectionIds, collections) {
             collections.filter { it.id in anchor.book.collectionIds }
         }
+    val filePath =
+        remember(anchor.book) {
+            resolveBookDisplayPath(anchor.book)
+        }
     val subtitleText =
         remember(anchor.book.format, anchor.book.formattedReadingTime) {
             val fmt =
@@ -398,21 +402,21 @@ internal fun LibraryBookContextMenuOverlay(
                                 val dstCenter = dst.center
                                 val sx = (src.width / dst.width.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
                                 val sy = (src.height / dst.height.coerceAtLeast(1f)).coerceIn(0.4f, 1.4f)
-                                val lift = 1f + sin(p * PI.toFloat()) * 0.035f
                                 translationX = lerpFloat(srcCenter.x - dstCenter.x, 0f, p)
                                 translationY = lerpFloat(srcCenter.y - dstCenter.y, 0f, p)
-                                scaleX = lerpFloat(sx, 1f, p) * lift
-                                scaleY = lerpFloat(sy, 1f, p) * lift
+                                scaleX = lerpFloat(sx, 1f, p)
+                                scaleY = lerpFloat(sy, 1f, p)
                                 alpha = (0.35f + 0.65f * p).coerceIn(0f, 1f)
                                 shadowElevation = if (useClearLiquidGlass) 0f else with(density) { (18f * p).dp.toPx() }
                             } else {
-                                val cardAlpha = ((p - 0.14f) / 0.56f).coerceIn(0f, 1f)
+                                // Keep the preview card locked at its resting slot while fading in so
+                                // the shrinking book cover never sticks out above a rising/scaled card.
+                                val cardAlpha = ((p - 0.08f) / 0.56f).coerceIn(0f, 1f)
                                 alpha = cardAlpha
-                                val dy = with(density) { 18.dp.toPx() } * (1f - p)
-                                translationY = dy
-                                val s = lerpFloat(0.95f, 1f, p)
-                                scaleX = s
-                                scaleY = s
+                                translationX = 0f
+                                translationY = 0f
+                                scaleX = 1f
+                                scaleY = 1f
                                 shadowElevation = if (useClearLiquidGlass) 0f else with(density) { (14f * cardAlpha).dp.toPx() }
                             }
                         }
@@ -472,6 +476,15 @@ internal fun LibraryBookContextMenuOverlay(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (!filePath.isNullOrBlank()) {
+                                Text(
+                                    text = filePath,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             if (matchedCollections.isNotEmpty()) {
                                 CollectionBadgeRow(
                                     collections = matchedCollections,
