@@ -848,9 +848,38 @@ class NativeBookIrSession private constructor(
         )
     }
 
-    /** Probes intrinsic pixel dimensions of an embedded raster image via header-only decode (cached per session). */
+    /**
+     * Loads and converts a single chapter into [TextBlock]s with resolved image bounds for
+     * background pagination without disturbing the foreground [TextBookWindow].
+     */
+    fun loadSingleChapterForPagination(chapterIndex: Int): List<TextBlock>? {
+        if (closed || chapterIndex !in manifest.chapters.indices) return null
+        val chapter = loadChapterSync(chapterIndex) ?: return null
+        val layouts =
+            if (appliedLayoutFeatures != IrLayoutFeatures.NONE) {
+                chapter.layoutExt
+                    ?.takeIf { isLayoutMatchingChapter(it, chapter) }
+                    ?.let { mapOf(chapter.chapterIndex to it) }
+                    .orEmpty()
+            } else {
+                emptyMap()
+            }
+        val analyzed =
+            buildWindowAnalyzedTextBook(
+                manifest = manifest,
+                indexedChapters = listOf(chapterIndex to chapter),
+                chapterStartLines = chapterStartLines,
+                totalVirtualLines = totalVirtualLines,
+                chapterLayouts = layouts,
+                appliedFeatureMask = appliedLayoutFeatures,
+                imageDimensionResolver = ::probeImageDimensions,
+            )
+        return analyzed.blocks
+    }
+
+    /** Probes intrinsic display dimensions of an embedded image (raster + EXIF rotation + SVG), cached per session. */
     private fun probeImageDimensions(resourcePath: String): Pair<Int, Int>? {
-        if (closed || resourcePath.isBlank() || resourcePath.endsWith(".svg", ignoreCase = true)) return null
+        if (closed || resourcePath.isBlank()) return null
         imageDimensionsCache[resourcePath]?.let { (w, h) ->
             return if (w > 0 && h > 0) w to h else null
         }
@@ -858,15 +887,16 @@ class NativeBookIrSession private constructor(
             synchronized(this) {
                 if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
             } ?: return null
-        if (looksLikeSvg(bytes)) {
-            imageDimensionsCache[resourcePath] = 0 to 0
-            return null
+        val dims = probeImageDimensionsFromBytes(bytes, resourcePath)
+        if (dims != null) {
+            imageDimensionsCache[resourcePath] = dims
+            return dims
         }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds) }
-        val dims = if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else 0 to 0
-        imageDimensionsCache[resourcePath] = dims
-        return if (dims.first > 0 && dims.second > 0) dims else null
+        // Only cache definitive non-dimension results (valid SVG without size info), never transient errors.
+        if (resourcePath.endsWith(".svg", ignoreCase = true) || looksLikeSvg(bytes)) {
+            imageDimensionsCache[resourcePath] = 0 to 0
+        }
+        return null
     }
 
     /** Loads and decodes an embedded book image (including `.svg` via `resvg`) with LRU caching. */
@@ -893,6 +923,9 @@ class NativeBookIrSession private constructor(
                     bytes
                 }
             val decoded = decodeNativeRgbaOrSampledBitmap(effectiveBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+            if (!isSvgExt && decoded.width > 0 && decoded.height > 0) {
+                imageDimensionsCache.putIfAbsent(resourcePath, decoded.width to decoded.height)
+            }
             imageCache.put(cacheKey, decoded)
             decoded
         }
@@ -1135,6 +1168,194 @@ class NativeBookIrSession private constructor(
             val head = String(bytes, 0, minOf(bytes.size, 256), StandardCharsets.UTF_8).trimStart()
             return head.startsWith("<svg", ignoreCase = true) ||
                 (head.startsWith("<?xml", ignoreCase = true) && head.contains("<svg", ignoreCase = true))
+        }
+
+        private val SVG_TAG_REGEX = Regex("""<svg\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val SVG_VIEWBOX_REGEX =
+            Regex("""\bviewBox\s*=\s*["']\s*[-+]?\d*\.?\d+[\s,]+[-+]?\d*\.?\d+[\s,]+(\d*\.?\d+)[\s,]+(\d*\.?\d+)\s*["']""", RegexOption.IGNORE_CASE)
+        private val SVG_WIDTH_REGEX = Regex("""\bwidth\s*=\s*["']\s*(\d*\.?\d+)\s*(px|pt|pc|in|cm|mm|em|rem)?\s*["']""", RegexOption.IGNORE_CASE)
+        private val SVG_HEIGHT_REGEX = Regex("""\bheight\s*=\s*["']\s*(\d*\.?\d+)\s*(px|pt|pc|in|cm|mm|em|rem)?\s*["']""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Resolves effective image dimensions preserving aspect ratio when the publisher declares
+         * only width or only height.
+         */
+        internal fun resolveImageDimensions(
+            declaredWidthPx: Int,
+            declaredHeightPx: Int,
+            probedDimensions: Pair<Int, Int>?,
+        ): Pair<Int, Int> {
+            val probedW = probedDimensions?.first ?: 0
+            val probedH = probedDimensions?.second ?: 0
+            val hasProbed = probedW > 0 && probedH > 0
+            return when {
+                declaredWidthPx > 0 && declaredHeightPx > 0 -> declaredWidthPx to declaredHeightPx
+                declaredWidthPx > 0 && hasProbed -> {
+                    val h = ((declaredWidthPx.toDouble() * probedH) / probedW).toInt().coerceAtLeast(1)
+                    declaredWidthPx to h
+                }
+                declaredHeightPx > 0 && hasProbed -> {
+                    val w = ((declaredHeightPx.toDouble() * probedW) / probedH).toInt().coerceAtLeast(1)
+                    w to declaredHeightPx
+                }
+                hasProbed -> probedW to probedH
+                else -> declaredWidthPx.coerceAtLeast(0) to declaredHeightPx.coerceAtLeast(0)
+            }
+        }
+
+        /** Probes intrinsic display dimensions from raw image bytes (SVG viewBox/size, raster bounds, JPEG EXIF swap). */
+        internal fun probeImageDimensionsFromBytes(
+            bytes: ByteArray,
+            resourcePath: String = "",
+        ): Pair<Int, Int>? {
+            if (bytes.isEmpty()) return null
+            if (resourcePath.endsWith(".svg", ignoreCase = true) || looksLikeSvg(bytes)) {
+                return parseSvgDimensions(bytes)
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val orientation = readJpegExifOrientation(bytes)
+            return if (orientation in 5..8) {
+                bounds.outHeight to bounds.outWidth
+            } else {
+                bounds.outWidth to bounds.outHeight
+            }
+        }
+
+        /** Extracts intrinsic width/height from an SVG root tag's `viewBox` or explicit `width`/`height` attributes. */
+        internal fun parseSvgDimensions(bytes: ByteArray): Pair<Int, Int>? {
+            if (bytes.isEmpty()) return null
+            val head = String(bytes, 0, minOf(bytes.size, 2048), StandardCharsets.UTF_8)
+            val svgTag = SVG_TAG_REGEX.find(head)?.value ?: return null
+            val widthMatch = SVG_WIDTH_REGEX.find(svgTag)
+            val heightMatch = SVG_HEIGHT_REGEX.find(svgTag)
+            val wAttr = widthMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+            val hAttr = heightMatch?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+            if (wAttr != null && wAttr > 0.0 && hAttr != null && hAttr > 0.0) {
+                val wPx = svgUnitToPx(wAttr, widthMatch.groupValues.getOrNull(2).orEmpty())
+                val hPx = svgUnitToPx(hAttr, heightMatch.groupValues.getOrNull(2).orEmpty())
+                if (wPx > 0 && hPx > 0) return wPx to hPx
+            }
+            val vb = SVG_VIEWBOX_REGEX.find(svgTag) ?: return null
+            val vbW = vb.groupValues.getOrNull(1)?.toDoubleOrNull() ?: return null
+            val vbH = vb.groupValues.getOrNull(2)?.toDoubleOrNull() ?: return null
+            if (vbW <= 0.0 || vbH <= 0.0) return null
+            return vbW.toInt().coerceAtLeast(1) to vbH.toInt().coerceAtLeast(1)
+        }
+
+        private fun svgUnitToPx(
+            value: Double,
+            unit: String,
+        ): Int {
+            val scale =
+                when (unit.lowercase()) {
+                    "pt" -> 96.0 / 72.0
+                    "pc" -> 16.0
+                    "in" -> 96.0
+                    "cm" -> 96.0 / 2.54
+                    "mm" -> 96.0 / 25.4
+                    "em", "rem" -> 16.0
+                    else -> 1.0
+                }
+            return (value * scale).toInt().coerceAtLeast(1)
+        }
+
+        /**
+         * Minimal dependency-free JPEG EXIF orientation reader (returns 1 for normal/non-JPEG,
+         * 5..8 when width and height should be swapped for display).
+         */
+        internal fun readJpegExifOrientation(bytes: ByteArray): Int {
+            if (bytes.size < 4 || (bytes[0].toInt() and 0xFF) != 0xFF || (bytes[1].toInt() and 0xFF) != 0xD8) {
+                return 1
+            }
+            var offset = 2
+            while (offset + 4 <= bytes.size) {
+                if ((bytes[offset].toInt() and 0xFF) != 0xFF) return 1
+                val marker = bytes[offset + 1].toInt() and 0xFF
+                offset += 2
+                if (marker == 0xD9 || marker == 0xDA) return 1 // EOI / SOS
+                if (marker == 0xD8 || marker == 0x01 || marker in 0xD0..0xD7) continue
+                val segLen = readU16BE(bytes, offset)
+                if (segLen < 2 || offset + segLen > bytes.size) return 1
+                if (marker == 0xE1 && segLen >= 14) {
+                    val exifStart = offset + 2
+                    val isExif =
+                        bytes[exifStart] == 'E'.code.toByte() &&
+                            bytes[exifStart + 1] == 'x'.code.toByte() &&
+                            bytes[exifStart + 2] == 'i'.code.toByte() &&
+                            bytes[exifStart + 3] == 'f'.code.toByte() &&
+                            bytes[exifStart + 4] == 0.toByte() &&
+                            bytes[exifStart + 5] == 0.toByte()
+                    if (isExif) {
+                        val tiffStart = exifStart + 6
+                        val tiffEnd = offset + segLen
+                        return readTiffOrientation(bytes, tiffStart, tiffEnd)
+                    }
+                }
+                offset += segLen
+            }
+            return 1
+        }
+
+        private fun readTiffOrientation(
+            bytes: ByteArray,
+            tiffStart: Int,
+            tiffEnd: Int,
+        ): Int {
+            if (tiffStart + 8 > tiffEnd) return 1
+            val littleEndian =
+                when {
+                    bytes[tiffStart] == 'I'.code.toByte() && bytes[tiffStart + 1] == 'I'.code.toByte() -> true
+                    bytes[tiffStart] == 'M'.code.toByte() && bytes[tiffStart + 1] == 'M'.code.toByte() -> false
+                    else -> return 1
+                }
+            val ifdOffset = readU32(bytes, tiffStart + 4, littleEndian)
+            val ifdPos = tiffStart + ifdOffset
+            if (ifdPos < tiffStart || ifdPos + 2 > tiffEnd) return 1
+            val entryCount = readU16(bytes, ifdPos, littleEndian)
+            var entryPos = ifdPos + 2
+            for (i in 0 until entryCount) {
+                if (entryPos + 12 > tiffEnd) return 1
+                val tag = readU16(bytes, entryPos, littleEndian)
+                if (tag == 0x0112) {
+                    val value = readU16(bytes, entryPos + 8, littleEndian)
+                    return if (value in 1..8) value else 1
+                }
+                entryPos += 12
+            }
+            return 1
+        }
+
+        private fun readU16BE(
+            bytes: ByteArray,
+            pos: Int,
+        ): Int = ((bytes[pos].toInt() and 0xFF) shl 8) or (bytes[pos + 1].toInt() and 0xFF)
+
+        private fun readU16(
+            bytes: ByteArray,
+            pos: Int,
+            littleEndian: Boolean,
+        ): Int {
+            val b0 = bytes[pos].toInt() and 0xFF
+            val b1 = bytes[pos + 1].toInt() and 0xFF
+            return if (littleEndian) (b1 shl 8) or b0 else (b0 shl 8) or b1
+        }
+
+        private fun readU32(
+            bytes: ByteArray,
+            pos: Int,
+            littleEndian: Boolean,
+        ): Int {
+            val b0 = bytes[pos].toInt() and 0xFF
+            val b1 = bytes[pos + 1].toInt() and 0xFF
+            val b2 = bytes[pos + 2].toInt() and 0xFF
+            val b3 = bytes[pos + 3].toInt() and 0xFF
+            return if (littleEndian) {
+                (b3 shl 24) or (b2 shl 16) or (b1 shl 8) or b0
+            } else {
+                (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
+            }
         }
 
         internal fun searchChapter(
@@ -1779,8 +2000,12 @@ class NativeBookIrSession private constructor(
                             } else {
                                 null
                             }
-                        val resolvedW = if (irBlock.widthPx > 0) irBlock.widthPx else (probed?.first ?: 0)
-                        val resolvedH = if (irBlock.heightPx > 0) irBlock.heightPx else (probed?.second ?: 0)
+                        val (resolvedW, resolvedH) =
+                            resolveImageDimensions(
+                                declaredWidthPx = irBlock.widthPx,
+                                declaredHeightPx = irBlock.heightPx,
+                                probedDimensions = probed,
+                            )
                         outBlocks +=
                             TextBlock.Image(
                                 index = nextBlockIndex(),

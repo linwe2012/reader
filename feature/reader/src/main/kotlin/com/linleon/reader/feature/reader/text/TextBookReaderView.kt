@@ -64,6 +64,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -518,6 +519,73 @@ private suspend fun LazyListState.scrollToDocumentEnd(lastItemIndex: Int) {
     if (bottomScrollOffset > 0) scrollToItem(lastItemIndex, bottomScrollOffset)
 }
 
+internal enum class PageIndexIndicator {
+    NONE,
+    SPINNER,
+    PROGRESS_BAR,
+}
+
+internal data class FooterPageLabelState(
+    val label: String,
+    val indicator: PageIndexIndicator = PageIndexIndicator.NONE,
+    val indexProgress: Float = 0f,
+)
+
+/**
+ * Resolves the trustworthy footer page label and inline progress indicator from a
+ * [com.linleon.reader.model.BookPageIndexState] without ever extrapolating missing chapter counts.
+ */
+internal fun resolvePagedFooterPageState(
+    pageIndex: Int,
+    pageCount: Int,
+    textWindow: TextBookWindow?,
+    pageIndexState: com.linleon.reader.model.BookPageIndexState?,
+    currentChapterIndex: Int,
+    chapterLocalPageIndex: Int,
+): FooterPageLabelState {
+    if (pageIndexState == null || pageIndexState.totalChapters <= 0) {
+        return FooterPageLabelState(
+            label = pagedTextPageLabel(pageIndex, pageCount, textWindow),
+            indicator = PageIndexIndicator.NONE,
+            indexProgress = 1f,
+        )
+    }
+    val safeLocal = chapterLocalPageIndex.coerceAtLeast(0)
+    if (pageIndexState.isComplete) {
+        val global = pageIndexState.globalPageOf(currentChapterIndex, safeLocal)
+        val total = pageIndexState.totalPagesIfComplete()
+        if (global != null && total != null) {
+            return FooterPageLabelState(
+                label = "$global / $total",
+                indicator = PageIndexIndicator.NONE,
+                indexProgress = 1f,
+            )
+        }
+    }
+    val globalIfPrefixComplete = pageIndexState.globalPageOf(currentChapterIndex, safeLocal)
+    if (globalIfPrefixComplete != null) {
+        return FooterPageLabelState(
+            label = "$globalIfPrefixComplete",
+            indicator = PageIndexIndicator.PROGRESS_BAR,
+            indexProgress = pageIndexState.progressFraction,
+        )
+    }
+    val chapterTotal = pageIndexState.chapterPageCount(currentChapterIndex)
+    return if (chapterTotal != null) {
+        FooterPageLabelState(
+            label = "${(safeLocal + 1).coerceAtMost(chapterTotal)} / $chapterTotal",
+            indicator = PageIndexIndicator.PROGRESS_BAR,
+            indexProgress = pageIndexState.progressFraction,
+        )
+    } else {
+        FooterPageLabelState(
+            label = "${safeLocal + 1}",
+            indicator = PageIndexIndicator.SPINNER,
+            indexProgress = pageIndexState.progressFraction,
+        )
+    }
+}
+
 internal fun pagedTextPageLabel(
     pageIndex: Int,
     pageCount: Int,
@@ -690,6 +758,9 @@ fun TextBookReaderView(
     onLiveGuideGeometryChanged: ((ReaderLiveGuideGeometry) -> Unit)? = null,
     onFirstVisualPaint: (() -> Unit)? = null,
     onPageTurnActiveChanged: ((Boolean) -> Unit)? = null,
+    pageIndexState: com.linleon.reader.model.BookPageIndexState? = null,
+    currentChapterIndex: Int = 0,
+    chapterLocalPageIndex: Int = 0,
 ) {
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
     SideEffect {
@@ -2149,13 +2220,21 @@ fun TextBookReaderView(
                             settings.showFooterProgressBar || settings.showFooterChapterProgressBar
                         val barProgression =
                             if (settings.showFooterChapterProgressBar) chapterProgression else pageProgression
-                        val pageLabel = pagedTextPageLabel(activePageIdx, pages.size, textWindow)
+                        val footerPageState =
+                            resolvePagedFooterPageState(
+                                pageIndex = activePageIdx,
+                                pageCount = pages.size,
+                                textWindow = textWindow,
+                                pageIndexState = pageIndexState,
+                                currentChapterIndex = currentChapterIndex,
+                                chapterLocalPageIndex = chapterLocalPageIndex,
+                            )
                         val footerRight =
                             buildFooterMetricText(
                                 showProgress = showAnyProgress,
                                 showPageNumber = settings.showFooterPageNumber,
                                 progression = metricProgression,
-                                pageOrLineLabel = pageLabel,
+                                pageOrLineLabel = footerPageState.label,
                                 clockLabel = clockLabel,
                             )
                         ReaderFooterBar(
@@ -2166,6 +2245,13 @@ fun TextBookReaderView(
                             showProgressBar = showAnyBar,
                             showSeparator = settings.showFooterSeparator,
                             progression = barProgression,
+                            pageIndexIndicator =
+                                if (settings.showFooterPageNumber) {
+                                    footerPageState.indicator
+                                } else {
+                                    PageIndexIndicator.NONE
+                                },
+                            pageIndexProgress = footerPageState.indexProgress,
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -3656,6 +3742,8 @@ private fun ReaderFooterBar(
     showSeparator: Boolean,
     progression: Double,
     modifier: Modifier = Modifier,
+    pageIndexIndicator: PageIndexIndicator = PageIndexIndicator.NONE,
+    pageIndexProgress: Float = 0f,
 ) {
     if (chapterTitle.isBlank() && rightLabel.isBlank() && batteryPercent == null && !showProgressBar && !showSeparator) {
         return
@@ -3708,11 +3796,39 @@ private fun ReaderFooterBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (rightLabel.isNotBlank() || batteryPercent != null) {
+                if (rightLabel.isNotBlank() || batteryPercent != null || pageIndexIndicator != PageIndexIndicator.NONE) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        when (pageIndexIndicator) {
+                            PageIndexIndicator.SPINNER -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(10.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = fillColor,
+                                    trackColor = trackColor,
+                                )
+                            }
+                            PageIndexIndicator.PROGRESS_BAR -> {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .width(28.dp)
+                                            .height(3.dp)
+                                            .background(trackColor, RoundedCornerShape(999.dp)),
+                                ) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth(pageIndexProgress.coerceIn(0.06f, 1f))
+                                                .height(3.dp)
+                                                .background(fillColor, RoundedCornerShape(999.dp)),
+                                    )
+                                }
+                            }
+                            PageIndexIndicator.NONE -> Unit
+                        }
                         if (batteryPercent != null) {
                             BatteryLevelIcon(percent = batteryPercent, tint = subtleColor)
                         }
