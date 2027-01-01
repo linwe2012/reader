@@ -5626,13 +5626,27 @@ internal suspend fun paginateChapterForIndex(
     onProgress: ((blocksDone: Int, blocksTotal: Int, pagesSoFar: Int) -> Unit)? = null,
 ): com.linleon.reader.model.ChapterPageSummary {
     val pages = paginateBlocksForViewport(blocks, metrics, onProgress = onProgress)
+    var prevLineIdx = 0
+    var prevCharOffset = 0
     val starts =
         pages.map { page ->
-            val firstBlockIdx = page.blocks.firstOrNull()?.index ?: 0
+            // Use the durable source line index instead of `block.index`, because split paragraph
+            // and table slices rewrite `block.index` to `block.index * 100 + subIdx` which would
+            // otherwise jump backwards on the next block and fail ChapterPageSummary.isValid().
+            val lineIdx = page.firstLineIndex.coerceAtLeast(prevLineIdx)
+            val rawCharOffset = page.charOffsetInLine.coerceAtLeast(0)
+            val charOffset =
+                if (lineIdx == prevLineIdx) {
+                    rawCharOffset.coerceAtLeast(prevCharOffset)
+                } else {
+                    rawCharOffset
+                }
+            prevLineIdx = lineIdx
+            prevCharOffset = charOffset
             com.linleon.reader.model.PageStartAnchor(
                 chapterIndex = chapterIndex,
-                blockIndex = firstBlockIdx.coerceAtLeast(0),
-                charOffset = page.charOffsetInLine.coerceAtLeast(0),
+                blockIndex = lineIdx,
+                charOffset = charOffset,
             )
         }
     return com.linleon.reader.model.ChapterPageSummary(

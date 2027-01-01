@@ -206,4 +206,29 @@ class FooterPageLabelStateTest {
         assertEquals("7 / 9", bookMode.label)
         assertEquals(PageIndexIndicator.NONE, bookMode.indicator)
     }
+
+    @Test
+    fun paginateChapterForIndexRemainsValidWhenParagraphSplitsBeforeLaterBlock() =
+        runBlocking {
+            val longText = (1..80).joinToString(" ") { idx -> "word$idx" }
+            val blocks =
+                listOf(
+                    TextBlock.Paragraph(index = 0, lineIndex = 0, progression = 0.0, text = "Intro paragraph."),
+                    TextBlock.Paragraph(index = 1, lineIndex = 1, progression = 0.2, text = longText),
+                    TextBlock.Paragraph(index = 2, lineIndex = 2, progression = 0.9, text = "Closing paragraph after split."),
+                )
+            val metrics =
+                PageMetrics(
+                    widthUnitsPerLine = 24.0,
+                    usableHeightPx = 120f,
+                    lineHeightPx = 28f,
+                    paragraphGapPx = 12f,
+                    headingSizeScale = 1.2f,
+                    chapterTitleTopMarginLines = 1f,
+                    chapterTitleBottomMarginLines = 1f,
+                )
+            val summary = paginateChapterForIndex(chapterIndex = 0, blocks = blocks, metrics = metrics)
+            assertTrue("Expected multi-page chapter", summary.pageCount >= 3)
+            assertTrue("Split paragraph chapter summary must be valid", summary.isValid(totalChapters = 5))
+        }
 }
