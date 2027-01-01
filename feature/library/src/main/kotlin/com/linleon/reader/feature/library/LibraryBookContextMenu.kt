@@ -373,10 +373,13 @@ internal fun LibraryBookContextMenuOverlay(
                         .fillMaxWidth()
                         .onGloballyPositioned { coords ->
                             val rect = coords.boundsInRoot()
-                            if (rect.width > 0f && rect.height > 0f && targetPreviewBoundsInRoot == null) {
+                            if (rect.width > 0f && rect.height > 0f &&
+                                (targetPreviewBoundsInRoot == null || (!isClosing && progress.value >= 0.999f))
+                            ) {
                                 targetPreviewBoundsInRoot = rect
                             }
                         }.graphicsLayer {
+                            shape = cardShape
                             if (!targetsReady) {
                                 // Measure resting bounds with identity transform so hero flight lands exactly on slot.
                                 alpha = 0f
@@ -429,7 +432,9 @@ internal fun LibraryBookContextMenuOverlay(
                                     .size(width = PREVIEW_COVER_WIDTH_DP.dp, height = PREVIEW_COVER_HEIGHT_DP.dp)
                                     .onGloballyPositioned { coords ->
                                         val rect = coords.boundsInRoot()
-                                        if (rect.width > 0f && rect.height > 0f && targetCoverBoundsInRoot == null) {
+                                        if (rect.width > 0f && rect.height > 0f &&
+                                            (targetCoverBoundsInRoot == null || (!isClosing && progress.value >= 0.999f))
+                                        ) {
                                             targetCoverBoundsInRoot = rect
                                         }
                                     }.graphicsLayer {
@@ -511,6 +516,7 @@ internal fun LibraryBookContextMenuOverlay(
                     Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
+                            shape = cardShape
                             val p = progress.value.coerceIn(0f, 1f)
                             val startAt = if (anchor.mode == LibraryViewMode.SPINE_SHELF) 0.24f else 0.16f
                             val menuP = ((p - startAt) / (1f - startAt)).coerceIn(0f, 1f)
@@ -727,6 +733,7 @@ internal fun LibraryBookContextMenuOverlay(
                     Modifier
                         .size(48.dp)
                         .graphicsLayer {
+                            shape = CircleShape
                             val p = progress.value.coerceIn(0f, 1f)
                             val btnP = ((p - 0.34f) / 0.66f).coerceIn(0f, 1f)
                             alpha = if (targetsReady) btnP else 0f
