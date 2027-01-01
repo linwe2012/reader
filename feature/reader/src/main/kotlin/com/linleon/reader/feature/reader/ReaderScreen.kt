@@ -2749,7 +2749,12 @@ fun ReaderScreen(
                                 .fillMaxWidth()
                                 .onGloballyPositioned { coords -> miniPlayerHeightPx = coords.size.height.toFloat() }
                                 .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = 8.dp,
+                                    bottom = if (effectiveShowHud && !voiceDrawerExpanded && !searchExpanded) 0.dp else 10.dp,
+                                ),
                     )
                 }
             }
@@ -5037,9 +5042,9 @@ private fun QuietReaderBottomDrawer(
             modifier =
                 modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) }
                     .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) },
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val sheetCornerRadius = (24f + 4f * sheetExpandProgress).dp
