@@ -232,4 +232,41 @@ class PageMediaPrefetchAndSnapshotTest {
             requests,
         )
     }
+
+    @Test
+    fun collectPageSvgRequestsCollectsAndDeduplicatesSvgBlocks() {
+        val ink = 0xFF222222.toInt()
+        val blocks =
+            listOf(
+                TextBlock.Svg(
+                    index = 0,
+                    lineIndex = 0,
+                    progression = 0.0,
+                    svgXml = "<svg><rect/></svg>",
+                    widthPx = 640,
+                ),
+                TextBlock.Svg(
+                    index = 1,
+                    lineIndex = 1,
+                    progression = 0.1,
+                    svgXml = "<svg><rect/></svg>",
+                    widthPx = 640,
+                ),
+                TextBlock.Svg(
+                    index = 2,
+                    lineIndex = 2,
+                    progression = 0.2,
+                    svgXml = "<svg><circle/></svg>",
+                    widthPx = 0,
+                ),
+            )
+
+        assertEquals(
+            listOf(
+                PageSvgPrefetchRequest(svgXml = "<svg><rect/></svg>", maxWidthPx = 640, inkColorArgb = ink),
+                PageSvgPrefetchRequest(svgXml = "<svg><circle/></svg>", maxWidthPx = 1080, inkColorArgb = ink),
+            ),
+            collectPageSvgRequests(blocks, ink),
+        )
+    }
 }

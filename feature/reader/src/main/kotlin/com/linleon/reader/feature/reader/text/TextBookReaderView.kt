@@ -722,6 +722,7 @@ private class PaginationInput(
  * - Guaranteed high-contrast surface/text palette matching system theme when following system.
  */
 private val LocalCachedIrImageProvider = compositionLocalOf<((String) -> Bitmap?)?> { null }
+private val LocalCachedIrSvgProvider = compositionLocalOf<((String, Int, Int) -> Bitmap?)?> { null }
 private val LocalCachedIrMathProvider =
     compositionLocalOf<((String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?> { null }
 
@@ -779,6 +780,7 @@ fun TextBookReaderView(
     isUsingNativeIrEngine: Boolean = false,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     irCachedImageProvider: ((String) -> Bitmap?)? = null,
+    irCachedSvgProvider: ((String, Int, Int) -> Bitmap?)? = null,
     irCachedMathProvider: ((String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     irOriginalImageLoader: (suspend (String) -> Bitmap?)? = null,
@@ -1057,6 +1059,7 @@ fun TextBookReaderView(
     CompositionLocalProvider(
         LocalContentColor provides palette.textColor,
         LocalCachedIrImageProvider provides irCachedImageProvider,
+        LocalCachedIrSvgProvider provides irCachedSvgProvider,
         LocalCachedIrMathProvider provides irCachedMathProvider,
         LocalReaderPublisherColorConfig provides publisherColorConfig,
     ) {
@@ -1927,16 +1930,45 @@ fun TextBookReaderView(
                     }
                     // Prefetch block and inline embedded images on current and adjacent pages
                     // so page turns and first-frame renders draw them synchronously without fallback text flashes.
-                    LaunchedEffect(pagerState.currentPage, pages, irImageLoader, irCachedImageProvider) {
+                    LaunchedEffect(pagerState.currentPage, pages, pageLayoutReady, irImageLoader, irCachedImageProvider) {
                         val loader = irImageLoader ?: return@LaunchedEffect
                         if (!pageLayoutReady || pages.isEmpty()) return@LaunchedEffect
                         val center = pagerState.currentPage
                         val targets = listOf(center, center + 1, center - 1, center + 2)
                         for (idx in targets) {
                             val targetPage = pages.getOrNull(idx) ?: continue
-                            for (path in collectPageImagePaths(targetPage.blocks)) {
-                                if (irCachedImageProvider?.invoke(path) == null) {
-                                    loader(path)
+                            val missingPaths =
+                                collectPageImagePaths(targetPage.blocks).filter { path ->
+                                    irCachedImageProvider?.invoke(path) == null
+                                }
+                            if (missingPaths.isNotEmpty()) {
+                                coroutineScope {
+                                    for (path in missingPaths) {
+                                        launch { loader(path) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Prefetch inline SVG blocks on current and adjacent pages so page turns draw them synchronously.
+                    LaunchedEffect(
+                        pagerState.currentPage,
+                        pages,
+                        pageLayoutReady,
+                        irSvgRenderer,
+                        irCachedSvgProvider,
+                        palette.textColor,
+                    ) {
+                        val renderer = irSvgRenderer ?: return@LaunchedEffect
+                        if (!pageLayoutReady || pages.isEmpty()) return@LaunchedEffect
+                        val textArgb = palette.textColor.toArgb()
+                        val center = pagerState.currentPage
+                        val targets = listOf(center, center + 1, center - 1, center + 2)
+                        for (idx in targets) {
+                            val targetPage = pages.getOrNull(idx) ?: continue
+                            for (req in collectPageSvgRequests(targetPage.blocks, textArgb)) {
+                                if (irCachedSvgProvider?.invoke(req.svgXml, req.maxWidthPx, req.inkColorArgb) == null) {
+                                    renderer(req.svgXml, req.maxWidthPx, req.inkColorArgb)
                                 }
                             }
                         }
@@ -5001,9 +5033,17 @@ private fun SingleBlockView(
             is TextBlock.Svg -> {
                 val inkArgb = textColor.toArgb()
                 val maxW = if (block.widthPx > 0) block.widthPx.coerceIn(120, 1400) else 1080
+                val cachedSvgProvider = LocalCachedIrSvgProvider.current
                 val onPageMediaLoaded = LocalOnPageMediaLoaded.current
-                var bitmap by remember(block.svgXml, inkArgb) { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(block.svgXml, inkArgb, irSvgRenderer) {
+                var bitmap by remember(block.svgXml, maxW, inkArgb, cachedSvgProvider) {
+                    mutableStateOf(cachedSvgProvider?.invoke(block.svgXml, maxW, inkArgb))
+                }
+                LaunchedEffect(block.svgXml, maxW, inkArgb, irSvgRenderer, cachedSvgProvider) {
+                    val current = bitmap ?: cachedSvgProvider?.invoke(block.svgXml, maxW, inkArgb)
+                    if (current != null) {
+                        bitmap = current
+                        return@LaunchedEffect
+                    }
                     val loaded = irSvgRenderer?.invoke(block.svgXml, maxW, inkArgb)
                     if (loaded != null) {
                         bitmap = loaded
@@ -5156,6 +5196,26 @@ internal fun collectPageImagePaths(blocks: List<TextBlock>): List<String> {
         }
     }
     return paths.toList()
+}
+
+internal data class PageSvgPrefetchRequest(
+    val svgXml: String,
+    val maxWidthPx: Int,
+    val inkColorArgb: Int,
+)
+
+internal fun collectPageSvgRequests(
+    blocks: List<TextBlock>,
+    textInkArgb: Int,
+): List<PageSvgPrefetchRequest> {
+    val requests = LinkedHashSet<PageSvgPrefetchRequest>()
+    for (blk in blocks) {
+        if (blk is TextBlock.Svg && blk.svgXml.isNotBlank()) {
+            val maxW = if (blk.widthPx > 0) blk.widthPx.coerceIn(120, 1400) else 1080
+            requests.add(PageSvgPrefetchRequest(svgXml = blk.svgXml, maxWidthPx = maxW, inkColorArgb = textInkArgb))
+        }
+    }
+    return requests.toList()
 }
 
 private const val MATH_BLOCK_MAX_WIDTH_PX = 1400

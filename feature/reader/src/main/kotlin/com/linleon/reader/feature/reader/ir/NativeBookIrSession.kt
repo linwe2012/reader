@@ -92,6 +92,29 @@ class NativeBookIrSession private constructor(
 
     private val chapterCache = LruCache<Int, BookIrChapter>(CHAPTER_MEMORY_CACHE_COUNT)
     private val imageDimensionsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
+    private val foregroundWaitingCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val foregroundGate = Object()
+
+    private inline fun <T> withForegroundNativeLock(block: () -> T): T {
+        foregroundWaitingCount.incrementAndGet()
+        try {
+            return synchronized(this) { block() }
+        } finally {
+            if (foregroundWaitingCount.decrementAndGet() <= 0) {
+                synchronized(foregroundGate) { foregroundGate.notifyAll() }
+            }
+        }
+    }
+
+    private fun awaitForegroundIdle() {
+        while (foregroundWaitingCount.get() > 0 && !closed) {
+            synchronized(foregroundGate) {
+                if (foregroundWaitingCount.get() > 0 && !closed) {
+                    runCatching { foregroundGate.wait(15L) }
+                }
+            }
+        }
+    }
 
     @Volatile
     var lateFallbackReason: IrFallbackReason = IrFallbackReason.NONE
@@ -173,7 +196,10 @@ class NativeBookIrSession private constructor(
      * Loads a single RBIR v4 chapter (baseline + optional presentation sections) from memory LRU,
      * persistent disk cache (`ch_<idx>_m<mask>.rbir`), or single-parse Rust JNI.
      */
-    fun loadChapterSync(chapterIndex: Int): BookIrChapter? {
+    fun loadChapterSync(
+        chapterIndex: Int,
+        isBackground: Boolean = false,
+    ): BookIrChapter? {
         if (closed || chapterIndex !in manifest.chapters.indices) return null
         chapterCache.get(chapterIndex)?.let { cached ->
             recordLateFallbackIfNeeded(cached.fallbackReason, cached.fallbackDetail)
@@ -209,12 +235,23 @@ class NativeBookIrSession private constructor(
             }
         }
 
+        if (isBackground) awaitForegroundIdle()
         val freshBytes =
-            synchronized(this) {
-                if (closed || handle == 0L) {
-                    null
-                } else {
-                    NativeBookIrBridge.nativeLoadChapter(handle, chRef.index, requestedLayoutFeatures)
+            if (isBackground) {
+                synchronized(this) {
+                    if (closed || handle == 0L) {
+                        null
+                    } else {
+                        NativeBookIrBridge.nativeLoadChapter(handle, chRef.index, requestedLayoutFeatures)
+                    }
+                }
+            } else {
+                withForegroundNativeLock {
+                    if (closed || handle == 0L) {
+                        null
+                    } else {
+                        NativeBookIrBridge.nativeLoadChapter(handle, chRef.index, requestedLayoutFeatures)
+                    }
                 }
             } ?: return null
 
@@ -710,6 +747,7 @@ class NativeBookIrSession private constructor(
                 var indexed = 0
                 for (chIdx in manifest.chapters.indices) {
                     if (closed) return@Thread
+                    awaitForegroundIdle()
                     val ok =
                         synchronized(this) {
                             if (closed || handle == 0L) {
@@ -722,6 +760,7 @@ class NativeBookIrSession private constructor(
                     Thread.yield()
                 }
                 if (!closed && indexed > 0) {
+                    awaitForegroundIdle()
                     val saved =
                         synchronized(this) {
                             if (closed || handle == 0L) {
@@ -854,7 +893,7 @@ class NativeBookIrSession private constructor(
      */
     fun loadSingleChapterForPagination(chapterIndex: Int): List<TextBlock>? {
         if (closed || chapterIndex !in manifest.chapters.indices) return null
-        val chapter = loadChapterSync(chapterIndex) ?: return null
+        val chapter = loadChapterSync(chapterIndex, isBackground = true) ?: return null
         val layouts =
             if (appliedLayoutFeatures != IrLayoutFeatures.NONE) {
                 chapter.layoutExt
@@ -872,20 +911,30 @@ class NativeBookIrSession private constructor(
                 totalVirtualLines = totalVirtualLines,
                 chapterLayouts = layouts,
                 appliedFeatureMask = appliedLayoutFeatures,
-                imageDimensionResolver = ::probeImageDimensions,
+                imageDimensionResolver = { path -> probeImageDimensions(path, isBackground = true) },
             )
         return analyzed.blocks
     }
 
     /** Probes intrinsic display dimensions of an embedded image (raster + EXIF rotation + SVG), cached per session. */
-    private fun probeImageDimensions(resourcePath: String): Pair<Int, Int>? {
+    private fun probeImageDimensions(
+        resourcePath: String,
+        isBackground: Boolean = false,
+    ): Pair<Int, Int>? {
         if (closed || resourcePath.isBlank()) return null
         imageDimensionsCache[resourcePath]?.let { (w, h) ->
             return if (w > 0 && h > 0) w to h else null
         }
+        if (isBackground) awaitForegroundIdle()
         val bytes =
-            synchronized(this) {
-                if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
+            if (isBackground) {
+                synchronized(this) {
+                    if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
+                }
+            } else {
+                withForegroundNativeLock {
+                    if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
+                }
             } ?: return null
         val dims = probeImageDimensionsFromBytes(bytes, resourcePath)
         if (dims != null) {
@@ -911,7 +960,7 @@ class NativeBookIrSession private constructor(
         return withContext(Dispatchers.IO) {
             if (closed) return@withContext null
             val bytes =
-                synchronized(this@NativeBookIrSession) {
+                withForegroundNativeLock {
                     if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
                 } ?: return@withContext null
             val effectiveBytes =
@@ -945,7 +994,7 @@ class NativeBookIrSession private constructor(
         return withContext(Dispatchers.IO) {
             if (closed) return@withContext null
             val bytes =
-                synchronized(this@NativeBookIrSession) {
+                withForegroundNativeLock {
                     if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
                 } ?: return@withContext null
             val effectiveBytes =
@@ -1010,7 +1059,14 @@ class NativeBookIrSession private constructor(
     }
 
     /** Synchronous cache lookup for procedural Canvas/Bitmap page-turn renderers. */
-    fun getCachedBitmap(resourcePath: String): Bitmap? = if (closed || resourcePath.isBlank()) null else imageCache.get(resourcePath)
+    fun getCachedBitmap(
+        resourcePath: String,
+        inkColorArgb: Int = DEFAULT_INK_ARGB,
+    ): Bitmap? {
+        if (closed || resourcePath.isBlank()) return null
+        val key = if (resourcePath.endsWith(".svg", ignoreCase = true)) "$resourcePath#$inkColorArgb" else resourcePath
+        return imageCache.get(key)
+    }
 
     fun getCachedSvgBitmap(
         svgXml: String,
@@ -1119,6 +1175,7 @@ class NativeBookIrSession private constructor(
             chapterCache.evictAll()
             imageDimensionsCache.clear()
         }
+        synchronized(foregroundGate) { foregroundGate.notifyAll() }
     }
 
     companion object {
