@@ -139,6 +139,7 @@ import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.FooterTimeFormat
 import com.linleon.reader.model.PageTurnStyle
+import com.linleon.reader.model.PublisherColorMode
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TextAlignment
@@ -913,16 +914,35 @@ private fun FontTabContent(
         } else {
             null
         }
+    val publisherStylesEnabled = settings.publisherStylesFor(bookId, bookFormat)
     QuietSwitchRow(
         title = stringResource(UiR.string.reader_respect_publisher),
         subtitle = publisherStylesSubtitle,
-        checked = settings.publisherStylesFor(bookId, bookFormat),
+        checked = publisherStylesEnabled,
         onCheckedChange = { enabled ->
             onUpdateSettings { it.withPublisherStylesForBook(bookId, bookFormat, enabled) }
         },
         chrome = chrome,
         fullBleedInCard = false,
     )
+    AnimatedVisibility(visible = publisherStylesEnabled) {
+        val colorModes = PublisherColorMode.entries
+        QuietSegmentedRow(
+            title = stringResource(UiR.string.reader_publisher_colors),
+            items =
+                listOf(
+                    stringResource(UiR.string.reader_publisher_color_off),
+                    stringResource(UiR.string.reader_publisher_color_theme),
+                    stringResource(UiR.string.reader_publisher_color_original),
+                ),
+            selectedIndex = colorModes.indexOf(settings.publisherColorMode).coerceAtLeast(0),
+            onSelect = { idx ->
+                val selectedMode = colorModes.getOrElse(idx) { PublisherColorMode.ADAPT_TO_THEME }
+                onUpdateSettings { it.copy(publisherColorMode = selectedMode) }
+            },
+            chrome = chrome,
+        )
+    }
 
     // Collapsible Chapter Headings Card
     var headingsExpanded by remember { mutableStateOf(false) }

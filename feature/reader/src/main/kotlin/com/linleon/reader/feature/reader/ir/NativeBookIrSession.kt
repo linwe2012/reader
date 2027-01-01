@@ -1135,7 +1135,7 @@ class NativeBookIrSession private constructor(
         private const val MAX_WINDOW_CHAPTERS = 7
         private const val IR_CHAPTER_CACHE_DIR = "ir_chapters"
         private const val SEARCH_INDEX_FILENAME = "search_index.rbidx"
-        private const val IR_CACHE_VERSION = 5
+        private const val IR_CACHE_VERSION = 6
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
         const val DEFAULT_SEARCH_BATCH_SIZE = 50

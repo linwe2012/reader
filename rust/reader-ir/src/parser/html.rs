@@ -10,8 +10,8 @@ use crate::{
 };
 
 use super::css::{
-    parse_css_length, parse_stylesheet, resolve_element_style, ComputedStyle, CssStyleRule,
-    ElementNode, MAX_RULES_PER_CHAPTER,
+    parse_css_color, parse_css_length, parse_stylesheet, resolve_element_style, ComputedStyle,
+    CssStyleRule, ElementNode, MAX_RULES_PER_CHAPTER,
 };
 
 /// Optional context passed by format frontends (EPUB, MOBI/KF8) so the HTML parser can
@@ -1427,10 +1427,15 @@ pub fn parse_html_to_chapter_with_layout(
                             } else {
                                 &mut cur_inlines
                             };
+                            let mut eff_style = style_stack.last().unwrap().clone();
+                            if eff_style.color_argb == 0 {
+                                eff_style.color_argb =
+                                    dom_stack.last().map(|f| f.style.color_argb).unwrap_or(0);
+                            }
                             push_inline_text(
                                 target,
                                 text,
-                                style_stack.last().unwrap().clone(),
+                                eff_style,
                                 link_stack.last().and_then(|l| l.as_ref()),
                             );
                         }
@@ -2066,6 +2071,14 @@ pub fn parse_html_to_chapter_with_layout(
             if let Some(attr_dir) = parse_dir_attr(attrs.get("dir")) {
                 el_style.direction = attr_dir;
                 el_style.direction_explicit = true;
+            }
+            // Honor legacy HTML `<font color="...">` attribute when CSS did not override color
+            if tag_name == "font" && el_style.color_argb == parent_style.color_argb {
+                if let Some(raw_color) = attrs.get("color") {
+                    if let Some(parsed) = parse_css_color(&raw_color.trim().to_ascii_lowercase()) {
+                        el_style.color_argb = parsed;
+                    }
+                }
             }
 
             if matches!(tag_name.as_str(), "html" | "body") {
@@ -2982,6 +2995,9 @@ pub fn parse_html_to_chapter_with_layout(
                             next.font_family_name =
                                 el_style.font_family_name.clone().unwrap_or_default();
                         }
+                        if el_style.color_argb != 0 {
+                            next.color_argb = el_style.color_argb;
+                        }
                         style_stack.push(next);
                         pushed_inline_style = true;
                     }
@@ -3036,12 +3052,16 @@ pub fn parse_html_to_chapter_with_layout(
             if collapsed.is_empty() {
                 continue;
             }
+            let mut eff_style = style_stack.last().unwrap().clone();
+            if eff_style.color_argb == 0 {
+                eff_style.color_argb = dom_stack.last().map(|f| f.style.color_argb).unwrap_or(0);
+            }
             if in_table {
                 if in_cell {
                     push_inline_text(
                         &mut cur_cell_inlines,
                         &collapsed,
-                        style_stack.last().unwrap().clone(),
+                        eff_style,
                         link_stack.last().and_then(|l| l.as_ref()),
                     );
                 }
@@ -3050,7 +3070,7 @@ pub fn parse_html_to_chapter_with_layout(
             push_inline_text(
                 &mut cur_inlines,
                 &collapsed,
-                style_stack.last().unwrap().clone(),
+                eff_style,
                 link_stack.last().and_then(|l| l.as_ref()),
             );
         }
@@ -3356,6 +3376,50 @@ mod inline_font_tests {
         assert_eq!(text, "n");
         assert_eq!(style.font_family_name, "DK Eyewitness Travelfont");
         assert!(!style.is_plain());
+
+        let encoded = encode_chapter_with_layout(&chapter, layout.as_ref());
+        let (decoded, _) = decode_chapter_with_layout(&encoded, layout_features::ALL).unwrap();
+        assert_eq!(decoded, chapter);
+    }
+
+    #[test]
+    fn css_and_font_tag_colors_propagate_to_inline_styles() {
+        let css = r#"
+            p.accent { color: #1a5276; }
+            span.red { color: #cc2200; }
+        "#;
+        let html = r##"<html><body>
+            <p class="accent">Block <span class="red">inline</span> <font color="#008000">legacy</font></p>
+        </body></html>"##;
+        let mut order = 0u32;
+        let sheet = crate::parser::css::parse_stylesheet(css, &mut order);
+        let layout_ctx = HtmlLayoutContext {
+            feature_mask: layout_features::ALL,
+            linked_stylesheets: &sheet.rules,
+            saw_remote_stylesheet: false,
+            link_ctx: HtmlLinkContext::default(),
+        };
+        let (chapter, layout) = parse_html_to_chapter_with_layout(
+            html,
+            0,
+            "xhtml/ch.xhtml",
+            "",
+            RendererCapabilities::default(),
+            &layout_ctx,
+        );
+        let Block::Paragraph { inlines, .. } = &chapter.blocks[0] else {
+            panic!("expected paragraph block");
+        };
+        let colors: Vec<(&str, u32)> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Text { text, style } => Some((text.as_str(), style.color_argb)),
+                _ => None,
+            })
+            .collect();
+        assert!(colors.iter().any(|(t, c)| t.contains("Block") && *c == 0xFF1A5276), "got {colors:?}");
+        assert!(colors.iter().any(|(t, c)| t.contains("inline") && *c == 0xFFCC2200), "got {colors:?}");
+        assert!(colors.iter().any(|(t, c)| t.contains("legacy") && *c == 0xFF008000), "got {colors:?}");
 
         let encoded = encode_chapter_with_layout(&chapter, layout.as_ref());
         let (decoded, _) = decode_chapter_with_layout(&encoded, layout_features::ALL).unwrap();

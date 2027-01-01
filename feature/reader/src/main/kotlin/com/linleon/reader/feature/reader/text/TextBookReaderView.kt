@@ -190,6 +190,7 @@ import com.linleon.reader.feature.reader.rememberBatteryPercent
 import com.linleon.reader.feature.reader.rememberFormattedClock
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
+import com.linleon.reader.feature.reader.style.PublisherColorMapper
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.DetectedHeading
@@ -210,6 +211,7 @@ import com.linleon.reader.model.IrTypographyRecord
 import com.linleon.reader.model.IrWritingDirection
 import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.PageTurnStyle
+import com.linleon.reader.model.PublisherColorMode
 import com.linleon.reader.model.ReaderAction
 import com.linleon.reader.model.ReaderGestureConfig
 import com.linleon.reader.model.ReaderSettings
@@ -705,6 +707,16 @@ private class PaginationInput(
  */
 private val LocalCachedIrImageProvider = compositionLocalOf<((String) -> Bitmap?)?> { null }
 
+internal data class ReaderPublisherColorConfig(
+    val mode: PublisherColorMode = PublisherColorMode.ADAPT_TO_THEME,
+    val backgroundColor: Color = Color.White,
+    val defaultTextColor: Color = Color.Black,
+    val isDarkTheme: Boolean = false,
+)
+
+private val LocalReaderPublisherColorConfig =
+    compositionLocalOf { ReaderPublisherColorConfig() }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextBookReaderView(
@@ -1013,9 +1025,20 @@ fun TextBookReaderView(
             topInsets.union(WindowInsets.navigationBarsIgnoringVisibility)
         }
 
+    val publisherColorConfig =
+        remember(settings.publisherColorMode, palette.backgroundColor, palette.textColor, palette.isDark) {
+            ReaderPublisherColorConfig(
+                mode = settings.publisherColorMode,
+                backgroundColor = palette.backgroundColor,
+                defaultTextColor = palette.textColor,
+                isDarkTheme = palette.isDark,
+            )
+        }
+
     CompositionLocalProvider(
         LocalContentColor provides palette.textColor,
         LocalCachedIrImageProvider provides irCachedImageProvider,
+        LocalReaderPublisherColorConfig provides publisherColorConfig,
     ) {
         Box(
             modifier =
@@ -4966,6 +4989,7 @@ private fun rememberInlineMathRender(
     if (bitmaps.isEmpty()) {
         return InlineMathRenderResult(baseAnnotated, emptyMap())
     }
+    val publisherColorConfig = LocalReaderPublisherColorConfig.current
     return remember(
         text,
         spans,
@@ -4977,6 +5001,7 @@ private fun rememberInlineMathRender(
         density,
         respectPublisherStyles,
         irEmbeddedFonts,
+        publisherColorConfig,
     ) {
         val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size)
         val nonInlineSpans = spans.filter { it.mathSource.isNullOrBlank() && it.inlineImagePath.isNullOrBlank() }
@@ -4999,7 +5024,14 @@ private fun rememberInlineMathRender(
                         val spanOutStart = outStart + (s0 - segStart)
                         val spanOutEnd = outStart + (s1 - segStart)
                         addStyle(
-                            irSpanToStyle(span, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts),
+                            irSpanToStyle(
+                                span,
+                                accentColor,
+                                codeBg,
+                                respectPublisherStyles,
+                                irEmbeddedFonts,
+                                publisherColorConfig,
+                            ),
                             start = spanOutStart,
                             end = spanOutEnd,
                         )
@@ -5061,6 +5093,7 @@ internal fun irSpanToStyle(
     codeBg: Color,
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
+    publisherColorConfig: ReaderPublisherColorConfig = ReaderPublisherColorConfig(),
 ): SpanStyle {
     val s = span.style
     val isLink = span.linkHref != null || (span.internalChapterIndex ?: -1) >= 0
@@ -5072,9 +5105,23 @@ internal fun irSpanToStyle(
             s.isStrike -> TextDecoration.LineThrough
             else -> null
         }
+    val effectiveColorMode =
+        if (respectPublisherStyles) publisherColorConfig.mode else PublisherColorMode.OFF
+    val mappedSpanColor =
+        if (s.colorArgb != 0 && effectiveColorMode != PublisherColorMode.OFF) {
+            PublisherColorMapper.mapTextColor(
+                rawArgb = s.colorArgb,
+                mode = effectiveColorMode,
+                backgroundColor = publisherColorConfig.backgroundColor,
+                defaultTextColor = publisherColorConfig.defaultTextColor,
+                isDarkTheme = publisherColorConfig.isDarkTheme,
+            )
+        } else {
+            Color.Unspecified
+        }
     val color =
         when {
-            s.colorArgb != 0 -> Color(s.colorArgb)
+            mappedSpanColor != Color.Unspecified -> mappedSpanColor
             isLink -> accentColor
             else -> Color.Unspecified
         }
@@ -5117,6 +5164,7 @@ private fun applyIrSpans(
     codeBg: Color,
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
+    publisherColorConfig: ReaderPublisherColorConfig = ReaderPublisherColorConfig(),
 ): AnnotatedString =
     buildAnnotatedString {
         append(text)
@@ -5126,7 +5174,14 @@ private fun applyIrSpans(
             val end = span.end.coerceIn(start, len)
             if (start >= end) continue
             addStyle(
-                irSpanToStyle(span, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts),
+                irSpanToStyle(
+                    span,
+                    accentColor,
+                    codeBg,
+                    respectPublisherStyles,
+                    irEmbeddedFonts,
+                    publisherColorConfig,
+                ),
                 start = start,
                 end = end,
             )
@@ -6124,11 +6179,29 @@ private fun RichInlineText(
                     .apply(text, textReplacementRules)
             ChineseScriptConverter.convert(replaced, chineseScriptMode)
         }
+    val publisherColorConfig = LocalReaderPublisherColorConfig.current
     val baseAnnotated =
-        remember(displayText, spans, allowMarkdownFallback, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts) {
+        remember(
+            displayText,
+            spans,
+            allowMarkdownFallback,
+            accentColor,
+            codeBg,
+            respectPublisherStyles,
+            irEmbeddedFonts,
+            publisherColorConfig,
+        ) {
             when {
                 spans.isNotEmpty() ->
-                    applyIrSpans(displayText, spans, accentColor, codeBg, respectPublisherStyles, irEmbeddedFonts)
+                    applyIrSpans(
+                        displayText,
+                        spans,
+                        accentColor,
+                        codeBg,
+                        respectPublisherStyles,
+                        irEmbeddedFonts,
+                        publisherColorConfig,
+                    )
                 allowMarkdownFallback -> parseInlineMarkdown(displayText, accentColor).annotated
                 else -> AnnotatedString(displayText)
             }
@@ -6816,12 +6889,28 @@ private fun LayoutGroupContainer(
                 bottomStart = if (group.isLastInGroup) 6.dp else 0.dp,
                 bottomEnd = if (group.isLastInGroup) 6.dp else 0.dp,
             )
+        val publisherColorConfig = LocalReaderPublisherColorConfig.current
+        val effectiveColorMode =
+            if (respectPublisherStyles) publisherColorConfig.mode else PublisherColorMode.OFF
         val bgModifier =
             when {
-                hasExplicitBg -> {
-                    val raw = Color(group.backgroundColorArgb)
-                    val clampedAlpha = raw.alpha.coerceAtMost(if (isDark) 0.14f else 0.22f)
-                    Modifier.background(raw.copy(alpha = clampedAlpha), shape)
+                hasExplicitBg && effectiveColorMode != PublisherColorMode.OFF -> {
+                    val mapped =
+                        PublisherColorMapper.mapContainerColor(
+                            rawArgb = group.backgroundColorArgb,
+                            mode = effectiveColorMode,
+                            pageBackground = publisherColorConfig.backgroundColor,
+                            isDarkTheme = isDark,
+                            isBorder = false,
+                        )
+                    if (mapped == Color.Unspecified) {
+                        Modifier
+                    } else if (effectiveColorMode == PublisherColorMode.ORIGINAL) {
+                        Modifier.background(mapped, shape)
+                    } else {
+                        val clampedAlpha = mapped.alpha.coerceAtMost(if (isDark) 0.28f else 0.22f)
+                        Modifier.background(mapped.copy(alpha = clampedAlpha), shape)
+                    }
                 }
                 isCallout && !hasExplicitBorder ->
                     Modifier.background(accentColor.copy(alpha = 0.08f), shape)
@@ -6831,11 +6920,23 @@ private fun LayoutGroupContainer(
             when {
                 hasExplicitBorder -> {
                     val widthDp = (group.borderWidthPxX100 / 100f).coerceIn(0.5f, 4f).dp
-                    val color =
-                        if (group.borderColorArgb != 0) {
-                            Color(group.borderColorArgb).copy(alpha = 0.45f)
+                    val mappedBorder =
+                        if (group.borderColorArgb != 0 && effectiveColorMode != PublisherColorMode.OFF) {
+                            PublisherColorMapper.mapContainerColor(
+                                rawArgb = group.borderColorArgb,
+                                mode = effectiveColorMode,
+                                pageBackground = publisherColorConfig.backgroundColor,
+                                isDarkTheme = isDark,
+                                isBorder = true,
+                            )
                         } else {
-                            accentColor.copy(alpha = 0.28f)
+                            Color.Unspecified
+                        }
+                    val color =
+                        when {
+                            mappedBorder == Color.Unspecified -> accentColor.copy(alpha = 0.28f)
+                            effectiveColorMode == PublisherColorMode.ORIGINAL -> mappedBorder
+                            else -> mappedBorder.copy(alpha = 0.55f)
                         }
                     Modifier.border(widthDp, color, shape)
                 }
