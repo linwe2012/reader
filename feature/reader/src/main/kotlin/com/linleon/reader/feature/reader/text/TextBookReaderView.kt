@@ -5380,6 +5380,8 @@ private fun rememberInlineMathRender(
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
+    blockFontSizeSp: Float = 0f,
+    blockIsBold: Boolean = false,
 ): InlineMathRenderResult {
     val inlineSpans =
         remember(spans, irMathRenderer, irImageLoader) {
@@ -5491,6 +5493,8 @@ private fun rememberInlineMathRender(
         respectPublisherStyles,
         irEmbeddedFonts,
         publisherColorConfig,
+        blockFontSizeSp,
+        blockIsBold,
     ) {
         val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size)
         val nonInlineSpans = spans.filter { it.mathSource.isNullOrBlank() && it.inlineImagePath.isNullOrBlank() }
@@ -5520,6 +5524,8 @@ private fun rememberInlineMathRender(
                                 respectPublisherStyles,
                                 irEmbeddedFonts,
                                 publisherColorConfig,
+                                blockFontSizeSp,
+                                blockIsBold,
                             ),
                             start = spanOutStart,
                             end = spanOutEnd,
@@ -5583,6 +5589,8 @@ internal fun irSpanToStyle(
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     publisherColorConfig: ReaderPublisherColorConfig = ReaderPublisherColorConfig(),
+    blockFontSizeSp: Float = 0f,
+    blockIsBold: Boolean = false,
 ): SpanStyle {
     val s = span.style
     val isLink = span.linkHref != null || (span.internalChapterIndex ?: -1) >= 0
@@ -5596,6 +5604,15 @@ internal fun irSpanToStyle(
         }
     val effectiveColorMode =
         if (respectPublisherStyles) publisherColorConfig.mode else PublisherColorMode.OFF
+    val spanScale =
+        if (!s.isSup && !s.isSub && s.scaleX100 in 50..250 && s.scaleX100 != 100) {
+            s.scaleX100 / 100f
+        } else {
+            1f
+        }
+    val effectiveFontSizeSp = if (blockFontSizeSp > 0f) blockFontSizeSp * spanScale else 0f
+    val effectiveIsBold = blockIsBold || s.isBold
+    val isLargeText = effectiveFontSizeSp >= 24f || (effectiveIsBold && effectiveFontSizeSp >= 18.67f)
     val mappedSpanColor =
         if (s.colorArgb != 0 && effectiveColorMode != PublisherColorMode.OFF) {
             PublisherColorMapper.mapTextColor(
@@ -5604,6 +5621,7 @@ internal fun irSpanToStyle(
                 backgroundColor = publisherColorConfig.backgroundColor,
                 defaultTextColor = publisherColorConfig.defaultTextColor,
                 isDarkTheme = publisherColorConfig.isDarkTheme,
+                isLargeText = isLargeText,
             )
         } else {
             Color.Unspecified
@@ -5654,6 +5672,8 @@ private fun applyIrSpans(
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     publisherColorConfig: ReaderPublisherColorConfig = ReaderPublisherColorConfig(),
+    blockFontSizeSp: Float = 0f,
+    blockIsBold: Boolean = false,
 ): AnnotatedString =
     buildAnnotatedString {
         append(text)
@@ -5670,6 +5690,8 @@ private fun applyIrSpans(
                     respectPublisherStyles,
                     irEmbeddedFonts,
                     publisherColorConfig,
+                    blockFontSizeSp,
+                    blockIsBold,
                 ),
                 start = start,
                 end = end,
@@ -7300,6 +7322,8 @@ private fun RichInlineText(
             ChineseScriptConverter.convert(replaced, chineseScriptMode)
         }
     val publisherColorConfig = LocalReaderPublisherColorConfig.current
+    val blockFontSizeSp = if (style.fontSize.isSp) style.fontSize.value else baseFontSizeSp
+    val blockIsBold = (style.fontWeight?.weight ?: FontWeight.Normal.weight) >= FontWeight.Bold.weight
     val baseAnnotated =
         remember(
             displayText,
@@ -7310,6 +7334,8 @@ private fun RichInlineText(
             respectPublisherStyles,
             irEmbeddedFonts,
             publisherColorConfig,
+            blockFontSizeSp,
+            blockIsBold,
         ) {
             when {
                 spans.isNotEmpty() ->
@@ -7321,6 +7347,8 @@ private fun RichInlineText(
                         respectPublisherStyles,
                         irEmbeddedFonts,
                         publisherColorConfig,
+                        blockFontSizeSp,
+                        blockIsBold,
                     )
                 allowMarkdownFallback -> parseInlineMarkdown(displayText, accentColor).annotated
                 else -> AnnotatedString(displayText)
@@ -7343,6 +7371,8 @@ private fun RichInlineText(
             irImageLoader = irImageLoader,
             respectPublisherStyles = respectPublisherStyles,
             irEmbeddedFonts = irEmbeddedFonts,
+            blockFontSizeSp = blockFontSizeSp,
+            blockIsBold = blockIsBold,
         )
     val ttsRange =
         remember(decorated.text, lineIndex, activeTtsSentence) {

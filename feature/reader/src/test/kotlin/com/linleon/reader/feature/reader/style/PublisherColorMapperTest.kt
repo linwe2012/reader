@@ -130,6 +130,83 @@ class PublisherColorMapperTest {
         assertTrue("Expected dark surface L <= 0.31, got ${oklch.l}", oklch.l <= 0.31)
     }
 
+    @Test
+    fun `adapt mode uses large-text contrast threshold on light theme to keep bright warm headings vivid`() {
+        val warmAmber = 0xFFE28726.toInt()
+        val paperBg = Color(0xFFFBF9F5)
+        val bodyAdapted =
+            PublisherColorMapper.mapTextColor(
+                rawArgb = warmAmber,
+                mode = PublisherColorMode.ADAPT_TO_THEME,
+                backgroundColor = paperBg,
+                defaultTextColor = lightInk,
+                isDarkTheme = false,
+                isLargeText = false,
+            )
+        val headingAdapted =
+            PublisherColorMapper.mapTextColor(
+                rawArgb = warmAmber,
+                mode = PublisherColorMode.ADAPT_TO_THEME,
+                backgroundColor = paperBg,
+                defaultTextColor = lightInk,
+                isDarkTheme = false,
+                isLargeText = true,
+            )
+        val headingContrast = PublisherColorMapper.contrastRatio(headingAdapted, paperBg)
+        assertTrue("Expected large-text contrast >= 3.0, got $headingContrast", headingContrast >= 2.95)
+        val bodyL = PublisherColorMapper.colorToOklch(bodyAdapted).l
+        val headingL = PublisherColorMapper.colorToOklch(headingAdapted).l
+        assertTrue("Expected large-text amber L ($headingL) > body L ($bodyL)", headingL > bodyL + 0.08)
+    }
+
+    @Test
+    fun `adapt mode lifts muted dark colors gently in dark theme without overshooting bright accents`() {
+        val brightAmber = 0xFFE28726.toInt()
+        val mutedBrown = 0xFF754B42.toInt()
+        val nightBg = Color(0xFF1C1B19)
+        val brightAdapted =
+            PublisherColorMapper.mapTextColor(
+                rawArgb = brightAmber,
+                mode = PublisherColorMode.ADAPT_TO_THEME,
+                backgroundColor = nightBg,
+                defaultTextColor = darkInk,
+                isDarkTheme = true,
+                isLargeText = true,
+            )
+        val mutedBodyAdapted =
+            PublisherColorMapper.mapTextColor(
+                rawArgb = mutedBrown,
+                mode = PublisherColorMode.ADAPT_TO_THEME,
+                backgroundColor = nightBg,
+                defaultTextColor = darkInk,
+                isDarkTheme = true,
+                isLargeText = false,
+            )
+        val mutedHeadingAdapted =
+            PublisherColorMapper.mapTextColor(
+                rawArgb = mutedBrown,
+                mode = PublisherColorMode.ADAPT_TO_THEME,
+                backgroundColor = nightBg,
+                defaultTextColor = darkInk,
+                isDarkTheme = true,
+                isLargeText = true,
+            )
+        assertTrue(
+            "Expected muted body contrast >= 4.5, got ${PublisherColorMapper.contrastRatio(mutedBodyAdapted, nightBg)}",
+            PublisherColorMapper.contrastRatio(mutedBodyAdapted, nightBg) >= 4.45,
+        )
+        assertTrue(
+            "Expected muted heading contrast >= 3.0, got ${PublisherColorMapper.contrastRatio(mutedHeadingAdapted, nightBg)}",
+            PublisherColorMapper.contrastRatio(mutedHeadingAdapted, nightBg) >= 2.95,
+        )
+        val brightL = PublisherColorMapper.colorToOklch(brightAdapted).l
+        val mutedHeadingL = PublisherColorMapper.colorToOklch(mutedHeadingAdapted).l
+        assertTrue(
+            "Expected muted heading L ($mutedHeadingL) to remain clearly below bright amber L ($brightL)",
+            mutedHeadingL < brightL - 0.08,
+        )
+    }
+
     private fun angularDeltaRadians(
         a: Double,
         b: Double,

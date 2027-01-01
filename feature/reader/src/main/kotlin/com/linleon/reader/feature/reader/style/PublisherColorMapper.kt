@@ -19,7 +19,9 @@ internal object PublisherColorMapper {
     private const val ACHROMATIC_CHROMA_THRESHOLD = 0.035
     private const val DARK_INK_LIGHTNESS_THRESHOLD = 0.35
     private const val MIN_CHROMATIC_CONTRAST = 4.5
+    private const val MIN_LARGE_CHROMATIC_CONTRAST = 3.0
     private const val MIN_GRAY_CONTRAST = 4.0
+    private const val MIN_LARGE_GRAY_CONTRAST = 3.0
     private const val MAX_DARK_MODE_CHROMA = 0.19
     private const val GAMUT_EPS = 0.0005
 
@@ -35,6 +37,7 @@ internal object PublisherColorMapper {
         backgroundColor: Color,
         defaultTextColor: Color,
         isDarkTheme: Boolean,
+        isLargeText: Boolean = false,
     ): Color {
         if (rawArgb == 0 || mode == PublisherColorMode.OFF) return Color.Unspecified
         val alpha = ((rawArgb ushr 24) and 0xFF) / 255f
@@ -45,6 +48,8 @@ internal object PublisherColorMapper {
         val bgLum = relativeLuminance(backgroundColor)
         val bgOklch = colorToOklch(backgroundColor)
         val inkOklch = colorToOklch(defaultTextColor)
+        val minGrayContrast = if (isLargeText) MIN_LARGE_GRAY_CONTRAST else MIN_GRAY_CONTRAST
+        val minChromaticContrast = if (isLargeText) MIN_LARGE_CHROMATIC_CONTRAST else MIN_CHROMATIC_CONTRAST
 
         // Near-achromatic dark colors (e.g. #000, #222, #333) are almost always body ink defaults.
         if (src.c < ACHROMATIC_CHROMA_THRESHOLD && src.l <= DARK_INK_LIGHTNESS_THRESHOLD) {
@@ -71,7 +76,7 @@ internal object PublisherColorMapper {
                     hue = src.h,
                     bgLum = bgLum,
                     isDarkTheme = isDarkTheme,
-                    minContrast = MIN_GRAY_CONTRAST,
+                    minContrast = minGrayContrast,
                 )
             return oklchToColor(resolvedL, targetC, src.h, alpha)
         }
@@ -79,7 +84,7 @@ internal object PublisherColorMapper {
         // Chromatic colors: preserve OKLCH hue while adapting lightness/chroma for readability.
         if (!isDarkTheme) {
             val srcLum = relativeLuminance(Color(rawArgb))
-            if (contrastRatio(srcLum, bgLum) >= MIN_CHROMATIC_CONTRAST) {
+            if (contrastRatio(srcLum, bgLum) >= minChromaticContrast) {
                 return Color(rawArgb)
             }
             val resolvedL =
@@ -89,17 +94,18 @@ internal object PublisherColorMapper {
                     hue = src.h,
                     bgLum = bgLum,
                     isDarkTheme = false,
-                    minContrast = MIN_CHROMATIC_CONTRAST,
+                    minContrast = minChromaticContrast,
                 )
             return oklchToColor(resolvedL, src.c, src.h, alpha)
         }
 
-        // Dark mode chromatic adaptation: lift dark/mid colors and soft-cap OLED chroma.
+        // Dark mode chromatic adaptation: monotonic lift that preserves relative hierarchy
+        // between bright and subdued publisher colors, letting enforceContrast guarantee WCAG AA.
         val liftedL =
-            if (src.l >= 0.72) {
+            if (src.l >= 0.66) {
                 src.l.coerceAtMost(0.90)
             } else {
-                max(src.l, (1.0 - src.l * 0.65).coerceIn(0.68, 0.86))
+                max(src.l, (0.44 + src.l * 0.33).coerceIn(0.55, 0.68))
             }
         val cappedC = min(src.c, MAX_DARK_MODE_CHROMA)
         val resolvedL =
@@ -109,7 +115,7 @@ internal object PublisherColorMapper {
                 hue = src.h,
                 bgLum = bgLum,
                 isDarkTheme = true,
-                minContrast = MIN_CHROMATIC_CONTRAST,
+                minContrast = minChromaticContrast,
             )
         return oklchToColor(resolvedL, cappedC, src.h, alpha)
     }
