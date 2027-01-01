@@ -17,208 +17,24 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import zipfile
 from pathlib import Path
 from typing import Any
 
-# ---------------------------------------------------------------------------
-# Dual-view (Anterior + Posterior) Anatomical Body Map SVG Builder
-# ViewBox: 280 x 210  |  Anterior centered at x=75, Posterior centered at x=205
-# Uses only primitives supported by SvgFrameRenderer.kt:
-#   rect, circle, ellipse, line, polygon, polyline, path (M/L/Q/C/Z), text
-# ---------------------------------------------------------------------------
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from anatomy_svg_lib import (  # noqa: E402
+    BG_FILL,
+    BG_STROKE,
+    LABEL_INK,
+    PRIMARY_FILL,
+    STRETCH_FILL as JOINT_FILL,
+    make_body_map_svg,
+    render_single_view_paths,
+)
 
-BG_FILL = "#F7F4EE"
-BG_STROKE = "#DDD6C8"
 BODY_FILL = "#E8E2D6"
-BODY_STROKE = "#7A7265"
 SUBTLE_LINE = "#BFB6A6"
-PRIMARY_FILL = "#D94B3D"
-PRIMARY_STROKE = "#9E2A20"
-SECONDARY_FILL = "#E09F3E"
-SECONDARY_STROKE = "#A66E1B"
-JOINT_FILL = "#2B7A78"
-LABEL_INK = "#5C5549"
-
-
-def _base_figure(cx: float, is_back: bool) -> list[str]:
-    """Draws a clean anatomical human silhouette centered at x=cx (y: 18..188)."""
-    els: list[str] = [
-        # Head & neck
-        f'<ellipse cx="{cx}" cy="28" rx="11" ry="13" fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.3"/>',
-        f'<rect x="{cx - 5}" y="40" width="10" height="8" rx="3" fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.1"/>',
-        # Torso (shoulders -> waist -> hips)
-        (
-            f'<path d="M {cx - 25} 50 Q {cx} 45 {cx + 25} 50 '
-            f'L {cx + 19} 86 Q {cx + 15} 98 {cx + 19} 110 '
-            f'Q {cx} 117 {cx - 19} 110 Q {cx - 15} 98 {cx - 19} 86 Z" '
-            f'fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.3"/>'
-        ),
-        # Left & right upper arms + forearms + hands
-        (
-            f'<path d="M {cx - 25} 50 L {cx - 33} 78 L {cx - 37} 106 L {cx - 31} 110 '
-            f'L {cx - 25} 82 L {cx - 20} 62 Z" '
-            f'fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.2"/>'
-        ),
-        (
-            f'<path d="M {cx + 25} 50 L {cx + 33} 78 L {cx + 37} 106 L {cx + 31} 110 '
-            f'L {cx + 25} 82 L {cx + 20} 62 Z" '
-            f'fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.2"/>'
-        ),
-        f'<ellipse cx="{cx - 35}" cy="113" rx="3.5" ry="5" fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.1"/>',
-        f'<ellipse cx="{cx + 35}" cy="113" rx="3.5" ry="5" fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.1"/>',
-        # Left & right legs (thigh + knee + calf + foot)
-        (
-            f'<path d="M {cx - 18} 109 L {cx - 2} 114 L {cx - 5} 148 L {cx - 6} 182 '
-            f'L {cx - 14} 182 L {cx - 16} 148 L {cx - 19} 114 Z" '
-            f'fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.2"/>'
-        ),
-        (
-            f'<path d="M {cx + 18} 109 L {cx + 2} 114 L {cx + 5} 148 L {cx + 6} 182 '
-            f'L {cx + 14} 182 L {cx + 16} 148 L {cx + 19} 114 Z" '
-            f'fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.2"/>'
-        ),
-        f'<ellipse cx="{cx - 11}" cy="185" rx="6" ry="3" fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.1"/>',
-        f'<ellipse cx="{cx + 11}" cy="185" rx="6" ry="3" fill="{BODY_FILL}" stroke="{BODY_STROKE}" stroke-width="1.1"/>',
-    ]
-    if is_back:
-        # Subtle spine reference line
-        els.append(
-            f'<line x1="{cx}" y1="48" x2="{cx}" y2="108" stroke="{SUBTLE_LINE}" '
-            f'stroke-width="1.0" stroke-dasharray="3 3"/>'
-        )
-    else:
-        # Subtle sternum / midline
-        els.append(
-            f'<line x1="{cx}" y1="50" x2="{cx}" y2="104" stroke="{SUBTLE_LINE}" '
-            f'stroke-width="0.9" stroke-dasharray="2 3"/>'
-        )
-    return els
-
-
-def _region_shapes(region: str, fill: str, stroke: str) -> list[str]:
-    """Returns SVG highlight elements for an anatomical region on Anterior (cx=75) and/or Posterior (cx=205)."""
-    af = 75.0
-    pb = 205.0
-    s: list[str] = []
-
-    def mirror_ellipse(cx: float, dx: float, y: float, rx: float, ry: float) -> None:
-        s.append(f'<ellipse cx="{cx - dx}" cy="{y}" rx="{rx}" ry="{ry}" fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>')
-        s.append(f'<ellipse cx="{cx + dx}" cy="{y}" rx="{rx}" ry="{ry}" fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>')
-
-    def mirror_rect(cx: float, dx: float, y: float, w: float, h: float, rx: float = 3.0) -> None:
-        s.append(f'<rect x="{cx - dx - w}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>')
-        s.append(f'<rect x="{cx + dx}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>')
-
-    if region == "chest":
-        mirror_ellipse(af, 9.5, 62, 8.5, 7.0)
-    elif region == "pectoralis_minor":
-        mirror_ellipse(af, 11.0, 59, 6.0, 4.5)
-    elif region == "serratus":
-        mirror_ellipse(af, 16.0, 74, 3.5, 7.0)
-    elif region == "deltoid":
-        mirror_ellipse(af, 23.0, 54, 5.5, 6.5)
-        mirror_ellipse(pb, 23.0, 54, 5.5, 6.5)
-    elif region == "anterior_deltoid":
-        mirror_ellipse(af, 22.0, 54, 5.0, 5.8)
-    elif region == "lateral_deltoid":
-        mirror_ellipse(af, 24.5, 55, 4.0, 6.0)
-        mirror_ellipse(pb, 24.5, 55, 4.0, 6.0)
-    elif region == "rear_deltoid":
-        mirror_ellipse(pb, 22.0, 55, 5.0, 5.5)
-    elif region == "rotator_cuff":
-        mirror_ellipse(pb, 16.5, 57, 6.5, 5.5)
-        mirror_ellipse(af, 19.0, 55, 4.2, 4.2)
-    elif region == "biceps":
-        mirror_ellipse(af, 26.5, 72, 4.2, 9.5)
-    elif region == "brachialis":
-        mirror_ellipse(af, 28.0, 78, 3.6, 6.5)
-    elif region == "forearm":
-        mirror_ellipse(af, 32.0, 94, 3.4, 10.5)
-        mirror_ellipse(pb, 32.0, 94, 3.4, 10.5)
-    elif region == "triceps":
-        mirror_ellipse(pb, 26.5, 72, 4.4, 10.0)
-    elif region == "traps":
-        s.append(
-            f'<polygon points="{pb},45 {pb - 18},54 {pb - 10},68 {pb},76 {pb + 10},68 {pb + 18},54" '
-            f'fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>'
-        )
-        mirror_ellipse(af, 11.0, 48, 6.0, 3.2)
-    elif region == "neck":
-        s.append(f'<rect x="{pb - 6}" y="40" width="12" height="11" rx="3" fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>')
-    elif region == "rhomboids":
-        mirror_rect(pb, 2.0, 56, 9.0, 12.0, 3.0)
-    elif region == "lats":
-        s.append(
-            f'<path d="M {pb - 18} 63 L {pb - 4} 70 L {pb - 6} 93 L {pb - 16} 87 Z" '
-            f'fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>'
-        )
-        s.append(
-            f'<path d="M {pb + 18} 63 L {pb + 4} 70 L {pb + 6} 93 L {pb + 16} 87 Z" '
-            f'fill="{fill}" stroke="{stroke}" stroke-width="1.0"/>'
-        )
-    elif region == "erector_spinae":
-        mirror_rect(pb, 1.5, 66, 4.5, 36.0, 2.0)
-    elif region == "abs":
-        for row_y in (73, 82, 91):
-            mirror_rect(af, 1.5, row_y, 5.2, 7.0, 2.0)
-    elif region == "obliques":
-        mirror_ellipse(af, 13.5, 86, 4.2, 12.5)
-    elif region == "transverse_abs":
-        s.append(f'<rect x="{af - 15}" y="78" width="30" height="22" rx="6" fill="{fill}" fill-opacity="0.78" stroke="{stroke}" stroke-width="1.0"/>')
-    elif region == "glutes":
-        mirror_ellipse(pb, 9.0, 108, 8.5, 9.0)
-    elif region == "gluteus_medius":
-        mirror_ellipse(pb, 14.0, 102, 5.5, 6.0)
-    elif region == "hip_flexors":
-        mirror_ellipse(af, 9.5, 108, 5.5, 8.0)
-    elif region == "quads":
-        mirror_ellipse(af, 11.5, 131, 6.2, 16.5)
-    elif region == "vastus_medialis":
-        mirror_ellipse(af, 7.5, 138, 4.0, 9.5)
-    elif region == "vastus_lateralis":
-        mirror_ellipse(af, 15.0, 131, 4.2, 15.0)
-    elif region == "adductors":
-        mirror_ellipse(af, 5.5, 128, 3.6, 13.5)
-    elif region == "hamstrings":
-        mirror_ellipse(pb, 11.0, 132, 6.2, 15.5)
-    elif region == "calves":
-        mirror_ellipse(pb, 10.5, 163, 4.6, 12.5)
-    elif region == "soleus":
-        mirror_ellipse(pb, 10.5, 170, 3.8, 9.0)
-    elif region == "tibialis_anterior":
-        mirror_ellipse(af, 11.0, 163, 3.6, 12.5)
-    # Joints
-    elif region == "joint_shoulder":
-        for cx in (af, pb):
-            for dx in (-22, 22):
-                s.append(f'<circle cx="{cx + dx}" cy="54" r="5.5" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>')
-    elif region == "joint_elbow":
-        for cx in (af, pb):
-            for dx in (-29, 29):
-                s.append(f'<circle cx="{cx + dx}" cy="82" r="4.5" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>')
-    elif region == "joint_wrist":
-        for cx in (af, pb):
-            for dx in (-34, 34):
-                s.append(f'<circle cx="{cx + dx}" cy="107" r="3.8" fill="{fill}" stroke="{stroke}" stroke-width="1.1"/>')
-    elif region == "joint_spine":
-        s.append(f'<rect x="{pb - 3.5}" y="48" width="7" height="58" rx="3.5" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>')
-    elif region == "joint_hip":
-        for cx in (af, pb):
-            for dx in (-12, 12):
-                s.append(f'<circle cx="{cx + dx}" cy="109" r="5.5" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>')
-    elif region == "joint_knee":
-        for cx in (af, pb):
-            for dx in (-11, 11):
-                s.append(f'<circle cx="{cx + dx}" cy="148" r="5.0" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>')
-    elif region == "joint_ankle":
-        for cx in (af, pb):
-            for dx in (-11, 11):
-                s.append(f'<circle cx="{cx + dx}" cy="181" r="4.2" fill="{fill}" stroke="{stroke}" stroke-width="1.1"/>')
-    elif region == "scapula":
-        s.append(f'<polygon points="{pb - 18},54 {pb - 5},56 {pb - 11},71" fill="{fill}" stroke="{stroke}" stroke-width="1.1"/>')
-        s.append(f'<polygon points="{pb + 18},54 {pb + 5},56 {pb + 11},71" fill="{fill}" stroke="{stroke}" stroke-width="1.1"/>')
-    return s
 
 
 def make_anatomy_svg(
@@ -226,32 +42,12 @@ def make_anatomy_svg(
     secondary_regions: list[str] | None = None,
     is_joint: bool = False,
 ) -> dict[str, Any]:
-    """Single-frame dual-view (Anterior / Posterior) anatomical SVG payload."""
-    els: list[str] = [
-        f'<rect x="1" y="1" width="278" height="208" rx="12" fill="{BG_FILL}" stroke="{BG_STROKE}" stroke-width="1.2"/>',
-        f'<line x1="140" y1="14" x2="140" y2="196" stroke="{BG_STROKE}" stroke-width="1.0" stroke-dasharray="4 4"/>',
-    ]
-    els.extend(_base_figure(75.0, is_back=False))
-    els.extend(_base_figure(205.0, is_back=True))
-    for reg in secondary_regions or []:
-        els.extend(_region_shapes(reg, SECONDARY_FILL, SECONDARY_STROKE))
-    p_fill = JOINT_FILL if is_joint else PRIMARY_FILL
-    p_stroke = "#184E4C" if is_joint else PRIMARY_STROKE
-    for reg in primary_regions:
-        els.extend(_region_shapes(reg, p_fill, p_stroke))
-    els.append(
-        f'<text x="75" y="201" font-size="10" font-weight="bold" text-anchor="middle" fill="{LABEL_INK}">ANTERIOR</text>'
+    """Single-frame dual-view (Anterior / Posterior) 89-region anatomical SVG from vulovix/body-muscles."""
+    return make_body_map_svg(
+        primary_regions=primary_regions,
+        secondary_regions=secondary_regions,
+        is_joint=is_joint,
     )
-    els.append(
-        f'<text x="205" y="201" font-size="10" font-weight="bold" text-anchor="middle" fill="{LABEL_INK}">POSTERIOR</text>'
-    )
-    svg = f'<svg viewBox="0 0 280 210" width="280" height="210">{"".join(els)}</svg>'
-    return {
-        "type": "svg_frames",
-        "width": 280,
-        "height": 210,
-        "frames": [{"svg": svg, "durationMs": 2000}],
-    }
 
 
 def make_exercise_svg(
@@ -359,6 +155,20 @@ def make_exercise_svg(
         p.append(f'<text x="76" y="201" font-size="10" font-weight="bold" text-anchor="middle" fill="{LABEL_INK}">{label}</text>')
         return p
 
+    back_only = {
+        "lats", "traps", "rhomboids", "erector_spinae", "rear_deltoid",
+        "triceps", "glutes", "gluteus_medius", "hamstrings", "calves",
+        "soleus", "rotator_cuff",
+    }
+    use_back = all(r in back_only for r in primary_regions)
+    body_map_els = render_single_view_paths(
+        primary_regions=primary_regions,
+        secondary_regions=secondary_regions,
+        use_back=use_back,
+        target_center_x=212.0,
+    )
+    view_lbl = "TARGET (BACK)" if use_back else "TARGET (FRONT)"
+
     frames = []
     for stage, note in ((0, note_start), (1, note_peak)):
         els: list[str] = [
@@ -366,43 +176,12 @@ def make_exercise_svg(
             f'<line x1="146" y1="14" x2="146" y2="196" stroke="{BG_STROKE}" stroke-width="1.0" stroke-dasharray="4 4"/>',
         ]
         els.extend(render_pose(stage))
-        # Right panel: compact body target map (choose posterior if primary is back-only, else anterior)
-        back_only = {"lats", "traps", "rhomboids", "erector_spinae", "rear_deltoid", "triceps", "glutes", "gluteus_medius", "hamstrings", "calves", "soleus", "rotator_cuff"}
-        use_back = all(r in back_only for r in primary_regions)
-        els.extend(_base_figure(212.0, is_back=use_back))
-        # Shift region coordinates from cx=75/205 to cx=212 by rendering directly in a translated group?
-        # Note: SvgFrameRenderer does not apply <g transform> to <path>, so use posterior cx=205 directly!
-        els = els[:2] + render_pose(stage) + _base_figure(205.0, is_back=use_back)
-        for reg in secondary_regions:
-            els.extend(_region_shapes_single(reg, 205.0, use_back, SECONDARY_FILL, SECONDARY_STROKE))
-        for reg in primary_regions:
-            els.extend(_region_shapes_single(reg, 205.0, use_back, PRIMARY_FILL, PRIMARY_STROKE))
-        view_lbl = "TARGET (BACK)" if use_back else "TARGET (FRONT)"
-        els.append(f'<text x="205" y="201" font-size="9.5" font-weight="bold" text-anchor="middle" fill="{LABEL_INK}">{view_lbl}</text>')
+        els.extend(body_map_els)
+        els.append(f'<text x="212" y="203" font-size="9" font-weight="bold" text-anchor="middle" fill="{LABEL_INK}">{view_lbl}</text>')
         svg = f'<svg viewBox="0 0 280 210" width="280" height="210">{"".join(els)}</svg>'
         frames.append({"svg": svg, "durationMs": 1400, "note": note})
 
     return {"type": "svg_frames", "width": 280, "height": 210, "frames": frames}
-
-
-def _region_shapes_single(region: str, cx: float, is_back: bool, fill: str, stroke: str) -> list[str]:
-    """Single-figure highlight helper centered at cx (default 205)."""
-    # Reuse _region_shapes and filter/remap by side cleanly
-    raw = _region_shapes(region, fill, stroke)
-    # Extract only shapes belonging to the requested view (af=75 -> front, pb=205 -> back)
-    if is_back:
-        return [el for el in raw if any(str(v) in el for v in ("18", "19", "20", "21", "22", "23", "24"))]
-    # For front view drawn at cx=205, shift x coordinates by +130
-    out: list[str] = []
-    for el in raw:
-        if any(f'cx="{v}' in el or f'x="{v}' in el or f'M {v}' in el for v in ("18", "19", "20", "21", "22", "23")):
-            continue
-        # Shift numeric x coordinates in simple front primitives by +130
-        def shift_attr(m: re.Match[str]) -> str:
-            return f'{m.group(1)}="{float(m.group(2)) + 130:.1f}"'
-        shifted = re.sub(r'\b(cx|x)="([-+]?\d+(?:\.\d+)?)"', shift_attr, el)
-        out.append(shifted)
-    return out
 
 
 def make_movement_svg(kind: str) -> dict[str, Any]:
