@@ -377,9 +377,9 @@ internal fun LibraryBookContextMenuOverlay(
                         .fillMaxWidth()
                         .onGloballyPositioned { coords ->
                             val rect = coords.boundsInRoot()
-                            if (rect.width > 0f && rect.height > 0f &&
-                                (targetPreviewBoundsInRoot == null || (!isClosing && progress.value >= 0.999f))
-                            ) {
+                            // Placed before graphicsLayer so boundsInRoot() is always the true resting slot,
+                            // keeping alignment exact when a non-floating bottom bar hides after Frame 0.
+                            if (rect.width > 0f && rect.height > 0f && !isClosing) {
                                 targetPreviewBoundsInRoot = rect
                             }
                         }.graphicsLayer {
@@ -436,8 +436,12 @@ internal fun LibraryBookContextMenuOverlay(
                                     .size(width = PREVIEW_COVER_WIDTH_DP.dp, height = PREVIEW_COVER_HEIGHT_DP.dp)
                                     .onGloballyPositioned { coords ->
                                         val rect = coords.boundsInRoot()
+                                        // Grid/Spine previewCard stays at identity transform (translation=0, scale=1),
+                                        // so updating live keeps the hero cover locked inside the card when the
+                                        // non-floating bottom bar hides or inline collections expand.
                                         if (rect.width > 0f && rect.height > 0f &&
-                                            (targetCoverBoundsInRoot == null || (!isClosing && progress.value >= 0.999f))
+                                            !isClosing &&
+                                            (!isListMorph || targetCoverBoundsInRoot == null)
                                         ) {
                                             targetCoverBoundsInRoot = rect
                                         }
