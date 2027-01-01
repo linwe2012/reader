@@ -95,33 +95,40 @@ internal fun DictionaryEntryBrowserContent(
 ) {
     val context = LocalContext.current
     var query by remember(target) { mutableStateOf("") }
+    var browseLimit by remember(target, query) { mutableStateOf(DICT_BROWSE_LIMIT) }
     var customResults by remember(target) { mutableStateOf<List<DictionaryMatch>>(emptyList()) }
     var externalResults by remember(target) { mutableStateOf<List<ExternalEntryPreview>>(emptyList()) }
+    var hasMore by remember(target, query) { mutableStateOf(false) }
     var isLoading by remember(target) { mutableStateOf(false) }
 
-    LaunchedEffect(target, query, languageTag) {
-        if (query.isNotBlank()) delay(SEARCH_DEBOUNCE_MS)
+    LaunchedEffect(target, query, languageTag, browseLimit) {
+        if (query.isNotBlank() && browseLimit == DICT_BROWSE_LIMIT) delay(SEARCH_DEBOUNCE_MS)
+        val fetchLimit = browseLimit + 1
         when (target) {
             is DictionaryBrowseTarget.CustomPack -> {
-                customResults =
+                val fetched =
                     CustomDictionaryStore.browseEntries(
                         packId = target.pack.packId,
                         query = query,
                         languageTag = languageTag,
-                        limit = DICT_BROWSE_LIMIT,
+                        limit = fetchLimit,
                     )
+                hasMore = fetched.size > browseLimit
+                customResults = if (hasMore) fetched.take(browseLimit) else fetched
                 externalResults = emptyList()
                 isLoading = false
             }
             is DictionaryBrowseTarget.ExternalDict -> {
                 isLoading = true
-                externalResults =
+                val fetched =
                     ExternalDictionaryStore.browseEntries(
                         context = context,
                         dictionaryId = target.dict.id,
                         query = query,
-                        limit = DICT_BROWSE_LIMIT,
+                        limit = fetchLimit,
                     )
+                hasMore = fetched.size > browseLimit
+                externalResults = if (hasMore) fetched.take(browseLimit) else fetched
                 customResults = emptyList()
                 isLoading = false
             }
@@ -129,7 +136,6 @@ internal fun DictionaryEntryBrowserContent(
     }
 
     val totalCount = customResults.size + externalResults.size
-    val isCapped = totalCount >= DICT_BROWSE_LIMIT
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -148,8 +154,8 @@ internal fun DictionaryEntryBrowserContent(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             val countText =
-                if (isCapped) {
-                    stringResource(UiR.string.dict_browse_count_capped, DICT_BROWSE_LIMIT)
+                if (hasMore) {
+                    stringResource(UiR.string.dict_browse_count_capped, totalCount)
                 } else {
                     stringResource(UiR.string.dict_browse_count, totalCount)
                 }
@@ -189,19 +195,18 @@ internal fun DictionaryEntryBrowserContent(
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 if (customResults.isNotEmpty()) {
-                    item(key = "custom-card-top") {
-                        QuietGroupCard(chrome = chrome) {
-                            customResults.forEachIndexed { index, match ->
-                                if (index > 0) QuietHairlineDivider(chrome)
-                                CustomEntryPreviewRow(
-                                    match = match,
-                                    languageTag = languageTag,
-                                    badgeText = match.pack.resolveCategory(match.entry.category, languageTag),
-                                    chrome = chrome,
-                                    onClick = { onSelectEntry(DictionarySelectedEntry.CustomMatch(match)) },
-                                )
-                            }
-                        }
+                    itemsIndexed(
+                        items = customResults,
+                        key = { idx, match -> "${match.pack.packId}:${match.entry.id}:$idx" },
+                    ) { index, match ->
+                        if (index > 0) QuietHairlineDivider(chrome)
+                        CustomEntryPreviewRow(
+                            match = match,
+                            languageTag = languageTag,
+                            badgeText = match.pack.resolveCategory(match.entry.category, languageTag),
+                            chrome = chrome,
+                            onClick = { onSelectEntry(DictionarySelectedEntry.CustomMatch(match)) },
+                        )
                     }
                 } else {
                     itemsIndexed(
@@ -219,6 +224,29 @@ internal fun DictionaryEntryBrowserContent(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp)),
                         )
+                    }
+                }
+                if (hasMore) {
+                    item(key = "load-more-footer") {
+                        QuietHairlineDivider(chrome)
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .quietCardRowHighlight(
+                                        chrome = chrome,
+                                        onClick = { browseLimit += DICT_BROWSE_LIMIT },
+                                    ).padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.dict_browse_load_more),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = chrome.accent,
+                            )
+                        }
                     }
                 }
             }

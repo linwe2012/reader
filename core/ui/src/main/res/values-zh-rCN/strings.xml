@@ -1048,6 +1048,7 @@
     <string name="dict_search_no_results">未找到匹配的词条</string>
     <string name="dict_browse_count">共 %1$d 条</string>
     <string name="dict_browse_count_capped">显示前 %1$d 条</string>
+    <string name="dict_browse_load_more">加载更多</string>
     <string name="dict_browse_empty">暂无可显示的词条</string>
     <string name="dict_entry_loading">正在加载词条…</string>
     <string name="dict_entry_not_found">无法读取词条内容</string>

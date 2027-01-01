@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import re
 import sys
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from strength_anatomy_extra_entries import build_extra_entries  # noqa: E402
 from anatomy_svg_lib import (  # noqa: E402
     BG_FILL,
     BG_STROKE,
@@ -492,11 +494,11 @@ def build_entries() -> list[dict[str, Any]]:
             ["glutes"], ["hamstrings"],
         ),
         entry_muscle(
-            "gluteus_medius", "Gluteus Medius & Minimus", "臀中肌与臀小肌", "中殿筋・小殿筋", "lateral glutes",
-            ["gluteus medius", "gluteus minimus", "glute medius", "臀中肌", "臀小肌", "中殿筋", "小殿筋"],
-            "Fan-shaped muscles on the upper outer hip that abduct the thigh and keep the pelvis level during single-leg movements like lunges and step-ups.",
-            "位于髋部外上方的扇形肌群，负责大腿外展并在弓步、登阶等单腿动作中保持骨盆水平稳定。",
-            "股関節外上部の筋群。股関節外転を担い、ランジやステップアップなど片脚動作で骨盤を水平に保ちます。",
+            "gluteus_medius", "Gluteus Medius", "臀中肌", "中殿筋", "lateral hip abductor",
+            ["gluteus medius", "glute medius", "lateral glutes", "臀中肌", "中殿筋"],
+            "Fan-shaped muscle on the upper outer pelvis inserting onto the greater trochanter that abducts the thigh and keeps the pelvis level during single-leg movements like lunges and step-ups.",
+            "位于髋部外上方的扇形肌，止于股骨大转子，负责大腿外展并在弓步、登阶等单腿动作中保持骨盆水平稳定。",
+            "骨盤外側から大転子に付着する扇状の筋。股関節外転を担い、ランジやステップアップなど片脚動作で骨盤を水平に保ちます。",
             ["gluteus_medius"], ["glutes"],
         ),
         entry_muscle(
@@ -1131,7 +1133,69 @@ def build_entries() -> list[dict[str, Any]]:
             "ATPは筋収縮の直接エネルギー源であり、骨格筋や肝臓のグリコーゲンが高強度セット中のATP再合成を支えます。",
         ),
     ]
-    return entries
+    extra_entries = build_extra_entries(
+        entry_muscle=entry_muscle,
+        entry_exercise=entry_exercise,
+        entry_term=entry_term,
+        make_movement_svg=make_movement_svg,
+    )
+    # De-lump: whenever a dedicated extra entry owns an alias, strip it from
+    # any broader parent entry in the base list so every term resolves cleanly.
+    claimed_by_extra = {
+        a.strip().lower()
+        for e in extra_entries
+        for a in e["aliases"]
+        if a.strip()
+    }
+    for base_entry in entries:
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for alias in base_entry["aliases"]:
+            norm = alias.strip().lower()
+            if not norm or norm in seen or norm in claimed_by_extra:
+                continue
+            seen.add(norm)
+            deduped.append(alias)
+        base_entry["aliases"] = deduped
+    for extra_entry in extra_entries:
+        deduped = []
+        seen = set()
+        for alias in extra_entry["aliases"]:
+            norm = alias.strip().lower()
+            if not norm or norm in seen:
+                continue
+            seen.add(norm)
+            deduped.append(alias)
+        extra_entry["aliases"] = deduped
+    return entries + extra_entries
+
+
+def validate_entries(entries: list[dict[str, Any]], categories: dict[str, Any]) -> None:
+    """Fail fast on duplicate IDs, alias collisions, missing fields, or unknown categories."""
+    seen_ids: set[str] = set()
+    seen_aliases: dict[str, str] = {}
+    errors: list[str] = []
+    for e in entries:
+        eid = e["id"]
+        if eid in seen_ids:
+            errors.append(f"Duplicate entry id: {eid}")
+        seen_ids.add(eid)
+        if e["category"] not in categories:
+            errors.append(f"Unknown category '{e['category']}' on entry {eid}")
+        for lang in ("en", "zh", "ja"):
+            if not e["title"].get(lang, "").strip():
+                errors.append(f"Empty title[{lang}] on entry {eid}")
+            if not e["summary"].get(lang, "").strip():
+                errors.append(f"Empty summary[{lang}] on entry {eid}")
+        if not e["aliases"]:
+            errors.append(f"No aliases left on entry {eid}")
+        for alias in e["aliases"]:
+            norm = alias.strip().lower()
+            if norm in seen_aliases and seen_aliases[norm] != eid:
+                errors.append(f"Alias collision '{norm}': {seen_aliases[norm]} vs {eid}")
+            seen_aliases[norm] = eid
+    if errors:
+        raise ValueError("Dictionary validation failed:\n" + "\n".join(errors))
 
 
 def verify_against_epub(epub_path: Path, entries: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1166,9 +1230,27 @@ def main() -> None:
         type=Path,
         default=Path("docs/dictionaries/strength_anatomy_dictionary.json"),
     )
+    parser.add_argument(
+        "--gz-out",
+        type=Path,
+        default=Path("feature/reader/src/main/assets/dictionaries/strength_anatomy_dictionary.json.gz"),
+    )
     args = parser.parse_args()
 
+    categories = {
+        "Muscles": {"en": "Muscles", "zh": "肌肉", "ja": "筋肉"},
+        "Joints": {"en": "Joints", "zh": "关节", "ja": "関節"},
+        "Bones & Landmarks": {"en": "Bones & Landmarks", "zh": "骨骼与标志", "ja": "骨・ランドマーク"},
+        "Anatomy": {"en": "Anatomy", "zh": "解剖", "ja": "解剖"},
+        "Biomechanics": {"en": "Biomechanics", "zh": "运动力学", "ja": "生体力学"},
+        "Exercises": {"en": "Exercises", "zh": "训练动作", "ja": "種目"},
+        "Training Science": {"en": "Training Science", "zh": "训练科学", "ja": "トレーニング科学"},
+        "Physiology": {"en": "Physiology", "zh": "生理学", "ja": "生理学"},
+        "Nutrition": {"en": "Nutrition", "zh": "营养与代谢", "ja": "栄養・代謝"},
+        "Recovery": {"en": "Recovery", "zh": "恢复", "ja": "回復"},
+    }
     entries = build_entries()
+    validate_entries(entries, categories)
     stats = verify_against_epub(args.epub, entries)
 
     pack = {
@@ -1181,22 +1263,18 @@ def main() -> None:
         },
         "domain": "anatomy-fitness",
         "priority": 18,
-        "categories": {
-            "Muscles": {"en": "Muscles", "zh": "肌肉", "ja": "筋肉"},
-            "Joints": {"en": "Joints", "zh": "关节", "ja": "関節"},
-            "Anatomy": {"en": "Anatomy", "zh": "解剖", "ja": "解剖"},
-            "Biomechanics": {"en": "Biomechanics", "zh": "运动力学", "ja": "生体力学"},
-            "Exercises": {"en": "Exercises", "zh": "训练动作", "ja": "種目"},
-            "Training Science": {"en": "Training Science", "zh": "训练科学", "ja": "トレーニング科学"},
-            "Physiology": {"en": "Physiology", "zh": "生理学", "ja": "生理学"},
-            "Recovery": {"en": "Recovery", "zh": "恢复", "ja": "回復"},
-        },
+        "categories": categories,
         "entries": entries,
     }
 
+    payload = json.dumps(pack, ensure_ascii=False, indent=2) + "\n"
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(pack, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {len(entries)} entries to {args.out} | coverage={stats}")
+    args.out.write_text(payload, encoding="utf-8")
+    if args.gz_out:
+        args.gz_out.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.GzipFile(filename=args.out.name, mode="wb", fileobj=args.gz_out.open("wb"), compresslevel=9, mtime=0) as gz:
+            gz.write(payload.encode("utf-8"))
+    print(f"Wrote {len(entries)} entries to {args.out} and {args.gz_out} | coverage={stats}")
 
 
 if __name__ == "__main__":
