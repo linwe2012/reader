@@ -3,16 +3,25 @@ package com.linleon.reader.feature.library
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -20,22 +29,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -47,7 +62,6 @@ import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
-import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
@@ -79,6 +93,7 @@ private data class PreviewEntry(
  * (reusing the actual [BookGridCard] and [BookListRow] composables),
  * library display & cover appearance controls, and home bottom-bar configuration.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibrarySettingsScreen(
     settings: ReaderSettings,
@@ -89,6 +104,7 @@ fun LibrarySettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val spacing = LocalReaderSpacing.current
+    val localDensity = LocalDensity.current
     val chrome =
         QuietReaderPalettes.deriveChrome(
             bg = MaterialTheme.colorScheme.background,
@@ -237,62 +253,39 @@ fun LibrarySettingsScreen(
             }
         }
 
-    Scaffold(
-        modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ReaderTopBar(
-                title = stringResource(UiR.string.settings_library_and_nav),
-                onTitleClick = onBack,
-                navigationIcon = {
-                    ReaderBackButton(onClick = onBack) {
-                        Icon(
-                            Lucide.ArrowLeft,
-                            contentDescription = stringResource(UiR.string.action_back),
-                            tint = chrome.ink,
-                        )
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
+    val scrollState = rememberScrollState()
+    val topBarHeightPx = with(localDensity) { LIBRARY_TOP_BAR_HEIGHT_DP.toPx() }
+    val separatorThresholdPx = with(localDensity) { LIBRARY_SEPARATOR_REVEAL_SCROLL_DP.toPx() }
+    val scrollPx = scrollState.value.toFloat()
+    val titleScrollOffsetPx = scrollPx.coerceAtMost(topBarHeightPx)
+    val dockFraction = (scrollPx / topBarHeightPx).coerceIn(0f, 1f)
+    val titleAlpha = (1f - dockFraction * 1.35f).coerceIn(0f, 1f)
+    val separatorAlpha = (scrollPx / separatorThresholdPx).coerceIn(0f, 1f)
+    val topBarSpacerDp = with(localDensity) { (topBarHeightPx - titleScrollOffsetPx).coerceAtLeast(0f).toDp() }
+    val previewHeight = lerp(LIBRARY_PREVIEW_EXPANDED_HEIGHT_DP, LIBRARY_PREVIEW_DOCKED_HEIGHT_DP, dockFraction)
+    val defaultExpandedStagePx =
+        with(localDensity) { (LIBRARY_PREVIEW_EXPANDED_HEIGHT_DP + spacing.sm * 2 + 28.dp).roundToPx() }
+    var expandedStageHeightPx by remember { mutableIntStateOf(defaultExpandedStagePx) }
+    val expandedStageHeightDp = with(localDensity) { expandedStageHeightPx.toDp() }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(chrome.bg),
+    ) {
+        // Layer 1: Scrollable controls gliding underneath the sticky preview stage
         Column(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .navigationBarsPadding()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = spacing.md),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            QuietGroupCard(chrome = chrome) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(UiR.string.library_settings_live_preview),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = chrome.inkMuted,
-                    )
-                    Text(
-                        text = previewStatusSummary,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = chrome.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                RealBookshelfPreview(
-                    entries = previewEntries,
-                    viewMode = previewViewMode,
-                    gridColumns = previewGridCols,
-                    visuals = activeVisuals,
-                    settings = settings,
-                    chrome = chrome,
-                )
-            }
+            Spacer(Modifier.height(LIBRARY_TOP_BAR_HEIGHT_DP + expandedStageHeightDp))
 
             SettingsSectionLabel(stringResource(UiR.string.library_settings_display_section), chrome)
             QuietGroupCard(chrome = chrome) {
@@ -744,6 +737,130 @@ fun LibrarySettingsScreen(
             }
             Spacer(Modifier.height(spacing.lg))
         }
+
+        // Layer 2: Sticky live preview stage that docks to the top as the title bar scrolls away
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility)
+                        .background(chrome.bg),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(topBarSpacerDp)
+                        .background(chrome.bg),
+            )
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .background(chrome.bg)
+                        .onSizeChanged { size ->
+                            if (scrollState.value == 0 && size.height > 0) {
+                                expandedStageHeightPx = size.height
+                            }
+                        }.padding(
+                            horizontal = spacing.md,
+                            vertical = lerp(spacing.sm, spacing.xs, dockFraction),
+                        ),
+            ) {
+                RealBookshelfPreview(
+                    entries = previewEntries,
+                    viewMode = previewViewMode,
+                    gridColumns = previewGridCols,
+                    visuals = activeVisuals,
+                    settings = settings,
+                    chrome = chrome,
+                    previewHeight = previewHeight,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(UiR.string.library_settings_live_preview),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = chrome.inkMuted,
+                    )
+                    Text(
+                        text = previewStatusSummary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = chrome.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        chrome.bg.copy(alpha = 0.90f * separatorAlpha),
+                                        chrome.bg.copy(alpha = 0f),
+                                    ),
+                            ),
+                        ),
+            )
+        }
+
+        // Layer 3: Top bar — title and back button scroll up & fade out as the preview docks
+        if (titleAlpha > 0.01f) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                        .height(LIBRARY_TOP_BAR_HEIGHT_DP)
+                        .graphicsLayer {
+                            translationY = -titleScrollOffsetPx
+                            alpha = titleAlpha
+                        },
+            ) {
+                ReaderBackButton(
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.CenterStart),
+                ) {
+                    Icon(
+                        imageVector = Lucide.ArrowLeft,
+                        contentDescription = stringResource(UiR.string.action_back),
+                        tint = chrome.ink,
+                    )
+                }
+                Text(
+                    text = stringResource(UiR.string.settings_library_and_nav),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = chrome.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 60.dp, end = 20.dp)
+                            .clickable(
+                                enabled = titleAlpha > 0.05f,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBack,
+                            ).padding(vertical = 10.dp),
+                )
+            }
+        }
     }
 }
 
@@ -755,78 +872,92 @@ private fun RealBookshelfPreview(
     visuals: LibraryCardVisuals,
     settings: ReaderSettings,
     chrome: QuietChromeTokens,
+    previewHeight: Dp = LIBRARY_PREVIEW_EXPANDED_HEIGHT_DP,
 ) {
     val spacing = LocalReaderSpacing.current
     val shelfShape = RoundedCornerShape(14.dp)
+    val contentScale = (previewHeight / LIBRARY_PREVIEW_EXPANDED_HEIGHT_DP).coerceIn(0.65f, 1f)
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .height(LIVE_PREVIEW_HEIGHT_DP.dp)
+                .height(previewHeight)
                 .clip(shelfShape)
-                .background(MaterialTheme.colorScheme.background)
+                .background(chrome.surface)
                 .border(1.dp, chrome.borderSubtle, shelfShape)
-                .padding(10.dp),
+                .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        when (viewMode) {
-            LibraryViewMode.GRID -> {
-                val visible = entries.take(gridColumns.coerceIn(2, 4))
-                val gap = if (gridColumns >= 3) spacing.xs else spacing.sm
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    visible.forEach { entry ->
-                        BookGridCard(
-                            book = entry.book,
-                            visuals = visuals,
-                            progress = if (visuals.showProgress) entry.progress else null,
-                            compactGrid = gridColumns >= 3,
-                            onClick = {},
-                            onLongClick = {},
-                            modifier = Modifier.weight(1f),
-                        )
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .requiredHeight(LIBRARY_PREVIEW_EXPANDED_HEIGHT_DP - 20.dp)
+                    .graphicsLayer {
+                        scaleX = contentScale
+                        scaleY = contentScale
+                    },
+            contentAlignment = Alignment.Center,
+        ) {
+            when (viewMode) {
+                LibraryViewMode.GRID -> {
+                    val visible = entries.take(gridColumns.coerceIn(2, 4))
+                    val gap = if (gridColumns >= 3) spacing.xs else spacing.sm
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        visible.forEach { entry ->
+                            BookGridCard(
+                                book = entry.book,
+                                visuals = visuals,
+                                progress = if (visuals.showProgress) entry.progress else null,
+                                compactGrid = gridColumns >= 3,
+                                onClick = {},
+                                onLongClick = {},
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
-            }
-            LibraryViewMode.LIST -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    entries.take(2).forEach { entry ->
-                        BookListRow(
-                            book = entry.book,
-                            visuals = visuals,
-                            progress = if (visuals.showProgress) entry.progress else null,
-                            onClick = {},
-                            onLongClick = {},
-                        )
+                LibraryViewMode.LIST -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        entries.take(2).forEach { entry ->
+                            BookListRow(
+                                book = entry.book,
+                                visuals = visuals,
+                                progress = if (visuals.showProgress) entry.progress else null,
+                                onClick = {},
+                                onLongClick = {},
+                            )
+                        }
                     }
                 }
-            }
-            LibraryViewMode.SPINE_SHELF -> {
-                val progressMap = entries.associate { it.book.id.value to it.progress }
-                val sampleBookmarkCounts =
-                    entries.withIndex().associate { (idx, entry) ->
-                        entry.book.id.value to
-                            when (idx) {
-                                0 -> 1
-                                1 -> 0
-                                2 -> 3
-                                else -> 2
-                            }
-                    }
-                BookshelfSpinePreviewRow(
-                    books = entries.map { it.book },
-                    bookProgressMap = progressMap,
-                    bookmarkCounts = sampleBookmarkCounts,
-                    spineWidth = settings.librarySpineWidth,
-                    showRibbons = settings.librarySpineShowRibbons,
-                    showFormat = settings.librarySpineShowFormat,
-                    showProgress = settings.librarySpineShowProgress,
-                )
+                LibraryViewMode.SPINE_SHELF -> {
+                    val progressMap = entries.associate { it.book.id.value to it.progress }
+                    val sampleBookmarkCounts =
+                        entries.withIndex().associate { (idx, entry) ->
+                            entry.book.id.value to
+                                when (idx) {
+                                    0 -> 1
+                                    1 -> 0
+                                    2 -> 3
+                                    else -> 2
+                                }
+                        }
+                    BookshelfSpinePreviewRow(
+                        books = entries.map { it.book },
+                        bookProgressMap = progressMap,
+                        bookmarkCounts = sampleBookmarkCounts,
+                        spineWidth = settings.librarySpineWidth,
+                        showRibbons = settings.librarySpineShowRibbons,
+                        showFormat = settings.librarySpineShowFormat,
+                        showProgress = settings.librarySpineShowProgress,
+                    )
+                }
             }
         }
     }
@@ -835,7 +966,10 @@ private fun RealBookshelfPreview(
 private const val COVER_RADIUS_SHARP = 2
 private const val COVER_RADIUS_SOFT = 10
 private const val COVER_RADIUS_ROUNDED = 16
-private const val LIVE_PREVIEW_HEIGHT_DP = 328
+private val LIBRARY_TOP_BAR_HEIGHT_DP = 56.dp
+private val LIBRARY_PREVIEW_EXPANDED_HEIGHT_DP = 300.dp
+private val LIBRARY_PREVIEW_DOCKED_HEIGHT_DP = 216.dp
+private val LIBRARY_SEPARATOR_REVEAL_SCROLL_DP = 28.dp
 
 @Composable
 internal fun rememberSystemAnimatorDurationScale(): Float {
