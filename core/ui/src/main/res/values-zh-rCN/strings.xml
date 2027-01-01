@@ -1062,7 +1062,7 @@
     <string name="reader_float_lighting_title">左侧边缘悬浮亮度条</string>
     <string name="reader_float_lighting_sub">随阅读界面显示竖向自动 / 亮度 / 极暗 / 护眼模式控制条</string>
     <string name="reader_hide_notification_bar">隐藏通知栏</string>
-    <string name="reader_hide_notification_bar_sub">即使打开菜单也保持顶部状态栏和通知栏隐藏</string>
+    <string name="reader_hide_notification_bar_sub">阅读时隐藏顶部状态栏和通知栏（打开菜单时显示）</string>
     <string name="reader_hide_navigation_bar">隐藏导航栏</string>
     <string name="reader_hide_navigation_bar_sub">阅读时隐藏系统底部导航栏</string>
     <string name="theme_texture_add_bg_cd">添加背景图片</string>

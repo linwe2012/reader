@@ -3732,9 +3732,9 @@ class MainActivity : AppCompatActivity() {
                 )
                 return@LaunchedEffect
             }
-            val hideStatusBar = state.focusModeEnabled || state.settings.hideReaderStatusBar
+            val hideStatusBar = !state.showOverlay && (state.focusModeEnabled || state.settings.hideReaderStatusBar)
             val hideNavBar = state.focusModeEnabled || state.settings.hideReaderNavigationBar
-            val immersive = hideStatusBar || hideNavBar
+            val immersive = state.focusModeEnabled || state.settings.hideReaderStatusBar || state.settings.hideReaderNavigationBar
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val cutoutMode =
                     if (immersive) {

@@ -1048,7 +1048,7 @@
     <string name="reader_float_lighting_title">Iluminación flotante en el borde izquierdo</string>
     <string name="reader_float_lighting_sub">Muestra un control vertical (Auto, brillo, atenuación extra, modo noche) con la interfaz de lectura</string>
     <string name="reader_hide_notification_bar">Ocultar barra de notificaciones</string>
-    <string name="reader_hide_notification_bar_sub">Mantener oculta la barra de estado superior incluso con los controles abiertos</string>
+    <string name="reader_hide_notification_bar_sub">Ocultar la barra de estado superior al leer (se muestra al abrir los controles)</string>
     <string name="reader_hide_navigation_bar">Ocultar barra de navegación</string>
     <string name="reader_hide_navigation_bar_sub">Ocultar la barra de navegación del sistema al leer</string>
     <string name="theme_texture_add_bg_cd">Añadir imagen de fondo</string>

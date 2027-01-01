@@ -1056,7 +1056,7 @@
     <string name="reader_float_lighting_title">左端に明るさバーをフロート表示</string>
     <string name="reader_float_lighting_sub">読書UIと一緒に縦型の自動 / 明るさ / 極暗 / ナイトモードコントロールを表示します</string>
     <string name="reader_hide_notification_bar">通知バーを隠す</string>
-    <string name="reader_hide_notification_bar_sub">メニュー表示中でも上部のステータス/通知バーを非表示に保ちます</string>
+    <string name="reader_hide_notification_bar_sub">読書中は上部のステータス/通知バーを非表示にします（メニュー表示時は表示）</string>
     <string name="reader_hide_navigation_bar">ナビゲーションバーを隠す</string>
     <string name="reader_hide_navigation_bar_sub">読書中にシステムナビゲーションバーを非表示にします</string>
     <string name="theme_texture_add_bg_cd">背景画像を追加</string>
