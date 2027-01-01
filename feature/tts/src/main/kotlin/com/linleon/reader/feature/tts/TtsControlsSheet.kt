@@ -80,6 +80,7 @@ import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
+import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.Volume2
 import com.linleon.reader.core.ui.components.LocalInsideLiquidGlass
 import com.linleon.reader.core.ui.components.LocalInsideQuietGlassSurface
@@ -101,7 +102,9 @@ import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.model.BookCharacterVoice
 import com.linleon.reader.model.ReaderSettings
+import com.linleon.reader.model.TtsDialogueConfig
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlaybackState
 import com.linleon.reader.model.TtsPlayerGlassStyle
@@ -157,6 +160,13 @@ fun TtsDrawerContent(
     onSetTtsLiquidGlassCornerRadiusDp: ((Float) -> Unit)? = null,
     aiDialogueEnabled: Boolean = false,
     onSetAiDialogueEnabled: ((Boolean) -> Unit)? = null,
+    bookCast: List<BookCharacterVoice> = state.bookCast,
+    isScanningCast: Boolean = state.isScanningCast,
+    dialogueConfig: TtsDialogueConfig? = null,
+    onUpdateBookCharacter: ((BookCharacterVoice) -> Unit)? = null,
+    onRemoveBookCharacter: ((String) -> Unit)? = null,
+    onRescanBookCast: (() -> Unit)? = null,
+    onClearBookCast: (() -> Unit)? = null,
     onOpenTtsSettings: (() -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
@@ -205,6 +215,27 @@ fun TtsDrawerContent(
             )
         }
     var showVoicePicker by remember { mutableStateOf(false) }
+    var showCastDialog by remember { mutableStateOf(false) }
+
+    if (showCastDialog && onUpdateBookCharacter != null) {
+        TtsBookCastDialog(
+            title = stringResource(UiR.string.tts_ai_cast_title),
+            cast = bookCast,
+            availableVoices = state.availableVoices,
+            selectedLanguageTag = state.selectedLanguageTag,
+            chrome = chrome,
+            dialogueConfig = dialogueConfig,
+            isScanning = isScanningCast,
+            canRescan = aiDialogueEnabled && state.totalSentences > 0 && onRescanBookCast != null,
+            onUpdateCharacter = onUpdateBookCharacter,
+            onRemoveCharacter = { name -> onRemoveBookCharacter?.invoke(name) },
+            onRescan = onRescanBookCast,
+            onClearCast = onClearBookCast,
+            onPreviewVoice = onPreviewVoice,
+            onStopPreview = onStopPreview,
+            onDismiss = { showCastDialog = false },
+        )
+    }
 
     if (showVoicePicker) {
         TtsVoicePickerDialog(
@@ -506,6 +537,60 @@ fun TtsDrawerContent(
                 chrome = chrome,
                 fullBleedInCard = false,
             )
+            if ((aiDialogueEnabled || bookCast.isNotEmpty()) && onUpdateBookCharacter != null) {
+                val castSubtitle =
+                    when {
+                        isScanningCast -> stringResource(UiR.string.tts_ai_cast_scanning)
+                        bookCast.isEmpty() -> stringResource(UiR.string.tts_ai_cast_empty_row)
+                        else -> {
+                            val countLabel = stringResource(UiR.string.tts_ai_cast_count, bookCast.size)
+                            val namesPreview = bookCast.take(3).joinToString(", ") { it.canonicalName }
+                            "$countLabel · $namesPreview"
+                        }
+                    }
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .quietPressHighlight(
+                                chrome = chrome,
+                                onClick = { showCastDialog = true },
+                                cornerRadius = 12.dp,
+                                bleedHorizontal = 6.dp,
+                                bleedVertical = 4.dp,
+                            ).padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Lucide.Users,
+                        contentDescription = null,
+                        tint = if (bookCast.isNotEmpty() || isScanningCast) chrome.accent else chrome.inkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(UiR.string.tts_ai_cast_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text = castSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isScanningCast) chrome.accent else chrome.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Lucide.ChevronRight,
+                        contentDescription = null,
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
         if (
             onSetTtsPlayerGlassStyle != null ||
@@ -1246,6 +1331,13 @@ fun TtsControlsSheet(
     onSetTtsLiquidGlassCornerRadiusDp: ((Float) -> Unit)? = null,
     aiDialogueEnabled: Boolean = false,
     onSetAiDialogueEnabled: ((Boolean) -> Unit)? = null,
+    bookCast: List<BookCharacterVoice> = state.bookCast,
+    isScanningCast: Boolean = state.isScanningCast,
+    dialogueConfig: TtsDialogueConfig? = null,
+    onUpdateBookCharacter: ((BookCharacterVoice) -> Unit)? = null,
+    onRemoveBookCharacter: ((String) -> Unit)? = null,
+    onRescanBookCast: (() -> Unit)? = null,
+    onClearBookCast: (() -> Unit)? = null,
     onOpenTtsSettings: (() -> Unit)? = null,
     onSetAndroidEngine: (String?) -> Unit = {},
     onPreviewVoice: ((String) -> Unit)? = null,
@@ -1384,6 +1476,13 @@ fun TtsControlsSheet(
                 onSetTtsLiquidGlassCornerRadiusDp = onSetTtsLiquidGlassCornerRadiusDp,
                 aiDialogueEnabled = aiDialogueEnabled,
                 onSetAiDialogueEnabled = onSetAiDialogueEnabled,
+                bookCast = bookCast,
+                isScanningCast = isScanningCast,
+                dialogueConfig = dialogueConfig,
+                onUpdateBookCharacter = onUpdateBookCharacter,
+                onRemoveBookCharacter = onRemoveBookCharacter,
+                onRescanBookCast = onRescanBookCast,
+                onClearBookCast = onClearBookCast,
                 onOpenTtsSettings = onOpenTtsSettings,
                 onSetAndroidEngine = onSetAndroidEngine,
                 onPreviewVoice = onPreviewVoice,

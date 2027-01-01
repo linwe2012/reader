@@ -108,6 +108,8 @@ data class TtsUiState(
     val sentenceIndex: Int = 0,
     val totalSentences: Int = 0,
     val activeSpeakerLabel: String? = null,
+    val bookCast: List<BookCharacterVoice> = emptyList(),
+    val isScanningCast: Boolean = false,
     val downloadingPackId: String? = null,
     val downloadingPackProgress: Float? = null,
     val cloudAudioCacheBytes: Long = 0L,

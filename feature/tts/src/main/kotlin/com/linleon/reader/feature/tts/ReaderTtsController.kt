@@ -6,6 +6,7 @@ import com.linleon.reader.feature.tts.engine.OfflineVoicePackManager
 import com.linleon.reader.feature.tts.engine.OpenAiCompatibleTtsEngine
 import com.linleon.reader.feature.tts.engine.SpeechSynthesisEngine
 import com.linleon.reader.feature.tts.service.TtsServiceRegistry
+import com.linleon.reader.model.BookCharacterVoice
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.CachedQuoteAttribution
 import com.linleon.reader.model.DialogueBatchItem
@@ -153,6 +154,7 @@ class ReaderTtsController(
         stop()
         this.sentences = sentences
         val clamped = if (sentences.isEmpty()) 0 else startIndex.coerceIn(0, sentences.lastIndex)
+        val savedCast = dialogueStore?.getCast(bookId).orEmpty()
         _state.update {
             it.copy(
                 bookId = bookId,
@@ -164,6 +166,8 @@ class ReaderTtsController(
                 activeWordEnd = null,
                 sentenceIndex = clamped,
                 totalSentences = sentences.size,
+                bookCast = savedCast,
+                isScanningCast = false,
                 errorMessage = null,
             )
         }
@@ -253,6 +257,7 @@ class ReaderTtsController(
                 sentenceIndex = 0,
                 totalSentences = 0,
                 activeSpeakerLabel = null,
+                isScanningCast = false,
                 sleepTimerRemainingMinutes = null,
                 errorMessage = null,
             )
@@ -428,7 +433,7 @@ class ReaderTtsController(
             castScanJob?.cancel()
             castScanJob = null
             inFlightDialogueHashes.clear()
-            _state.update { it.copy(activeSpeakerLabel = null) }
+            _state.update { it.copy(activeSpeakerLabel = null, isScanningCast = false) }
         } else if ((!previous.enabled || previous.backend != config.backend || previous.modelId != config.modelId) &&
             sentences.isNotEmpty() &&
             (_state.value.playbackState == TtsPlaybackState.PLAYING || _state.value.playbackState == TtsPlaybackState.BUFFERING)
@@ -444,10 +449,42 @@ class ReaderTtsController(
         if (bookId != null) {
             autoCastScannedBooks.remove(bookId.value)
             store.clearBook(bookId)
+            if (_state.value.bookId == bookId) {
+                _state.update { it.copy(bookCast = emptyList(), isScanningCast = false) }
+            }
         } else {
             autoCastScannedBooks.clear()
             store.clearAll()
+            _state.update { it.copy(bookCast = emptyList(), isScanningCast = false) }
         }
+    }
+
+    override fun getBookCast(bookId: BookId): List<BookCharacterVoice> = dialogueStore?.getCast(bookId).orEmpty()
+
+    override fun updateBookCharacter(
+        bookId: BookId,
+        character: BookCharacterVoice,
+    ) {
+        val store = dialogueStore ?: return
+        val updated = store.updateCharacter(bookId, character)
+        if (_state.value.bookId == bookId) {
+            _state.update { it.copy(bookCast = updated) }
+        }
+    }
+
+    override fun removeBookCharacter(
+        bookId: BookId,
+        canonicalName: String,
+    ) {
+        val store = dialogueStore ?: return
+        val updated = store.removeCharacter(bookId, canonicalName)
+        if (_state.value.bookId == bookId) {
+            _state.update { it.copy(bookCast = updated) }
+        }
+    }
+
+    override fun rescanBookCast() {
+        scheduleAutoCastIfNeeded(force = true)
     }
 
     override fun refreshVoices() {
@@ -987,13 +1024,16 @@ class ReaderTtsController(
                             )
                         }
                     if (result.success && result.attributions.isNotEmpty()) {
-                        withContext(Dispatchers.IO) {
-                            store.recordBatchResults(
-                                bookId = bookId,
-                                items = itemsToAnalyze.filter { it.quotes.isNotEmpty() },
-                                attributions = result.attributions,
-                            )
-                        }
+                        val updatedCast =
+                            withContext(Dispatchers.IO) {
+                                store.recordBatchResults(
+                                    bookId = bookId,
+                                    items = itemsToAnalyze.filter { it.quotes.isNotEmpty() },
+                                    attributions = result.attributions,
+                                )
+                                store.getCast(bookId)
+                            }
+                        _state.update { if (it.bookId == bookId) it.copy(bookCast = updatedCast) else it }
                     }
                 } finally {
                     inFlightDialogueHashes.removeAll(targetHashes.toSet())
@@ -1113,17 +1153,25 @@ class ReaderTtsController(
         prefetchNextAudio(sentenceIndex + 1)
     }
 
-    private fun scheduleAutoCastIfNeeded() {
+    private fun scheduleAutoCastIfNeeded(force: Boolean = false) {
         val advisor = dialogueAdvisor ?: return
         val store = dialogueStore ?: return
         val config = dialogueConfig
         if (!config.enabled || config.backend == LocalAiBackend.OFF) return
         val bookId = _state.value.bookId ?: return
-        if (castScanJob?.isActive == true) return
-        if (bookId.value in autoCastScannedBooks) return
-        if (store.getCast(bookId).isNotEmpty()) {
-            autoCastScannedBooks += bookId.value
-            return
+        if (force) {
+            castScanJob?.cancel()
+            castScanJob = null
+            autoCastScannedBooks.remove(bookId.value)
+        } else {
+            if (castScanJob?.isActive == true) return
+            if (bookId.value in autoCastScannedBooks) return
+            val existing = store.getCast(bookId)
+            if (existing.isNotEmpty()) {
+                autoCastScannedBooks += bookId.value
+                _state.update { if (it.bookId == bookId) it.copy(bookCast = existing) else it }
+                return
+            }
         }
         val snapshotSentences = sentences.toList()
         if (snapshotSentences.isEmpty()) return
@@ -1131,33 +1179,45 @@ class ReaderTtsController(
         val availableVoices = _state.value.availableVoices
         val narratorVoiceId = _state.value.selectedVoiceId
         autoCastScannedBooks += bookId.value
+        _state.update { if (it.bookId == bookId) it.copy(isScanningCast = true) else it }
         castScanJob =
             scope.launch(Dispatchers.IO) {
-                runCatching {
-                    val evidence =
-                        BookCastHarvester.harvestCastEvidence(
-                            sentences = snapshotSentences,
-                            fallbackLanguageTag = fallbackLang,
-                        )
-                    if (evidence.dialogueSnippets.isEmpty() && evidence.candidates.isEmpty()) return@runCatching
-                    val result =
-                        advisor.profileBookCast(
-                            dialogueSnippets = evidence.dialogueSnippets,
-                            candidates = evidence.candidates,
-                            languageHint = evidence.languageHint,
-                            backendOverride = config.backend,
-                            modelIdOverride = config.modelId,
-                        )
-                    if (result.success && result.profiles.isNotEmpty()) {
-                        val matched =
-                            BookCastHarvester.matchVoicesForCast(
-                                profiles = result.profiles,
-                                availableVoices = availableVoices,
-                                preferredLanguageTag = evidence.languageHint,
-                                narratorVoiceId = narratorVoiceId,
-                                existingCast = store.getCastMap(bookId),
+                try {
+                    runCatching {
+                        val evidence =
+                            BookCastHarvester.harvestCastEvidence(
+                                sentences = snapshotSentences,
+                                fallbackLanguageTag = fallbackLang,
                             )
-                        store.mergeCastProfiles(bookId, matched)
+                        if (evidence.dialogueSnippets.isEmpty() && evidence.candidates.isEmpty()) return@runCatching
+                        val result =
+                            advisor.profileBookCast(
+                                dialogueSnippets = evidence.dialogueSnippets,
+                                candidates = evidence.candidates,
+                                languageHint = evidence.languageHint,
+                                backendOverride = config.backend,
+                                modelIdOverride = config.modelId,
+                            )
+                        if (result.success && result.profiles.isNotEmpty()) {
+                            val matched =
+                                BookCastHarvester.matchVoicesForCast(
+                                    profiles = result.profiles,
+                                    availableVoices = availableVoices,
+                                    preferredLanguageTag = evidence.languageHint,
+                                    narratorVoiceId = narratorVoiceId,
+                                    existingCast = store.getCastMap(bookId),
+                                )
+                            store.mergeCastProfiles(bookId, matched)
+                        }
+                    }
+                } finally {
+                    val latestCast = store.getCast(bookId)
+                    _state.update {
+                        if (it.bookId == bookId) {
+                            it.copy(bookCast = latestCast, isScanningCast = false)
+                        } else {
+                            it.copy(isScanningCast = false)
+                        }
                     }
                 }
             }

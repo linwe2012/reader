@@ -73,6 +73,7 @@ import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.Users
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassBackdrop
@@ -94,6 +95,8 @@ import com.linleon.reader.core.ui.components.rememberQuietGlassBackdropState
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.model.BookCharacterVoice
+import com.linleon.reader.model.BookId
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiModelSpec
 import com.linleon.reader.model.ReaderSettings
@@ -181,6 +184,10 @@ fun TtsSettingsScreen(
     onUpdateDialogueConfig: (TtsDialogueConfig) -> Unit = {},
     onClearDialogueCache: () -> Unit = {},
     onOpenLocalAiSettings: () -> Unit = {},
+    bookCasts: List<TtsBookCastSummary> = emptyList(),
+    onUpdateBookCharacter: (BookId, BookCharacterVoice) -> Unit = { _, _ -> },
+    onRemoveBookCharacter: (BookId, String) -> Unit = { _, _ -> },
+    onClearBookCast: (BookId) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     val chrome =
@@ -221,6 +228,7 @@ fun TtsSettingsScreen(
     val isBuffering = state.playbackState == TtsPlaybackState.BUFFERING
     var showVoicePicker by remember { mutableStateOf(false) }
     var editingVoiceSlot by remember { mutableStateOf<TtsVoiceSlot?>(null) }
+    var inspectingBookCastId by remember { mutableStateOf<BookId?>(null) }
     var dialogueCacheCleared by remember { mutableStateOf(false) }
 
     if (showVoicePicker) {
@@ -266,6 +274,30 @@ fun TtsSettingsScreen(
             onStopPreview = null,
             onDismiss = { editingVoiceSlot = null },
         )
+    }
+    inspectingBookCastId?.let { targetBookId ->
+        val targetSummary = bookCasts.firstOrNull { it.bookId == targetBookId }
+        if (targetSummary != null) {
+            TtsBookCastDialog(
+                title = targetSummary.bookTitle,
+                cast = targetSummary.cast,
+                availableVoices = state.availableVoices,
+                selectedLanguageTag = state.selectedLanguageTag,
+                chrome = chrome,
+                dialogueConfig = dialogueConfig,
+                onUpdateCharacter = { updated -> onUpdateBookCharacter(targetBookId, updated) },
+                onRemoveCharacter = { name -> onRemoveBookCharacter(targetBookId, name) },
+                onClearCast = {
+                    onClearBookCast(targetBookId)
+                    inspectingBookCastId = null
+                },
+                onPreviewVoice = onPreviewVoice,
+                onStopPreview = onStopPreview,
+                onDismiss = { inspectingBookCastId = null },
+            )
+        } else {
+            inspectingBookCastId = null
+        }
     }
 
     Scaffold(
@@ -470,10 +502,12 @@ fun TtsSettingsScreen(
                 config = dialogueConfig,
                 installedAiModels = installedAiModels,
                 formattedVoices = formattedVoices,
+                bookCasts = bookCasts,
                 cacheCleared = dialogueCacheCleared,
                 chrome = chrome,
                 onUpdateConfig = onUpdateDialogueConfig,
                 onPickVoiceSlot = { slot -> editingVoiceSlot = slot },
+                onOpenBookCast = { bookId -> inspectingBookCastId = bookId },
                 onClearCache = {
                     onClearDialogueCache()
                     dialogueCacheCleared = true
@@ -850,10 +884,12 @@ private fun TtsAiDialogueCard(
     config: TtsDialogueConfig,
     installedAiModels: List<LocalAiModelSpec>,
     formattedVoices: List<FormattedTtsVoice>,
+    bookCasts: List<TtsBookCastSummary>,
     cacheCleared: Boolean,
     chrome: QuietChromeTokens,
     onUpdateConfig: (TtsDialogueConfig) -> Unit,
     onPickVoiceSlot: (TtsVoiceSlot) -> Unit,
+    onOpenBookCast: (BookId) -> Unit,
     onClearCache: () -> Unit,
     onOpenLocalAiSettings: () -> Unit,
 ) {
@@ -1026,6 +1062,71 @@ private fun TtsAiDialogueCard(
                             modifier = Modifier.size(18.dp),
                             tint = chrome.inkMuted,
                         )
+                    }
+                }
+
+                QuietHairlineDivider(chrome)
+                Text(
+                    text = stringResource(UiR.string.tts_ai_cast_saved_books_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.ink,
+                )
+                if (bookCasts.isEmpty()) {
+                    Text(
+                        text = stringResource(UiR.string.tts_ai_cast_saved_books_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
+                } else {
+                    for (summary in bookCasts) {
+                        val namesPreview = summary.cast.take(3).joinToString(", ") { it.canonicalName }
+                        val countLabel = stringResource(UiR.string.tts_ai_cast_count, summary.cast.size)
+                        val subtitleText =
+                            if (namesPreview.isNotBlank()) {
+                                "$countLabel · $namesPreview"
+                            } else {
+                                countLabel
+                            }
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .quietPressHighlight(
+                                        chrome = chrome,
+                                        onClick = { onOpenBookCast(summary.bookId) },
+                                        cornerRadius = 12.dp,
+                                        bleedHorizontal = 6.dp,
+                                        bleedVertical = 4.dp,
+                                    ).padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            TtsQuietIconBadge(Lucide.Users, chrome)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = summary.bookTitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = chrome.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                Lucide.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = chrome.inkMuted,
+                            )
+                        }
                     }
                 }
 

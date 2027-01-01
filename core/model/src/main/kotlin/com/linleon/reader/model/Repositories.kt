@@ -249,6 +249,20 @@ interface TtsController {
 
     fun clearBookDialogueCache(bookId: BookId? = null) = Unit
 
+    fun getBookCast(bookId: BookId): List<BookCharacterVoice> = emptyList()
+
+    fun updateBookCharacter(
+        bookId: BookId,
+        character: BookCharacterVoice,
+    ) = Unit
+
+    fun removeBookCharacter(
+        bookId: BookId,
+        canonicalName: String,
+    ) = Unit
+
+    fun rescanBookCast() = Unit
+
     fun refreshVoices() = Unit
 
     fun previewVoice(sampleText: String) = Unit

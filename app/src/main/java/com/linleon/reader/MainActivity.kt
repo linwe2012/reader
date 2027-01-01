@@ -164,6 +164,7 @@ import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.feature.sources.SourcesScreen
 import com.linleon.reader.feature.sources.SourcesScreenCallbacks
 import com.linleon.reader.feature.sources.SourcesViewModel
+import com.linleon.reader.feature.tts.TtsBookCastSummary
 import com.linleon.reader.feature.tts.TtsControlsSheet
 import com.linleon.reader.feature.tts.TtsDrawerContent
 import com.linleon.reader.feature.tts.TtsSettingsScreen
@@ -2854,6 +2855,28 @@ class MainActivity : AppCompatActivity() {
 
                                 composable(ROUTE_TTS_SETTINGS) {
                                     val ttsState by ttsController.state.collectAsStateWithLifecycle(initialValue = TtsUiState())
+                                    val allBooks by bookRepository.observeBooks().collectAsStateWithLifecycle(
+                                        initialValue = emptyList(),
+                                    )
+                                    var castRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                                    var bookCasts by remember { mutableStateOf<List<TtsBookCastSummary>>(emptyList()) }
+                                    LaunchedEffect(allBooks, castRevision, ttsState.bookCast) {
+                                        bookCasts =
+                                            withContext(Dispatchers.IO) {
+                                                allBooks.mapNotNull { book ->
+                                                    val cast = ttsController.getBookCast(book.id)
+                                                    if (cast.isNotEmpty()) {
+                                                        TtsBookCastSummary(
+                                                            bookId = book.id,
+                                                            bookTitle = book.effectiveTitle,
+                                                            cast = cast,
+                                                        )
+                                                    } else {
+                                                        null
+                                                    }
+                                                }
+                                            }
+                                    }
                                     val modelStates by localAiModelManager.modelStates.collectAsStateWithLifecycle(
                                         initialValue = preloadedAiModelStates,
                                     )
@@ -3112,7 +3135,23 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                         },
-                                        onClearDialogueCache = { ttsController.clearBookDialogueCache(null) },
+                                        onClearDialogueCache = {
+                                            ttsController.clearBookDialogueCache(null)
+                                            castRevision++
+                                        },
+                                        bookCasts = bookCasts,
+                                        onUpdateBookCharacter = { targetBookId, character ->
+                                            ttsController.updateBookCharacter(targetBookId, character)
+                                            castRevision++
+                                        },
+                                        onRemoveBookCharacter = { targetBookId, canonicalName ->
+                                            ttsController.removeBookCharacter(targetBookId, canonicalName)
+                                            castRevision++
+                                        },
+                                        onClearBookCast = { targetBookId ->
+                                            ttsController.clearBookDialogueCache(targetBookId)
+                                            castRevision++
+                                        },
                                         onOpenLocalAiSettings = { navController.navigate(ROUTE_LOCAL_AI_SETTINGS) },
                                         onOpenSystemTtsSettings = {
                                             runCatching {
@@ -3714,6 +3753,20 @@ class MainActivity : AppCompatActivity() {
         val openedPub by readerViewModel.openedPublication.collectAsStateWithLifecycle()
         val ttsState by ttsController.state.collectAsStateWithLifecycle(initialValue = TtsUiState())
         var showTtsSheet by remember { mutableStateOf(false) }
+        var readerCastRevision by remember(bookId) { androidx.compose.runtime.mutableIntStateOf(0) }
+        var readerBookCast by remember(bookId) {
+            mutableStateOf<List<com.linleon.reader.model.BookCharacterVoice>>(emptyList())
+        }
+        LaunchedEffect(bookId, readerCastRevision, ttsState.bookId, ttsState.bookCast) {
+            readerBookCast =
+                if (ttsState.bookId == bookId) {
+                    ttsState.bookCast
+                } else {
+                    withContext(Dispatchers.IO) {
+                        ttsController.getBookCast(bookId)
+                    }
+                }
+        }
 
         activeNavigatorController = navigatorController
         activeTextNavigatorController = textNavigatorController
@@ -4036,6 +4089,24 @@ class MainActivity : AppCompatActivity() {
                         onSetAiDialogueEnabled = { enabled ->
                             readerViewModel.updateSettings { it.copy(ttsAiDialogueEnabled = enabled) }
                         },
+                        bookCast = readerBookCast,
+                        isScanningCast = ttsState.bookId == bookId && ttsState.isScanningCast,
+                        dialogueConfig = state.settings.toTtsDialogueConfig(),
+                        onUpdateBookCharacter = { character ->
+                            ttsController.updateBookCharacter(bookId, character)
+                            readerCastRevision++
+                        },
+                        onRemoveBookCharacter = { canonicalName ->
+                            ttsController.removeBookCharacter(bookId, canonicalName)
+                            readerCastRevision++
+                        },
+                        onRescanBookCast = {
+                            ttsController.rescanBookCast()
+                        },
+                        onClearBookCast = {
+                            ttsController.clearBookDialogueCache(bookId)
+                            readerCastRevision++
+                        },
                         onOpenTtsSettings = {
                             navController.navigate(ROUTE_TTS_SETTINGS)
                         },
@@ -4300,6 +4371,24 @@ class MainActivity : AppCompatActivity() {
                         aiDialogueEnabled = state.settings.ttsAiDialogueEnabled,
                         onSetAiDialogueEnabled = { enabled ->
                             readerViewModel.updateSettings { it.copy(ttsAiDialogueEnabled = enabled) }
+                        },
+                        bookCast = readerBookCast,
+                        isScanningCast = ttsState.bookId == bookId && ttsState.isScanningCast,
+                        dialogueConfig = state.settings.toTtsDialogueConfig(),
+                        onUpdateBookCharacter = { character ->
+                            ttsController.updateBookCharacter(bookId, character)
+                            readerCastRevision++
+                        },
+                        onRemoveBookCharacter = { canonicalName ->
+                            ttsController.removeBookCharacter(bookId, canonicalName)
+                            readerCastRevision++
+                        },
+                        onRescanBookCast = {
+                            ttsController.rescanBookCast()
+                        },
+                        onClearBookCast = {
+                            ttsController.clearBookDialogueCache(bookId)
+                            readerCastRevision++
                         },
                         onOpenTtsSettings = {
                             showTtsSheet = false

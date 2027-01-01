@@ -96,6 +96,62 @@ class BookDialogueStore(
         }
     }
 
+    fun updateCharacter(
+        bookId: BookId,
+        character: BookCharacterVoice,
+    ): List<BookCharacterVoice> =
+        synchronized(lock) {
+            val cache = ensureLoadedLocked(bookId)
+            val canonical = DialogueSegmenter.normalizeSpeakerName(character.canonicalName)
+            if (canonical.isEmpty()) return cache.cast.values.toList()
+            val key = canonical.lowercase(Locale.ROOT)
+            val sanitized =
+                character.copy(
+                    canonicalName = canonical,
+                    pitchBias = character.pitchBias.coerceIn(-0.2f, 0.2f),
+                    assignedVoiceId = character.assignedVoiceId?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            cache.cast[key] = sanitized
+            for ((hash, list) in cache.sentences) {
+                var changed = false
+                val updatedList =
+                    list.map { attr ->
+                        val matches =
+                            attr.speakerName.equals(canonical, ignoreCase = true) ||
+                                sanitized.aliases.any { it.equals(attr.speakerName, ignoreCase = true) }
+                        if (matches && (attr.slot != sanitized.slot || attr.gender != sanitized.gender)) {
+                            changed = true
+                            attr.copy(
+                                speakerName = canonical,
+                                gender = sanitized.gender,
+                                slot = sanitized.slot,
+                            )
+                        } else {
+                            attr
+                        }
+                    }
+                if (changed) {
+                    cache.sentences[hash] = updatedList
+                }
+            }
+            persistLocked(bookId, cache)
+            cache.cast.values.toList()
+        }
+
+    fun removeCharacter(
+        bookId: BookId,
+        canonicalName: String,
+    ): List<BookCharacterVoice> =
+        synchronized(lock) {
+            val cache = ensureLoadedLocked(bookId)
+            val normalized = DialogueSegmenter.normalizeSpeakerName(canonicalName)
+            val key = normalized.lowercase(Locale.ROOT)
+            if (key.isNotEmpty() && cache.cast.remove(key) != null) {
+                persistLocked(bookId, cache)
+            }
+            cache.cast.values.toList()
+        }
+
     fun recordBatchResults(
         bookId: BookId,
         items: List<DialogueBatchItem>,
