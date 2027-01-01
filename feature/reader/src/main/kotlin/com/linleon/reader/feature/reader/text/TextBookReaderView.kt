@@ -761,12 +761,14 @@ fun TextBookReaderView(
     onPageTurnActiveChanged: ((Boolean) -> Unit)? = null,
     pageIndexState: com.linleon.reader.model.BookPageIndexState? = null,
     isBackgroundPaginationRunning: Boolean = false,
+    paginationLiveProgress: com.linleon.reader.model.PaginationLiveProgress =
+        com.linleon.reader.model.PaginationLiveProgress(),
     currentChapterIndex: Int = 0,
     chapterLocalPageIndex: Int = 0,
     currentChapterStartLine: Int = -1,
     onBackgroundPaginationGeometryChanged: ((com.linleon.reader.feature.reader.pagination.PaginationGeometry) -> Unit)? = null,
-    onPaginationStatusClick: (() -> Unit)? = null,
 ) {
+    var showPaginationStatusDialog by remember { mutableStateOf(false) }
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
     SideEffect {
         if (isStageSettled) stageHasSettled[0] = true
@@ -2306,7 +2308,7 @@ fun TextBookReaderView(
                                     PageIndexIndicator.NONE
                                 },
                             pageIndexProgress = footerPageState.indexProgress,
-                            onPageIndexClick = onPaginationStatusClick,
+                            onPageIndexClick = { showPaginationStatusDialog = true },
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -2824,6 +2826,19 @@ fun TextBookReaderView(
                             },
                 )
             }
+        }
+        if (showPaginationStatusDialog) {
+            val activeTitle =
+                if (paginationLiveProgress.activeChapterIndex >= 0) {
+                    analyzedBook.tocItems.getOrNull(paginationLiveProgress.activeChapterIndex)?.title.orEmpty()
+                } else {
+                    ""
+                }
+            com.linleon.reader.feature.reader.pagination.PaginationStatusDialog(
+                progress = paginationLiveProgress,
+                activeChapterTitle = activeTitle,
+                onDismiss = { showPaginationStatusDialog = false },
+            )
         }
         activeFootnotePreview?.let { active ->
             val localLeft = active.anchorRectInRoot.left - readerRootOrigin.x
@@ -5482,6 +5497,7 @@ internal suspend fun paginateBlocksForViewport(
                                 index = block.index * 100 + subIdx,
                                 text = remaining,
                                 spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + remaining.length),
+                                typography = withoutFirstLineIndent(block),
                                 layoutGroup = blockGroup?.copy(isFirstInGroup = false),
                             )
                         }
@@ -5511,6 +5527,7 @@ internal suspend fun paginateBlocksForViewport(
                                 index = block.index * 100 + subIdx,
                                 text = head,
                                 spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + head.length),
+                                typography = if (subIdx == 0) block.typography else withoutFirstLineIndent(block),
                                 layoutGroup =
                                     blockGroup?.copy(
                                         isFirstInGroup = blockGroup.isFirstInGroup && subIdx == 0,
@@ -5535,6 +5552,7 @@ internal suspend fun paginateBlocksForViewport(
                                 index = block.index * 100 + subIdx,
                                 text = remaining,
                                 spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + remaining.length),
+                                typography = if (subIdx == 0) block.typography else withoutFirstLineIndent(block),
                                 layoutGroup = blockGroup?.copy(isFirstInGroup = blockGroup.isFirstInGroup && subIdx == 0),
                             )
                         usedHeight = extraHere + totalNeededLines * effectiveLineHeightPx
@@ -5551,6 +5569,7 @@ internal suspend fun paginateBlocksForViewport(
                                     index = block.index * 100 + subIdx,
                                     text = head,
                                     spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + head.length),
+                                    typography = if (subIdx == 0) block.typography else withoutFirstLineIndent(block),
                                     layoutGroup =
                                         blockGroup?.copy(
                                             isFirstInGroup = blockGroup.isFirstInGroup && subIdx == 0,
@@ -5678,12 +5697,23 @@ private fun rebaseIrSpans(
     return out
 }
 
+private fun withoutFirstLineIndent(block: TextBlock.Paragraph): IrTypographyRecord? {
+    val typo = block.typography ?: return null
+    return typo.copy(
+        presentFlags = typo.presentFlags or IrTypographyFlags.TEXT_INDENT,
+        textIndent = com.linleon.reader.model.IrCssLength.ZERO,
+    )
+}
+
 private fun visualCharWidth(ch: Char): Double =
     when {
         ch.code in 0x2E80..0x9FFF || ch.code in 0xFF00..0xFFEF || ch.code in 0x3000..0x303F -> 1.0
-        ch == ' ' || ch == '\t' -> 0.35
-        ch.code in 0x21..0x7E -> 0.54
-        else -> 0.85
+        ch == ' ' || ch == '\t' -> 0.26
+        ch in "ilftjrI.,;:'!|()`" -> 0.27
+        ch in "mwMW@%" -> 0.78
+        ch in 'A'..'Z' -> 0.62
+        ch.code in 0x21..0x7E -> 0.45
+        else -> 0.80
     }
 
 private fun isCjkBreakableChar(ch: Char): Boolean {
