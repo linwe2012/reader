@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader.lookup.custom
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietMaterialRole
@@ -51,6 +53,7 @@ import com.linleon.reader.feature.reader.lookup.mdict.InstalledExternalDictionar
 import com.linleon.reader.model.CustomDictionaryRegistry
 import com.linleon.reader.model.DictionaryMatch
 import com.linleon.reader.model.DictionaryPackSummary
+import com.linleon.reader.model.resolveDictionaryPackLanguage
 import kotlinx.coroutines.delay
 import com.linleon.reader.core.ui.R as UiR
 
@@ -91,6 +94,9 @@ internal fun DictionaryEntryBrowserContent(
     languageTag: String,
     chrome: QuietChromeTokens,
     modifier: Modifier = Modifier,
+    dictionaryPackLanguages: Map<String, String> = emptyMap(),
+    preferredDefinitionLanguage: String = "",
+    onSetDictionaryPackLanguage: ((packId: String, langCode: String) -> Unit)? = null,
     onSelectEntry: (DictionarySelectedEntry) -> Unit,
 ) {
     val context = LocalContext.current
@@ -100,8 +106,20 @@ internal fun DictionaryEntryBrowserContent(
     var externalResults by remember(target) { mutableStateOf<List<ExternalEntryPreview>>(emptyList()) }
     var hasMore by remember(target, query) { mutableStateOf(false) }
     var isLoading by remember(target) { mutableStateOf(false) }
+    val effectiveLanguageTag =
+        when (target) {
+            is DictionaryBrowseTarget.CustomPack ->
+                resolveDictionaryPackLanguage(
+                    packId = target.pack.packId,
+                    supportedLanguages = target.pack.supportedLanguages,
+                    packLanguages = dictionaryPackLanguages,
+                    preferredDefinitionLanguage = preferredDefinitionLanguage,
+                    interfaceLanguageTag = languageTag,
+                )
+            is DictionaryBrowseTarget.ExternalDict -> languageTag
+        }
 
-    LaunchedEffect(target, query, languageTag, browseLimit) {
+    LaunchedEffect(target, query, effectiveLanguageTag, browseLimit) {
         if (query.isNotBlank() && browseLimit == DICT_BROWSE_LIMIT) delay(SEARCH_DEBOUNCE_MS)
         val fetchLimit = browseLimit + 1
         when (target) {
@@ -110,7 +128,7 @@ internal fun DictionaryEntryBrowserContent(
                     CustomDictionaryStore.browseEntries(
                         packId = target.pack.packId,
                         query = query,
-                        languageTag = languageTag,
+                        languageTag = effectiveLanguageTag,
                         limit = fetchLimit,
                     )
                 hasMore = fetched.size > browseLimit
@@ -147,6 +165,33 @@ internal fun DictionaryEntryBrowserContent(
             placeholder = stringResource(UiR.string.dict_browse_search_placeholder),
             chrome = chrome,
         )
+
+        if (target is DictionaryBrowseTarget.CustomPack &&
+            target.pack.supportedLanguages.size > 1 &&
+            onSetDictionaryPackLanguage != null
+        ) {
+            val currentOverride = dictionaryPackLanguages[target.pack.packId].orEmpty().trim().lowercase()
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                QuietChoicePill(
+                    label = stringResource(UiR.string.label_auto),
+                    selected = currentOverride.isEmpty(),
+                    chrome = chrome,
+                    onClick = { onSetDictionaryPackLanguage(target.pack.packId, "") },
+                )
+                target.pack.supportedLanguages.forEach { rawCode ->
+                    val code = rawCode.trim().lowercase().substringBefore('-')
+                    QuietChoicePill(
+                        label = formatDictionaryLanguageShortLabel(code),
+                        selected = currentOverride == code,
+                        chrome = chrome,
+                        onClick = { onSetDictionaryPackLanguage(target.pack.packId, code) },
+                    )
+                }
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -202,8 +247,8 @@ internal fun DictionaryEntryBrowserContent(
                         if (index > 0) QuietHairlineDivider(chrome)
                         CustomEntryPreviewRow(
                             match = match,
-                            languageTag = languageTag,
-                            badgeText = match.pack.resolveCategory(match.entry.category, languageTag),
+                            languageTag = effectiveLanguageTag,
+                            badgeText = match.pack.resolveCategory(match.entry.category, effectiveLanguageTag),
                             chrome = chrome,
                             onClick = { onSelectEntry(DictionarySelectedEntry.CustomMatch(match)) },
                         )
@@ -471,6 +516,9 @@ internal fun DictionaryEntryDetailDialog(
     languageTag: String,
     chrome: QuietChromeTokens,
     onDismiss: () -> Unit,
+    dictionaryPackLanguages: Map<String, String> = emptyMap(),
+    preferredDefinitionLanguage: String = "",
+    onSetDictionaryPackLanguage: ((packId: String, langCode: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     QuietModalDialog(
@@ -487,6 +535,14 @@ internal fun DictionaryEntryDetailDialog(
         ) {
             when (selected) {
                 is DictionarySelectedEntry.CustomMatch -> {
+                    val effectiveLanguageTag =
+                        resolveDictionaryPackLanguage(
+                            packId = selected.match.pack.packId,
+                            supportedLanguages = selected.match.pack.supportedLanguages(),
+                            packLanguages = dictionaryPackLanguages,
+                            preferredDefinitionLanguage = preferredDefinitionLanguage,
+                            interfaceLanguageTag = languageTag,
+                        )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -495,7 +551,7 @@ internal fun DictionaryEntryDetailDialog(
                         Text(
                             text =
                                 selected.match.pack.name
-                                    .resolve(languageTag),
+                                    .resolve(effectiveLanguageTag),
                             style = MaterialTheme.typography.labelMedium,
                             color = chrome.inkMuted,
                             maxLines = 1,
@@ -514,8 +570,12 @@ internal fun DictionaryEntryDetailDialog(
                     Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         DictionaryEntryCard(
                             match = selected.match,
-                            languageTag = languageTag,
+                            languageTag = effectiveLanguageTag,
                             autoPlay = true,
+                            onSelectLanguage =
+                                onSetDictionaryPackLanguage?.let { setter ->
+                                    { code -> setter(selected.match.pack.packId, code) }
+                                },
                         )
                     }
                 }

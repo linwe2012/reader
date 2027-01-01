@@ -629,7 +629,11 @@ class RoomAppDataBackupManager(
                 com.linleon.reader.model.ExternalDictionaryPlacementCodec
                     .encodeMap(s.externalDictionaryAppPlacements),
             ).put("preferredDefinitionLanguage", s.preferredDefinitionLanguage)
-            .put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
+            .put(
+                "dictionaryPackLanguages",
+                com.linleon.reader.model.DictionaryPackLanguageCodec
+                    .encodeMap(s.dictionaryPackLanguages),
+            ).put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
             .put("epubRenderEngineMode", s.epubRenderEngineMode.name)
             .put("bookRenderEngineModes", BookRenderEngineModeCodec.encodeMap(s.bookRenderEngineModes))
             .put("bookThemeOverrides", BookThemeOverrideCodec.encodeMap(s.bookThemeOverrides))
@@ -1126,6 +1130,11 @@ class RoomAppDataBackupManager(
                     ?: base.externalDictionaryAppPlacements,
             preferredDefinitionLanguage =
                 o.optStringOrNull("preferredDefinitionLanguage") ?: base.preferredDefinitionLanguage,
+            dictionaryPackLanguages =
+                o.optStringOrNull("dictionaryPackLanguages")?.let {
+                    com.linleon.reader.model.DictionaryPackLanguageCodec
+                        .decodeMap(it)
+                } ?: base.dictionaryPackLanguages,
             bookCoverStyles =
                 o.optStringOrNull("bookCoverStyles")?.let(BookCoverStyleCodec::decodeMap) ?: base.bookCoverStyles,
             epubRenderEngineMode = o.optEnum("epubRenderEngineMode", base.epubRenderEngineMode),

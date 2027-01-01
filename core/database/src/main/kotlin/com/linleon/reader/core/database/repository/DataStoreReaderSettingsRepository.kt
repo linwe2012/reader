@@ -661,6 +661,9 @@ class DataStoreReaderSettingsRepository(
                 ),
             preferredDefinitionLanguage =
                 prefs[KEY_PREFERRED_DEFINITION_LANGUAGE] ?: defaults.preferredDefinitionLanguage,
+            dictionaryPackLanguages =
+                com.linleon.reader.model.DictionaryPackLanguageCodec
+                    .decodeMap(prefs[KEY_DICTIONARY_PACK_LANGUAGES]),
             bookCoverStyles = BookCoverStyleCodec.decodeMap(prefs[KEY_BOOK_COVER_STYLES]),
             epubRenderEngineMode =
                 prefs[KEY_EPUB_RENDER_ENGINE_MODE]
@@ -967,6 +970,9 @@ class DataStoreReaderSettingsRepository(
             com.linleon.reader.model.ExternalDictionaryPlacementCodec
                 .encodeMap(settings.externalDictionaryAppPlacements)
         prefs[KEY_PREFERRED_DEFINITION_LANGUAGE] = settings.preferredDefinitionLanguage
+        prefs[KEY_DICTIONARY_PACK_LANGUAGES] =
+            com.linleon.reader.model.DictionaryPackLanguageCodec
+                .encodeMap(settings.dictionaryPackLanguages)
         prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
         prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
         prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
@@ -1219,6 +1225,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED = booleanPreferencesKey("external_dictionary_apps_configured")
         private val KEY_EXTERNAL_DICTIONARY_APP_PLACEMENTS = stringPreferencesKey("external_dictionary_app_placements")
         private val KEY_PREFERRED_DEFINITION_LANGUAGE = stringPreferencesKey("preferred_definition_language")
+        private val KEY_DICTIONARY_PACK_LANGUAGES = stringPreferencesKey("dictionary_pack_languages")
         private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
         private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
         private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")

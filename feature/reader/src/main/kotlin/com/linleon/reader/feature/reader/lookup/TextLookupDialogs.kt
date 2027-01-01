@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,6 +114,7 @@ import com.linleon.reader.model.DictionaryMatch
 import com.linleon.reader.model.ExternalDictionaryPlacement
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiTranslationResult
+import com.linleon.reader.model.resolveDictionaryPackLanguage
 import kotlinx.coroutines.launch
 import java.net.URLEncoder
 import java.util.Locale
@@ -143,7 +145,13 @@ enum class LookupTargetLanguage(
 
     companion object {
         fun fromCode(code: String?): LookupTargetLanguage? {
-            val norm = code?.trim()?.lowercase(Locale.ROOT)?.substringBefore('-')?.substringBefore('_').orEmpty()
+            val norm =
+                code
+                    ?.trim()
+                    ?.lowercase(Locale.ROOT)
+                    ?.substringBefore('-')
+                    ?.substringBefore('_')
+                    .orEmpty()
             return entries.firstOrNull { it.code == norm }
         }
     }
@@ -265,7 +273,12 @@ private fun languageBadgeLabel(langCode: String): String =
         "es" -> "ES"
         "fr" -> "FR"
         "en" -> "EN"
-        else -> langCode.trim().uppercase(Locale.ROOT).take(4).ifBlank { "DICT" }
+        else ->
+            langCode
+                .trim()
+                .uppercase(Locale.ROOT)
+                .take(4)
+                .ifBlank { "DICT" }
     }
 
 /**
@@ -299,6 +312,8 @@ fun TextLookupDialog(
     externalAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     onOpenDictionarySettings: (() -> Unit)? = null,
     preferredDefinitionLanguage: String = "",
+    dictionaryPackLanguages: Map<String, String> = emptyMap(),
+    onSetDictionaryPackLanguage: ((packId: String, langCode: String) -> Unit)? = null,
     sourceLanguage: String? = null,
 ) {
     val context = LocalContext.current
@@ -386,7 +401,28 @@ fun TextLookupDialog(
     var primaryTargetLanguage by remember(initialTargetLangs) {
         mutableStateOf(initialTargetLangs.first())
     }
+    var userPickedSheetLanguage by remember(initialText) { mutableStateOf(false) }
+    val localPackLangOverrides = remember(initialText) { mutableStateMapOf<String, String>() }
+    val effectivePackLanguages = dictionaryPackLanguages + localPackLangOverrides
     val activeCardLangCode = primaryTargetLanguage.code
+    val resolvePackLang: (DictionaryMatch) -> String = { match ->
+        if (userPickedSheetLanguage) {
+            activeCardLangCode
+        } else {
+            resolveDictionaryPackLanguage(
+                packId = match.pack.packId,
+                supportedLanguages = match.pack.supportedLanguages(),
+                packLanguages = effectivePackLanguages,
+                preferredDefinitionLanguage = preferredDefinitionLanguage,
+                interfaceLanguageTag = interfaceLanguage.code,
+            )
+        }
+    }
+    val handleSelectPackLanguage: (String, String) -> Unit = { packId, langCode ->
+        userPickedSheetLanguage = false
+        localPackLangOverrides[packId] = langCode
+        onSetDictionaryPackLanguage?.invoke(packId, langCode)
+    }
 
     var onlineConsent by remember(trimmedQuery) { mutableStateOf(false) }
     var resultMessage by remember(trimmedQuery) { mutableStateOf<String?>(null) }
@@ -602,6 +638,7 @@ fun TextLookupDialog(
             activeTargetLanguages = activeTargetLanguages,
             primaryTargetLanguage = primaryTargetLanguage,
             onTapTargetLanguage = { lang ->
+                userPickedSheetLanguage = true
                 primaryTargetLanguage = lang
             },
             onToggleTargetLanguage = { lang ->
@@ -614,6 +651,7 @@ fun TextLookupDialog(
                     }
                 } else {
                     activeTargetLanguages.add(lang)
+                    userPickedSheetLanguage = true
                     primaryTargetLanguage = lang
                 }
             },
@@ -651,6 +689,8 @@ fun TextLookupDialog(
             wordChips = wordChips,
             isDictionaryLoading = isDictionaryLoading,
             definitionLangCode = activeCardLangCode,
+            resolvePackLang = resolvePackLang,
+            onSelectPackLanguage = handleSelectPackLanguage,
             aiAvailability = aiAvailability,
             isAiTranslating = isAiTranslating,
             aiTranslationResult = aiTranslationResult,
@@ -687,7 +727,7 @@ fun TextLookupDialog(
                         orderedExternalHits.isNotEmpty() ->
                             orderedExternalHits.first().let { "${it.headword}\n${it.definitionText}".trim() }
                         primaryBundledMatch != null ->
-                            primaryBundledMatch.entry.summary.resolve(activeCardLangCode)
+                            primaryBundledMatch.entry.summary.resolve(resolvePackLang(primaryBundledMatch))
                         else -> trimmedQuery
                     }
                 copyToClipboard("lookup", textToCopy, copiedMsg)
@@ -759,6 +799,8 @@ private fun TabbedLookupSheetContent(
     wordChips: List<String>,
     isDictionaryLoading: Boolean,
     definitionLangCode: String,
+    resolvePackLang: (DictionaryMatch) -> String,
+    onSelectPackLanguage: (packId: String, langCode: String) -> Unit,
     aiAvailability: LocalAiAvailability?,
     isAiTranslating: Boolean,
     aiTranslationResult: LocalAiTranslationResult?,
@@ -787,7 +829,7 @@ private fun TabbedLookupSheetContent(
     val displayHeadword =
         when {
             primaryHit != null -> primaryHit.headword
-            primaryBundled != null -> primaryBundled.entry.displayTitle(definitionLangCode)
+            primaryBundled != null -> primaryBundled.entry.displayTitle(resolvePackLang(primaryBundled))
             trimmedQuery.isNotEmpty() -> trimmedQuery
             else -> stringResource(UiR.string.dictionary_and_translate)
         }
@@ -1188,6 +1230,8 @@ private fun TabbedLookupSheetContent(
                         wordChips = wordChips,
                         isDictionaryLoading = isDictionaryLoading,
                         definitionLangCode = definitionLangCode,
+                        resolvePackLang = resolvePackLang,
+                        onSelectPackLanguage = onSelectPackLanguage,
                         onQueryChange = onQueryChange,
                         onSelectCrossRef = onSelectCrossRef,
                         onOpenDictionarySettings = onOpenDictionarySettings,
@@ -1384,6 +1428,8 @@ private fun LocalDictTabContent(
     wordChips: List<String>,
     isDictionaryLoading: Boolean,
     definitionLangCode: String,
+    resolvePackLang: (DictionaryMatch) -> String,
+    onSelectPackLanguage: (packId: String, langCode: String) -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectCrossRef: (String) -> Unit,
     onOpenDictionarySettings: (() -> Unit)?,
@@ -1391,9 +1437,11 @@ private fun LocalDictTabContent(
 ) {
     // Full inline special/bundled dictionary cards (including animated Go board) in the chosen language.
     dictionaryMatches.forEach { match ->
+        val cardLangCode = resolvePackLang(match)
         DictionaryEntryCard(
             match = match,
-            languageTag = definitionLangCode,
+            languageTag = cardLangCode,
+            onSelectLanguage = { langCode -> onSelectPackLanguage(match.pack.packId, langCode) },
         )
     }
 
@@ -1415,7 +1463,7 @@ private fun LocalDictTabContent(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         for (suggested in suggestedMatches) {
-                            val suggestedLabel = suggested.entry.title.resolve(definitionLangCode)
+                            val suggestedLabel = suggested.entry.title.resolve(resolvePackLang(suggested))
                             Surface(
                                 onClick = { onQueryChange(suggested.matchedAlias) },
                                 shape = RoundedCornerShape(999.dp),

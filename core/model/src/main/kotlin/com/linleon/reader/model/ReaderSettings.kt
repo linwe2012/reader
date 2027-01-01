@@ -514,6 +514,8 @@ data class ReaderSettings(
     val externalDictionaryAppsConfigured: Boolean = false,
     val externalDictionaryAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     val preferredDefinitionLanguage: String = "",
+    /** Per-pack display language override for multi-language built-in/custom dictionaries (packId -> langCode). */
+    val dictionaryPackLanguages: Map<String, String> = emptyMap(),
     val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),
@@ -1314,4 +1316,74 @@ object ExternalDictionaryPlacementCodec {
         }
         return out
     }
+}
+
+object DictionaryPackLanguageCodec {
+    private const val RECORD_SEP = "\n"
+    private const val FIELD_SEP = "\t"
+
+    fun encodeMap(map: Map<String, String>): String =
+        map.entries
+            .mapNotNull { (packId, lang) ->
+                val cleanId = packId.replace(FIELD_SEP, "").replace(RECORD_SEP, "").trim()
+                val cleanLang =
+                    lang
+                        .replace(FIELD_SEP, "")
+                        .replace(RECORD_SEP, "")
+                        .trim()
+                        .lowercase()
+                if (cleanId.isEmpty() || cleanLang.isEmpty()) null else "$cleanId$FIELD_SEP$cleanLang"
+            }.joinToString(RECORD_SEP)
+
+    fun decodeMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (line in raw.split(RECORD_SEP)) {
+            val parts = line.split(FIELD_SEP)
+            if (parts.size < 2) continue
+            val packId = parts[0].trim()
+            val lang = parts[1].trim().lowercase()
+            if (packId.isEmpty() || lang.isEmpty()) continue
+            out[packId] = lang
+        }
+        return out
+    }
+}
+
+/**
+ * Resolves the effective display language code for a built-in/custom dictionary pack.
+ *
+ * Precedence: per-pack override -> global preferred definition language -> interface language
+ * -> first language supported by the pack.
+ */
+fun resolveDictionaryPackLanguage(
+    packId: String,
+    supportedLanguages: List<String>,
+    packLanguages: Map<String, String>,
+    preferredDefinitionLanguage: String,
+    interfaceLanguageTag: String,
+): String {
+    fun baseSubtag(raw: String): String =
+        raw
+            .trim()
+            .lowercase()
+            .substringBefore('-')
+            .substringBefore('_')
+
+    fun matchSupported(candidate: String?): String? {
+        val clean = candidate?.trim().orEmpty()
+        if (clean.isEmpty()) return null
+        val candidateBase = baseSubtag(clean)
+        if (supportedLanguages.isEmpty()) return candidateBase
+        return supportedLanguages.firstOrNull { it.equals(clean, ignoreCase = true) }
+            ?: supportedLanguages.firstOrNull { baseSubtag(it) == candidateBase }
+    }
+
+    return matchSupported(packLanguages[packId])
+        ?: matchSupported(preferredDefinitionLanguage)
+        ?: matchSupported(interfaceLanguageTag)
+        ?: supportedLanguages.firstOrNull()
+        ?: preferredDefinitionLanguage.trim().ifBlank {
+            interfaceLanguageTag.trim().ifBlank { "en" }
+        }
 }

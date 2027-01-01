@@ -74,6 +74,7 @@ import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenu
+import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
@@ -95,6 +96,7 @@ import com.linleon.reader.feature.reader.lookup.mdict.InstalledExternalDictionar
 import com.linleon.reader.model.DictionaryMatch
 import com.linleon.reader.model.DictionaryPackSummary
 import com.linleon.reader.model.ExternalDictionaryPlacement
+import com.linleon.reader.model.resolveDictionaryPackLanguage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -134,6 +136,8 @@ fun DictionarySettingsScreen(
     onSetExternalAppPlacement: ((appId: String, placement: ExternalDictionaryPlacement) -> Unit)? = null,
     preferredDefinitionLanguage: String = "",
     onSetPreferredDefinitionLanguage: ((String) -> Unit)? = null,
+    dictionaryPackLanguages: Map<String, String> = emptyMap(),
+    onSetDictionaryPackLanguage: ((packId: String, langCode: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -318,6 +322,9 @@ fun DictionarySettingsScreen(
                 target = activeBrowseTarget,
                 languageTag = languageTag,
                 chrome = chrome,
+                dictionaryPackLanguages = dictionaryPackLanguages,
+                preferredDefinitionLanguage = preferredDefinitionLanguage,
+                onSetDictionaryPackLanguage = onSetDictionaryPackLanguage,
                 onSelectEntry = { selectedEntry = it },
                 modifier =
                     Modifier
@@ -686,7 +693,15 @@ fun DictionarySettingsScreen(
                                 if (renderedRows > 0) QuietHairlineDivider(chrome)
                                 renderedRows += 1
                                 val isEnabled = pack.packId !in disabledPackIds
-                                val displayTitle = pack.name.resolve(languageTag)
+                                val effectivePackLang =
+                                    resolveDictionaryPackLanguage(
+                                        packId = pack.packId,
+                                        supportedLanguages = pack.supportedLanguages,
+                                        packLanguages = dictionaryPackLanguages,
+                                        preferredDefinitionLanguage = preferredDefinitionLanguage,
+                                        interfaceLanguageTag = languageTag,
+                                    )
+                                val displayTitle = pack.name.resolve(effectivePackLang)
                                 InstalledDictionaryRow(
                                     title = displayTitle,
                                     badgeLabel =
@@ -708,6 +723,12 @@ fun DictionarySettingsScreen(
                                     },
                                     onDelete = { pendingDelete = PendingDictionaryDelete.CustomPack(pack) },
                                     onToggle = { checked -> onTogglePackEnabled(pack.packId, checked) },
+                                    supportedLanguages = pack.supportedLanguages,
+                                    selectedLanguageCode = dictionaryPackLanguages[pack.packId].orEmpty(),
+                                    onSelectLanguage =
+                                        onSetDictionaryPackLanguage?.let { setter ->
+                                            { code -> setter(pack.packId, code) }
+                                        },
                                 )
                             }
                             externalState.installed.forEach { dict ->
@@ -959,6 +980,9 @@ fun DictionarySettingsScreen(
             languageTag = languageTag,
             chrome = chrome,
             onDismiss = { selectedEntry = null },
+            dictionaryPackLanguages = dictionaryPackLanguages,
+            preferredDefinitionLanguage = preferredDefinitionLanguage,
+            onSetDictionaryPackLanguage = onSetDictionaryPackLanguage,
         )
     }
 
@@ -1025,6 +1049,9 @@ private fun InstalledDictionaryRow(
     onDelete: () -> Unit,
     onToggle: (Boolean) -> Unit,
     languageBadge: String? = null,
+    supportedLanguages: List<String> = emptyList(),
+    selectedLanguageCode: String = "",
+    onSelectLanguage: ((String) -> Unit)? = null,
 ) {
     Row(
         modifier =
@@ -1105,6 +1132,78 @@ private fun InstalledDictionaryRow(
                     tint = chrome.inkMuted,
                     modifier = Modifier.size(16.dp),
                 )
+            }
+        }
+        if (isEnabled && supportedLanguages.size > 1 && onSelectLanguage != null) {
+            var langMenuExpanded by remember { mutableStateOf(false) }
+            val normalizedSelection = selectedLanguageCode.trim().lowercase(Locale.ROOT).substringBefore('-')
+            val pillLabel =
+                if (normalizedSelection.isEmpty()) {
+                    stringResource(UiR.string.label_auto)
+                } else {
+                    formatDictionaryLanguageShortLabel(normalizedSelection)
+                }
+            Box {
+                Row(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(chrome.accentSoft.copy(alpha = 0.7f))
+                            .border(
+                                width = 1.dp,
+                                color = chrome.accent.copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(8.dp),
+                            ).clickable { langMenuExpanded = true }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.accent,
+                        maxLines = 1,
+                    )
+                    Icon(
+                        imageVector = Lucide.ChevronDown,
+                        contentDescription = null,
+                        tint = chrome.accent,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+                QuietPopupMenu(
+                    expanded = langMenuExpanded,
+                    onDismissRequest = { langMenuExpanded = false },
+                    chrome = chrome,
+                    minWidth = 148.dp,
+                ) {
+                    val autoSelected = normalizedSelection.isEmpty()
+                    QuietPopupMenuItem(
+                        text = stringResource(UiR.string.lookup_match_interface_language),
+                        icon = if (autoSelected) Lucide.Check else Lucide.Languages,
+                        iconTint = if (autoSelected) chrome.accent else chrome.inkMuted,
+                        chrome = chrome,
+                        onClick = {
+                            langMenuExpanded = false
+                            onSelectLanguage("")
+                        },
+                    )
+                    supportedLanguages.forEach { rawCode ->
+                        val code = rawCode.trim().lowercase(Locale.ROOT).substringBefore('-')
+                        val selected = code == normalizedSelection
+                        QuietPopupMenuItem(
+                            text = formatDictionaryLanguageShortLabel(code),
+                            icon = if (selected) Lucide.Check else Lucide.Languages,
+                            iconTint = if (selected) chrome.accent else chrome.inkMuted,
+                            chrome = chrome,
+                            onClick = {
+                                langMenuExpanded = false
+                                onSelectLanguage(code)
+                            },
+                        )
+                    }
+                }
             }
         }
         QuietSoftSwitch(
@@ -1515,18 +1614,7 @@ private fun PlacementMiniGlyph(
 
 private fun formatSupportedLanguagesBadge(codes: List<String>): String? {
     if (codes.isEmpty()) return null
-    return codes.joinToString(" · ") { raw ->
-        when (raw.trim().lowercase().substringBefore('-')) {
-            "en" -> "EN"
-            "zh" -> "中文"
-            "ja" -> "日本語"
-            "fr" -> "FR"
-            "es" -> "ES"
-            "de" -> "DE"
-            "ko" -> "한국어"
-            else -> raw.uppercase(Locale.ROOT)
-        }
-    }
+    return codes.joinToString(" · ") { raw -> formatDictionaryLanguageShortLabel(raw) }
 }
 
 private fun formatSizeMb(bytes: Long): String =

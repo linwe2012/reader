@@ -3390,6 +3390,18 @@ fun ReaderScreen(
                     externalAppsConfigured = state.settings.externalDictionaryAppsConfigured,
                     externalAppPlacements = state.settings.externalDictionaryAppPlacements,
                     preferredDefinitionLanguage = state.settings.preferredDefinitionLanguage,
+                    dictionaryPackLanguages = state.settings.dictionaryPackLanguages,
+                    onSetDictionaryPackLanguage = { packId, langCode ->
+                        callbacks.onUpdateSettings { cur ->
+                            val updated = cur.dictionaryPackLanguages.toMutableMap()
+                            if (langCode.isBlank()) {
+                                updated.remove(packId)
+                            } else {
+                                updated[packId] = langCode
+                            }
+                            cur.copy(dictionaryPackLanguages = updated)
+                        }
+                    },
                     sourceLanguage =
                         openedPublication
                             ?.publication

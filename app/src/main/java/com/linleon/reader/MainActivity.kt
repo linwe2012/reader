@@ -2366,6 +2366,20 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                         },
+                                        dictionaryPackLanguages = appSettings.dictionaryPackLanguages,
+                                        onSetDictionaryPackLanguage = { packId, langCode ->
+                                            scope.launch {
+                                                settingsRepository.update { cur ->
+                                                    val updated = cur.dictionaryPackLanguages.toMutableMap()
+                                                    if (langCode.isBlank()) {
+                                                        updated.remove(packId)
+                                                    } else {
+                                                        updated[packId] = langCode
+                                                    }
+                                                    cur.copy(dictionaryPackLanguages = updated)
+                                                }
+                                            }
+                                        },
                                         onBack = { navController.popBackStack() },
                                     )
                                 }
