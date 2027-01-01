@@ -1209,7 +1209,7 @@ fun QuietGlassLensPill(
             backdrop?.takeIf { it.isCapturingVitro }?.vitroBackdrop
         }
     val styleConfig = LocalQuietGlassConfig.current
-    if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.01f) {
+    if (glassEnabled && liquidGlass && effectiveVitroBackdrop != null && policy.allowLiveRefraction && expand > 0.002f) {
         QuietGlassDiagnostics.recordLensPass()
         val lensHeightDp = styleConfig.liquidLensRefractionHeightDp.coerceIn(0f, maxRefractionHeightDp)
         val lensRefractionNorm = styleConfig.liquidLensRefraction.coerceIn(0f, 1f)
@@ -1268,8 +1268,9 @@ fun QuietGlassLensPill(
                         ).border(0.6.dp, activeRim, CircleShape),
             )
         }
-    } else {
+    } else if (lensBackdrop == null) {
         // At rest: high-contrast translucent inset pill that cushions the active icon/label over bright or dark covers.
+        // Never draw the opaque rest pill when lensBackdrop was explicitly provided for a floating clear-lens overlay.
         val restFill =
             if (isBackdropDark) {
                 val base =

@@ -1,6 +1,7 @@
 package com.linleon.reader.core.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -145,7 +146,7 @@ fun QuietFloatingNavPillBar(
                     dragSpeedSlotsPerSec = 0f
                 }
             }
-            // Damped elastic settle bounce triggered right as the pill arrives and stops at its target tab.
+            // Gentle damped settle pulse triggered only after a drag/tab move finishes (never snaps sharply backwards)
             val settleWiggle = remember { Animatable(0f) }
             var wasDragging by remember { mutableStateOf(false) }
             var prevSelectedIndex by remember { mutableIntStateOf(selectedIndex) }
@@ -158,29 +159,39 @@ fun QuietFloatingNavPillBar(
                     settleWiggle.snapTo(0f)
                 } else if (!glassPolicy.reduceMotion && wiggle > 0.01f && hasSelection && (dragEnded || tabChanged)) {
                     val destIndex = clampedSelectedIndex.toFloat()
-                    snapshotFlow { abs(animatedIndex - destIndex) }.first { it < 0.14f }
-                    val impulse = (0.06f + 0.10f * wiggle).coerceAtMost(0.16f)
-                    val bounceDamping = (0.42f - 0.12f * wiggle).coerceIn(0.28f, 0.45f)
-                    settleWiggle.snapTo(-impulse)
+                    snapshotFlow { abs(animatedIndex - destIndex) }.first { it < 0.18f }
+                    val impulse = (0.03f + 0.05f * wiggle).coerceAtMost(0.08f)
+                    val bounceDamping = (0.58f - 0.10f * wiggle).coerceIn(0.46f, 0.62f)
+                    settleWiggle.animateTo(
+                        targetValue = -impulse,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
+                    )
                     settleWiggle.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(dampingRatio = bounceDamping, stiffness = 240f),
+                        animationSpec = spring(dampingRatio = bounceDamping, stiffness = 170f),
                     )
                 }
             }
             val showIndicator = hasSelection || isDragging
             val travelDistance = if (showIndicator) abs(animatedIndex - targetIndex) else 0f
-            val isLensActive = showIndicator && (isBarPressed || isDragging || travelDistance > 0.04f)
+            // Begin shrinking slightly earlier as the pill approaches its target tab so the ending decelerates smoothly.
+            val isLensActive = showIndicator && (isBarPressed || isDragging || travelDistance > 0.12f)
             val lensExpand by animateFloatAsState(
                 targetValue = if (isLensActive) 1f else 0f,
                 animationSpec =
-                    if (glassPolicy.reduceMotion) {
-                        snap()
-                    } else {
-                        spring(
-                            dampingRatio = expandDamping,
-                            stiffness = 300f,
-                        )
+                    when {
+                        glassPolicy.reduceMotion -> snap()
+                        // Expand: responsive bouncy lift. Collapse: critically damped slow ease-out tail (no overshoot/cutoff).
+                        isLensActive ->
+                            spring(
+                                dampingRatio = expandDamping,
+                                stiffness = 300f,
+                            )
+                        else ->
+                            spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = 150f,
+                            )
                     },
                 label = "floating_pill_lens_expand",
             )
@@ -245,7 +256,7 @@ fun QuietFloatingNavPillBar(
                             .fillMaxWidth()
                             .captureQuietGlassLensBackdrop(
                                 barLensBackdrop,
-                                enabled = useTopLens && (isLensActive || lensExpand > 0.01f),
+                                enabled = useTopLens && (isLensActive || lensExpand > 0.002f),
                             ),
                 ) {
                     val useThemeNavAppearance = !LocalQuietGlassConfig.current.shouldNavBarUseAdaptiveAppearance()
@@ -366,9 +377,10 @@ fun QuietFloatingNavPillBar(
 
                 // Active clear Liquid Glass lens floating ABOVE the captured bar & icons during press/drag/slide.
                 // Sized via requiredSize (never graphicsLayer scale) so the captured backdrop stays 1:1 unstretched.
-                if (useTopLens && lensExpand > 0.01f) {
+                if (useTopLens && lensExpand > 0.002f) {
                     val lensHeight = barHeight * lensScaleY
                     val lensWidth = maxOf(slotWidth * lensScaleX, lensHeight)
+                    val lensAlpha = (lensExpand / 0.15f).coerceIn(0f, 1f)
                     Box(
                         modifier =
                             Modifier
@@ -382,7 +394,10 @@ fun QuietFloatingNavPillBar(
                             isBackdropDark = isBackdropDark,
                             expandProgress = lensExpand,
                             lensBackdrop = barLensBackdrop,
-                            modifier = Modifier.requiredSize(width = lensWidth, height = lensHeight),
+                            modifier =
+                                Modifier
+                                    .requiredSize(width = lensWidth, height = lensHeight)
+                                    .graphicsLayer { alpha = lensAlpha },
                         )
                     }
                 }
