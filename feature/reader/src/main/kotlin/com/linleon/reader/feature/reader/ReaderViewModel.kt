@@ -2519,14 +2519,26 @@ class ReaderViewModel(
                 "opened=${_openedPublication.value != null} visibleStart=${_uiState.value.visibleStartLine}",
         )
         if (analyzed != null && book != null) {
+            val pageRange = _uiState.value.visibleTextPageRange
             val currentLine =
-                _uiState.value.visibleStartLine
+                pageRange?.startLine
+                    ?: _uiState.value.visibleStartLine
                     ?: _uiState.value.currentLocator
                         ?.href
                         ?.takeIf { it.startsWith("line:") }
                         ?.removePrefix("line:")
                         ?.toIntOrNull()
                     ?: 0
+            val pageStartLocator =
+                if (pageRange != null) {
+                    LocatorData(href = "line:${pageRange.startLine}", type = book.format.mimeType, position = pageRange.startOffset)
+                } else {
+                    _uiState.value.currentLocator
+                }
+            val targetOffset =
+                pageStartLocator
+                    ?.takeIf { it.href == "line:$currentLine" }
+                    ?.position ?: 0
             val sourceAnalyzed =
                 _uiState.value.textWindow
                     ?.takeIf { currentLine in it.startLineIndex until it.endLineIndexExclusive }
@@ -2538,12 +2550,9 @@ class ReaderViewModel(
                     book.format,
                     startLineIndex = (currentLine - 30).coerceAtLeast(0),
                     targetLine = currentLine,
-                    targetOffset =
-                        _uiState.value.currentLocator
-                            ?.takeIf { it.href == "line:$currentLine" }
-                            ?.position ?: 0,
+                    targetOffset = targetOffset,
                 )
-            val startIndex = speechStartIndex(sentences, currentLine, _uiState.value.currentLocator)
+            val startIndex = pageSpeechStartIndex(sentences, currentLine, pageStartLocator, pageRange)
             android.util.Log.i("ReaderTts", "startReadAloud(TXT): line=$currentLine startIdx=$startIndex sentences=${sentences.size}")
             if (sentences.isEmpty()) {
                 controller.loadSentences(bookId, emptyList(), startIndex = 0)
@@ -3303,6 +3312,39 @@ internal fun speechQueueForTap(
             }
             ?: if (needle.isEmpty()) speechStartIndex(sentences, lineIndex, null) else return emptyList<TtsSentence>() to 0
     return sentences to match
+}
+
+/**
+ * Resolves the starting TTS sentence when the user presses Play on a page: if the page begins
+ * mid-sentence (cut off from the previous page), skips that partial sentence and starts at the
+ * first full sentence visible on the current page instead of jumping back to the previous page.
+ * Falls back to [speechStartIndex] if no new sentence starts within [pageRange].
+ */
+internal fun pageSpeechStartIndex(
+    sentences: List<TtsSentence>,
+    currentLine: Int,
+    locator: LocatorData?,
+    pageRange: TextPageRange? = null,
+): Int {
+    val href = "line:$currentLine"
+    val offset = pageRange?.startOffset ?: locator?.takeIf { it.href == href }?.position ?: 0
+    if (offset <= 0 && pageRange == null) return speechStartIndex(sentences, currentLine, locator)
+    for ((index, sentence) in sentences.withIndex()) {
+        val line =
+            sentence.locator.href
+                .removePrefix("line:")
+                .toIntOrNull() ?: continue
+        if (line < currentLine) continue
+        if (pageRange != null) {
+            val pastEndLine = line > pageRange.endLine
+            val pastEndOffset = line == pageRange.endLine && (sentence.locator.position ?: 0) >= pageRange.endOffset
+            if (pastEndLine || pastEndOffset) break
+        }
+        if (line > currentLine) return index
+        val start = sentence.locator.position ?: return index
+        if (start >= offset) return index
+    }
+    return speechStartIndex(sentences, currentLine, locator)
 }
 
 internal fun speechStartIndex(

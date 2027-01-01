@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader
 
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
+import com.linleon.reader.feature.reader.text.TextPageRange
 import com.linleon.reader.feature.reader.text.TextReaderNavigatorController
 import com.linleon.reader.feature.reader.text.extractSentenceAtOffset
 import com.linleon.reader.model.AnalyzedTextBook
@@ -346,6 +347,36 @@ class SpeechFollowTest {
         val locator = LocatorData("line:7", "text/plain", position = offset + 2)
         val late = TextBookAnalyzer.toTtsSentences(book, BookFormat.TXT, targetLine = 7, targetOffset = offset + 2)
         assertEquals(offset, late[speechStartIndex(late, 7, locator)].locator.position)
+    }
+
+    @Test
+    fun pageSpeechStartIndexSkipsCutoffSentenceFromPreviousPage() {
+        val book =
+            AnalyzedTextBook(
+                blocks =
+                    listOf(
+                        TextBlock.Paragraph(
+                            index = 0,
+                            lineIndex = 5,
+                            progression = 0.2,
+                            text = "First long sentence carried over from previous page. Second full sentence on this page.",
+                        ),
+                    ),
+                tocItems = emptyList(),
+                headings = emptyList(),
+                suggestedTitle = "PageStart",
+            )
+        val sentences = TextBookAnalyzer.toTtsSentences(book, BookFormat.TXT)
+        assertEquals(2, sentences.size)
+        val midFirstSentence = LocatorData("line:5", "text/plain", position = 20)
+        // Tap/resume still matches the containing sentence.
+        assertEquals(0, speechStartIndex(sentences, 5, midFirstSentence))
+        // Pressing Play on the page starts from the first full sentence on the page.
+        val pageRange = TextPageRange(startLine = 5, startOffset = 20, endLine = 6, endOffset = 0)
+        assertEquals(1, pageSpeechStartIndex(sentences, 5, midFirstSentence, pageRange))
+        // If the whole page is inside one cut-off sentence, fall back without jumping ahead.
+        val tinyRange = TextPageRange(startLine = 5, startOffset = 20, endLine = 5, endOffset = 40)
+        assertEquals(0, pageSpeechStartIndex(sentences, 5, midFirstSentence, tinyRange))
     }
 
     @Test
