@@ -499,6 +499,7 @@ data class ReaderSettings(
     val showFooterProgress: Boolean = true,
     val showFooterChapterProgress: Boolean = false,
     val showFooterPageNumber: Boolean = true,
+    val showFooterChapterPageNumber: Boolean = false,
     val showFooterProgressBar: Boolean = false,
     val showFooterChapterProgressBar: Boolean = false,
     val showFooterBattery: Boolean = false,

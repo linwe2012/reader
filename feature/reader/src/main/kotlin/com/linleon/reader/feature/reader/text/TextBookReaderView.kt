@@ -722,6 +722,8 @@ private class PaginationInput(
  * - Guaranteed high-contrast surface/text palette matching system theme when following system.
  */
 private val LocalCachedIrImageProvider = compositionLocalOf<((String) -> Bitmap?)?> { null }
+private val LocalCachedIrMathProvider =
+    compositionLocalOf<((String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?> { null }
 
 internal data class ReaderPublisherColorConfig(
     val mode: PublisherColorMode = PublisherColorMode.ADAPT_TO_THEME,
@@ -777,6 +779,7 @@ fun TextBookReaderView(
     isUsingNativeIrEngine: Boolean = false,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     irCachedImageProvider: ((String) -> Bitmap?)? = null,
+    irCachedMathProvider: ((String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     irOriginalImageLoader: (suspend (String) -> Bitmap?)? = null,
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
@@ -1054,6 +1057,7 @@ fun TextBookReaderView(
     CompositionLocalProvider(
         LocalContentColor provides palette.textColor,
         LocalCachedIrImageProvider provides irCachedImageProvider,
+        LocalCachedIrMathProvider provides irCachedMathProvider,
         LocalReaderPublisherColorConfig provides publisherColorConfig,
     ) {
         Box(
@@ -1933,6 +1937,59 @@ fun TextBookReaderView(
                             for (path in collectPageImagePaths(targetPage.blocks)) {
                                 if (irCachedImageProvider?.invoke(path) == null) {
                                     loader(path)
+                                }
+                            }
+                        }
+                    }
+                    // Prefetch block and inline math bitmaps on current and adjacent pages
+                    // so page turns draw rasterized equations synchronously without raw LaTeX flashes.
+                    LaunchedEffect(
+                        pagerState.currentPage,
+                        pages,
+                        pageLayoutReady,
+                        irMathRenderer,
+                        irCachedMathProvider,
+                        palette.textColor,
+                        baseFontSizeSp,
+                        settings.sanitizedHeadingSizeScale,
+                        density,
+                    ) {
+                        val renderer = irMathRenderer ?: return@LaunchedEffect
+                        if (!pageLayoutReady || pages.isEmpty()) return@LaunchedEffect
+                        val textArgb = palette.textColor.toArgb()
+                        val accentArgb = palette.textColor.copy(alpha = 0.72f).toArgb()
+                        val spToPx: (Float) -> Float = { spValue -> with(density) { spValue.sp.toPx() } }
+                        val center = pagerState.currentPage
+                        val targets = listOf(center, center + 1, center - 1, center + 2)
+                        for (idx in targets) {
+                            val targetPage = pages.getOrNull(idx) ?: continue
+                            val requests =
+                                collectPageMathRequests(
+                                    blocks = targetPage.blocks,
+                                    baseFontSizeSp = baseFontSizeSp,
+                                    headingSizeScale = settings.sanitizedHeadingSizeScale,
+                                    textInkArgb = textArgb,
+                                    accentInkArgb = accentArgb,
+                                    spToPx = spToPx,
+                                )
+                            for (req in requests) {
+                                if (irCachedMathProvider?.invoke(
+                                        req.source,
+                                        req.format,
+                                        req.display,
+                                        req.fontSizePx,
+                                        req.maxWidthPx,
+                                        req.inkColorArgb,
+                                    ) == null
+                                ) {
+                                    renderer(
+                                        req.source,
+                                        req.format,
+                                        req.display,
+                                        req.fontSizePx,
+                                        req.maxWidthPx,
+                                        req.inkColorArgb,
+                                    )
                                 }
                             }
                         }
@@ -4979,16 +5036,42 @@ private fun SingleBlockView(
                 val density = LocalDensity.current
                 val fontSizePx = with(density) { (baseFontSizeSp * if (block.display) 1.12f else 1.0f).sp.toPx() }
                 val clipboard = LocalClipboardManager.current
+                val cachedMathProvider = LocalCachedIrMathProvider.current
                 val onPageMediaLoaded = LocalOnPageMediaLoaded.current
-                var bitmap by remember(block.source, block.format, inkArgb, fontSizePx) { mutableStateOf<Bitmap?>(null) }
-                LaunchedEffect(block.source, block.format, inkArgb, fontSizePx, irMathRenderer) {
+                var bitmap by remember(block.source, block.format, block.display, inkArgb, fontSizePx, cachedMathProvider) {
+                    mutableStateOf(
+                        cachedMathProvider?.invoke(
+                            block.source,
+                            block.format,
+                            block.display,
+                            fontSizePx,
+                            MATH_BLOCK_MAX_WIDTH_PX,
+                            inkArgb,
+                        ),
+                    )
+                }
+                LaunchedEffect(block.source, block.format, block.display, inkArgb, fontSizePx, irMathRenderer, cachedMathProvider) {
+                    val current =
+                        bitmap
+                            ?: cachedMathProvider?.invoke(
+                                block.source,
+                                block.format,
+                                block.display,
+                                fontSizePx,
+                                MATH_BLOCK_MAX_WIDTH_PX,
+                                inkArgb,
+                            )
+                    if (current != null) {
+                        bitmap = current
+                        return@LaunchedEffect
+                    }
                     val loaded =
                         irMathRenderer?.invoke(
                             block.source,
                             block.format,
                             block.display,
                             fontSizePx,
-                            1400,
+                            MATH_BLOCK_MAX_WIDTH_PX,
                             inkArgb,
                         )
                     if (loaded != null) {
@@ -5075,6 +5158,95 @@ internal fun collectPageImagePaths(blocks: List<TextBlock>): List<String> {
     return paths.toList()
 }
 
+private const val MATH_BLOCK_MAX_WIDTH_PX = 1400
+private const val MATH_INLINE_MAX_WIDTH_PX = 1200
+
+internal data class PageMathPrefetchRequest(
+    val source: String,
+    val format: IrMathFormat,
+    val display: Boolean,
+    val fontSizePx: Float,
+    val maxWidthPx: Int,
+    val inkColorArgb: Int,
+)
+
+internal fun collectPageMathRequests(
+    blocks: List<TextBlock>,
+    baseFontSizeSp: Float,
+    headingSizeScale: Float,
+    textInkArgb: Int,
+    accentInkArgb: Int,
+    spToPx: (Float) -> Float,
+): List<PageMathPrefetchRequest> {
+    val requests = LinkedHashSet<PageMathPrefetchRequest>()
+
+    fun addInlineSpans(
+        spans: List<IrTextSpan>,
+        blockFontSizeSp: Float,
+        inkArgb: Int,
+    ) {
+        val inlineFontSizePx = spToPx(blockFontSizeSp * 1.05f)
+        for (span in spans) {
+            val src = span.mathSource
+            val fmt = span.mathFormat
+            if (!src.isNullOrBlank() && fmt != null) {
+                requests.add(
+                    PageMathPrefetchRequest(
+                        source = src,
+                        format = fmt,
+                        display = false,
+                        fontSizePx = inlineFontSizePx,
+                        maxWidthPx = MATH_INLINE_MAX_WIDTH_PX,
+                        inkColorArgb = inkArgb,
+                    ),
+                )
+            }
+        }
+    }
+
+    for (blk in blocks) {
+        when (blk) {
+            is TextBlock.Math -> {
+                if (blk.source.isNotBlank()) {
+                    val blockFontSizePx = spToPx(baseFontSizeSp * if (blk.display) 1.12f else 1.0f)
+                    requests.add(
+                        PageMathPrefetchRequest(
+                            source = blk.source,
+                            format = blk.format,
+                            display = blk.display,
+                            fontSizePx = blockFontSizePx,
+                            maxWidthPx = MATH_BLOCK_MAX_WIDTH_PX,
+                            inkColorArgb = textInkArgb,
+                        ),
+                    )
+                }
+            }
+            is TextBlock.Heading -> {
+                val scale = headingScaleForLevel(blk.level, headingSizeScale)
+                addInlineSpans(blk.spans, baseFontSizeSp * scale, textInkArgb)
+            }
+            is TextBlock.Paragraph -> {
+                val isCaption = blk.layoutGroup?.isCaption == true
+                val fontSizeSp = if (isCaption) baseFontSizeSp * 0.85f else baseFontSizeSp
+                val inkArgb = if (isCaption) accentInkArgb else textInkArgb
+                addInlineSpans(blk.spans, fontSizeSp, inkArgb)
+            }
+            is TextBlock.ListItem -> addInlineSpans(blk.spans, baseFontSizeSp, textInkArgb)
+            is TextBlock.BlockQuote -> addInlineSpans(blk.spans, baseFontSizeSp, accentInkArgb)
+            is TextBlock.Table -> {
+                val cellFontSizeSp = baseFontSizeSp * 0.88f
+                for (row in blk.richRows) {
+                    for (cell in row) {
+                        addInlineSpans(cell.spans, cellFontSizeSp, textInkArgb)
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+    return requests.toList()
+}
+
 private data class InlineMathRenderResult(
     val annotated: AnnotatedString,
     val inlineContent: Map<String, InlineTextContent>,
@@ -5109,31 +5281,73 @@ private fun rememberInlineMathRender(
     val density = LocalDensity.current
     val inlineFontSizePx = with(density) { (baseFontSizeSp * 1.05f).sp.toPx() }
     val cachedImageProvider = LocalCachedIrImageProvider.current
+    val cachedMathProvider = LocalCachedIrMathProvider.current
     val onPageMediaLoaded = LocalOnPageMediaLoaded.current
-    var bitmaps by remember(inlineSpans, inkArgb, inlineFontSizePx, cachedImageProvider) {
+    var bitmaps by remember(inlineSpans, inkArgb, inlineFontSizePx, cachedImageProvider, cachedMathProvider) {
         val initial = HashMap<Int, Bitmap>(inlineSpans.size)
-        if (cachedImageProvider != null) {
-            for ((idx, span) in inlineSpans.withIndex()) {
-                val imgPath = span.inlineImagePath
-                if (!imgPath.isNullOrBlank()) {
-                    cachedImageProvider(imgPath)?.let { initial[idx] = it }
+        for ((idx, span) in inlineSpans.withIndex()) {
+            val imgPath = span.inlineImagePath
+            val cached =
+                when {
+                    !imgPath.isNullOrBlank() -> cachedImageProvider?.invoke(imgPath)
+                    !span.mathSource.isNullOrBlank() && span.mathFormat != null ->
+                        cachedMathProvider?.invoke(
+                            span.mathSource!!,
+                            span.mathFormat!!,
+                            false,
+                            inlineFontSizePx,
+                            MATH_INLINE_MAX_WIDTH_PX,
+                            inkArgb,
+                        )
+                    else -> null
                 }
+            if (cached != null) {
+                initial[idx] = cached
             }
         }
         mutableStateOf<Map<Int, Bitmap>>(initial)
     }
-    LaunchedEffect(inlineSpans, inkArgb, inlineFontSizePx, irMathRenderer, irImageLoader, cachedImageProvider) {
+    LaunchedEffect(
+        inlineSpans,
+        inkArgb,
+        inlineFontSizePx,
+        irMathRenderer,
+        irImageLoader,
+        cachedImageProvider,
+        cachedMathProvider,
+    ) {
+        if (bitmaps.size == inlineSpans.size) return@LaunchedEffect
         val loaded = HashMap<Int, Bitmap>(bitmaps)
         var newlyLoaded = false
         for ((idx, span) in inlineSpans.withIndex()) {
             if (loaded.containsKey(idx)) continue
             val imgPath = span.inlineImagePath
-            val cached = if (!imgPath.isNullOrBlank()) cachedImageProvider?.invoke(imgPath) else null
+            val cached =
+                when {
+                    !imgPath.isNullOrBlank() -> cachedImageProvider?.invoke(imgPath)
+                    !span.mathSource.isNullOrBlank() && span.mathFormat != null ->
+                        cachedMathProvider?.invoke(
+                            span.mathSource!!,
+                            span.mathFormat!!,
+                            false,
+                            inlineFontSizePx,
+                            MATH_INLINE_MAX_WIDTH_PX,
+                            inkArgb,
+                        )
+                    else -> null
+                }
             val bmp =
                 cached ?: when {
                     !imgPath.isNullOrBlank() && irImageLoader != null -> irImageLoader(imgPath)
                     !span.mathSource.isNullOrBlank() && span.mathFormat != null && irMathRenderer != null ->
-                        irMathRenderer(span.mathSource!!, span.mathFormat!!, false, inlineFontSizePx, 1200, inkArgb)
+                        irMathRenderer(
+                            span.mathSource!!,
+                            span.mathFormat!!,
+                            false,
+                            inlineFontSizePx,
+                            MATH_INLINE_MAX_WIDTH_PX,
+                            inkArgb,
+                        )
                     else -> null
                 }
             if (bmp != null) {

@@ -3310,6 +3310,23 @@ class ReaderViewModel(
 
     fun getCachedIrImage(resourcePath: String): Bitmap? = activeNativeIrSession?.getCachedBitmap(resourcePath)
 
+    fun getCachedIrMath(
+        source: String,
+        format: IrMathFormat,
+        display: Boolean,
+        fontSizePx: Float,
+        maxWidthPx: Int,
+        inkColorArgb: Int,
+    ): Bitmap? =
+        activeNativeIrSession?.getCachedMathBitmap(
+            source = source,
+            format = format,
+            display = display,
+            fontSizePx = fontSizePx,
+            maxWidthPx = maxWidthPx,
+            inkColorArgb = inkColorArgb,
+        )
+
     suspend fun loadIrImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadBitmap(resourcePath)
 
     suspend fun loadIrOriginalImage(resourcePath: String): Bitmap? = activeNativeIrSession?.loadOriginalBitmap(resourcePath)

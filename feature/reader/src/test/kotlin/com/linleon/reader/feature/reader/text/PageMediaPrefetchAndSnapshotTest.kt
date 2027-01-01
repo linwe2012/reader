@@ -4,6 +4,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.linleon.reader.feature.reader.pageturn.ComposePageBitmapCache
 import com.linleon.reader.model.HeadingSource
 import com.linleon.reader.model.IrInlineStyle
+import com.linleon.reader.model.IrMathFormat
 import com.linleon.reader.model.IrTextSpan
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextTableCell
@@ -118,5 +119,117 @@ class PageMediaPrefetchAndSnapshotTest {
     fun splitParagraphWithContinuationUsesVisibleOverflowToPreserveDescenders() {
         assertEquals(TextOverflow.Visible, resolveSplitParagraphOverflow(useContinuation = true))
         assertEquals(TextOverflow.Clip, resolveSplitParagraphOverflow(useContinuation = false))
+    }
+
+    @Test
+    fun collectPageMathRequestsIncludesBlockAndInlineMathWithMatchingCacheParams() {
+        val plain = IrInlineStyle()
+        val textInk = 0xFF111111.toInt()
+        val accentInk = 0xB8111111.toInt()
+        val baseSp = 18f
+        val blocks =
+            listOf(
+                TextBlock.Math(
+                    index = 0,
+                    lineIndex = 0,
+                    progression = 0.0,
+                    source = "E = mc^2",
+                    format = IrMathFormat.LATEX,
+                    display = true,
+                ),
+                TextBlock.Paragraph(
+                    index = 1,
+                    lineIndex = 1,
+                    progression = 0.2,
+                    text = "Inline x+1 and repeat x+1",
+                    spans =
+                        listOf(
+                            IrTextSpan(start = 7, end = 10, style = plain, mathSource = "x+1", mathFormat = IrMathFormat.LATEX),
+                            IrTextSpan(start = 22, end = 25, style = plain, mathSource = "x+1", mathFormat = IrMathFormat.LATEX),
+                        ),
+                ),
+                TextBlock.BlockQuote(
+                    index = 2,
+                    lineIndex = 2,
+                    progression = 0.4,
+                    text = "Quote y",
+                    spans =
+                        listOf(
+                            IrTextSpan(start = 6, end = 7, style = plain, mathSource = "y", mathFormat = IrMathFormat.MATH_ML),
+                        ),
+                ),
+                TextBlock.Table(
+                    index = 3,
+                    lineIndex = 3,
+                    progression = 0.6,
+                    rows = listOf(listOf("z")),
+                    richRows =
+                        listOf(
+                            listOf(
+                                TextTableCell(
+                                    text = "z",
+                                    spans =
+                                        listOf(
+                                            IrTextSpan(
+                                                start = 0,
+                                                end = 1,
+                                                style = plain,
+                                                mathSource = "z",
+                                                mathFormat = IrMathFormat.LATEX,
+                                            ),
+                                        ),
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+        val requests =
+            collectPageMathRequests(
+                blocks = blocks,
+                baseFontSizeSp = baseSp,
+                headingSizeScale = 1f,
+                textInkArgb = textInk,
+                accentInkArgb = accentInk,
+                spToPx = { it * 2f },
+            )
+
+        assertEquals(
+            listOf(
+                PageMathPrefetchRequest(
+                    source = "E = mc^2",
+                    format = IrMathFormat.LATEX,
+                    display = true,
+                    fontSizePx = baseSp * 1.12f * 2f,
+                    maxWidthPx = 1400,
+                    inkColorArgb = textInk,
+                ),
+                PageMathPrefetchRequest(
+                    source = "x+1",
+                    format = IrMathFormat.LATEX,
+                    display = false,
+                    fontSizePx = baseSp * 1.05f * 2f,
+                    maxWidthPx = 1200,
+                    inkColorArgb = textInk,
+                ),
+                PageMathPrefetchRequest(
+                    source = "y",
+                    format = IrMathFormat.MATH_ML,
+                    display = false,
+                    fontSizePx = baseSp * 1.05f * 2f,
+                    maxWidthPx = 1200,
+                    inkColorArgb = accentInk,
+                ),
+                PageMathPrefetchRequest(
+                    source = "z",
+                    format = IrMathFormat.LATEX,
+                    display = false,
+                    fontSizePx = baseSp * 0.88f * 1.05f * 2f,
+                    maxWidthPx = 1200,
+                    inkColorArgb = textInk,
+                ),
+            ),
+            requests,
+        )
     }
 }

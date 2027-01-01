@@ -4143,6 +4143,7 @@ class MainActivity : AppCompatActivity() {
                         onSwitchRenderEngineMode = readerViewModel::switchRenderEngineMode,
                         onToggleIrNativeMath = readerViewModel::toggleIrNativeMath,
                         onGetCachedIrImage = readerViewModel::getCachedIrImage,
+                        onGetCachedIrMath = readerViewModel::getCachedIrMath,
                         onLoadIrImage = readerViewModel::loadIrImage,
                         onLoadIrOriginalImage = readerViewModel::loadIrOriginalImage,
                         onRenderIrSvg = readerViewModel::renderIrSvg,
