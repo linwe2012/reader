@@ -78,7 +78,7 @@
     <string name="settings_tts_sub">速度 %1$s× · %2$s · 音声とタイマー</string>
     <string name="settings_tts_multilingual">多言語</string>
     <string name="settings_tts_single_lang">単一言語</string>
-    <string name="settings_local_ai">ローカル AI モデル</string>
+    <string name="settings_local_ai">AI</string>
     <string name="settings_local_ai_sub">バックエンド: %1$s · 章見出しの自動検出</string>
     <string name="settings_title_only">ライブラリでタイトルのみ表示</string>
     <string name="settings_title_only_sub">著者・形式・状態バッジを非表示にする</string>
@@ -457,7 +457,7 @@
     <string name="ai_imported_models">インポート済みモデル</string>
     <string name="ai_imported_models_desc">端末に保存された .litertlm モデルファイルをインポートしてオフラインで使用します。</string>
     <string name="ai_import_file">.litertlm ファイルをインポート</string>
-    <string name="ai_privacy_footer">モデルは端末内にローカル保存され、AI 章見出し検出を選択した場合のみ使用されます。</string>
+    <string name="ai_privacy_footer">オンデバイスモデルは端末内に保存され、AI 章見出し検出や翻訳を実行したときのみ使用されます。</string>
     <string name="ai_recommended_device">お使いの端末に推奨</string>
     <string name="ai_best_on_ram">%1$d GB 以上の RAM 端末に最適</string>
     <string name="ai_delete_model">モデルを削除</string>
@@ -475,7 +475,7 @@
     <string name="ai_model_qwen35_4b_desc">12 GB 以上端末で最高精度の章検出を行うフラッグシップ小型 Qwen3.5 (int4)。</string>
     <string name="ai_model_gemma4_e4b_desc">大容量 RAM のフラッグシップ端末向け最大サイズ Gemma 4 モバイルモデル。</string>
     <string name="ai_status_turned_off">オフ</string>
-    <string name="ai_status_turned_off_detail">AI による見出し検出や翻訳を使用するには、設定でローカル AI バックエンドを有効にしてください。</string>
+    <string name="ai_status_turned_off_detail">AI による見出し検出や翻訳を使用するには、設定でローカルまたはリモート AI バックエンドを有効にしてください。</string>
     <string name="ai_status_system_available_detail">Android 内蔵のオンデバイスモデルを使用しています。</string>
     <string name="ai_status_system_restricted_detail">Android の状態: %1$s。ダウンロード済みモデルを使用するには、自動または LiteRT-LM に切り替えてください。</string>
     <string name="ai_status_system_not_included">システム AI は含まれていません</string>
@@ -1756,4 +1756,12 @@
     <string name="lookup_external_dictionaries">外部辞書</string>
     <string name="lookup_external_translator_app">外部翻訳アプリ</string>
     <string name="lookup_more_options">その他のオプション</string>
+    <string name="ai_tab_local">ローカル</string>
+    <string name="ai_tab_remote">リモート</string>
+    <string name="ai_remote_privacy_footer">リモート API は選択した箇所や章見出しのみを設定したエンドポイントに送信します。API キーは Android Keystore に暗号化して保存されます。</string>
+    <string name="dict_external_placement_picker_title">表示場所</string>
+    <string name="dict_external_placement_both_desc">選択ツールバーと辞書ページ</string>
+    <string name="dict_external_placement_popup_desc">選択ツールバーのみ</string>
+    <string name="dict_external_placement_define_desc">辞書ページのみ</string>
+    <string name="ai_cloud_api_key_placeholder">sk-…</string>
 </resources>

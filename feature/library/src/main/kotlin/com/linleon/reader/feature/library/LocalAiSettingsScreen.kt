@@ -80,9 +80,14 @@ import com.linleon.reader.model.LocalAiModelSpec
 import com.linleon.reader.model.LocalAiModelState
 import com.linleon.reader.core.ui.R as UiR
 
+private enum class AiConfigTab {
+    LOCAL,
+    REMOTE,
+}
+
 /**
- * Quiet Reader settings screen for managing on-device AI backends (System AI / AICore,
- * downloadable or imported LiteRT-LM models) and OpenAI-compatible Cloud API endpoints.
+ * Quiet Reader settings screen for managing local on-device AI backends (System AI / AICore,
+ * downloadable or imported LiteRT-LM models) and remote OpenAI-compatible API endpoints.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -154,6 +159,11 @@ fun LocalAiSettingsScreen(
         )
     var showEngineInfo by remember { mutableStateOf(false) }
     var filterTranslationCapable by remember { mutableStateOf(true) }
+    var activeTab by remember {
+        mutableStateOf(
+            if (selectedBackend == LocalAiBackend.CLOUD_API) AiConfigTab.REMOTE else AiConfigTab.LOCAL,
+        )
+    }
 
     Scaffold(
         modifier = modifier,
@@ -251,7 +261,13 @@ fun LocalAiSettingsScreen(
                     items = backends.map { it.localizedLabel() },
                     selectedIndex = backends.indexOf(selectedBackend).coerceAtLeast(0),
                     onSelect = { idx ->
-                        onSelectBackend(backends[idx])
+                        val picked = backends[idx]
+                        onSelectBackend(picked)
+                        when (picked) {
+                            LocalAiBackend.CLOUD_API -> activeTab = AiConfigTab.REMOTE
+                            LocalAiBackend.AICORE, LocalAiBackend.LITERT_LM -> activeTab = AiConfigTab.LOCAL
+                            else -> Unit
+                        }
                     },
                     chrome = chrome,
                 )
@@ -263,125 +279,144 @@ fun LocalAiSettingsScreen(
                 )
             }
 
-            if (showNoModelWarning) {
-                NoModelWarningBanner()
-            }
-
-            SectionHeader(stringResource(UiR.string.ai_cloud_api_section), chrome)
-            CloudApiConfigCard(
-                aiApiBaseUrl = aiApiBaseUrl,
-                aiApiModel = aiApiModel,
-                aiCloudApiKey = aiCloudApiKey,
-                chrome = chrome,
-                onSaveAiApiKey = onSaveAiApiKey,
-                onChangeAiApiBaseUrl = onChangeAiApiBaseUrl,
-                onChangeAiApiModel = onChangeAiApiModel,
-            )
-
-            SectionHeader(stringResource(UiR.string.ai_downloadable_models), chrome)
-            val context = LocalContext.current
-            val totalRamGb =
-                remember(context) {
-                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                    val info = ActivityManager.MemoryInfo()
-                    am?.getMemoryInfo(info)
-                    ((info.totalMem + 512L * 1024L * 1024L) / (1024L * 1024L * 1024L)).toInt().coerceAtLeast(1)
-                }
-            val visibleCatalogModels =
-                remember(filterTranslationCapable) {
-                    if (filterTranslationCapable) LocalAiCatalog.translationCapableModels else LocalAiCatalog.models
-                }
-            val recommendedId =
-                remember(totalRamGb, filterTranslationCapable) {
-                    LocalAiCatalog.recommendedModelId(totalRamGb, requireTranslation = filterTranslationCapable)
-                }
-            val recommendedName =
-                remember(recommendedId) {
-                    LocalAiCatalog.models
-                        .firstOrNull { it.id == recommendedId }
-                        ?.displayName
-                        .orEmpty()
-                }
             QuietSegmentedControl(
                 items =
                     listOf(
-                        stringResource(UiR.string.ai_filter_translation_all_tasks),
-                        stringResource(UiR.string.ai_filter_all_models),
+                        stringResource(UiR.string.ai_tab_local),
+                        stringResource(UiR.string.ai_tab_remote),
                     ),
-                selectedIndex = if (filterTranslationCapable) 0 else 1,
-                onSelect = { idx -> filterTranslationCapable = idx == 0 },
+                selectedIndex = if (activeTab == AiConfigTab.LOCAL) 0 else 1,
+                onSelect = { idx -> activeTab = if (idx == 0) AiConfigTab.LOCAL else AiConfigTab.REMOTE },
                 chrome = chrome,
             )
-            Text(
-                text = stringResource(UiR.string.ai_device_ram_recommended, totalRamGb, recommendedName),
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            QuietGroupCard(chrome = chrome) {
-                visibleCatalogModels.forEachIndexed { index, spec ->
-                    if (index > 0) QuietHairlineDivider(chrome)
-                    ModelRow(
-                        spec = spec,
-                        state = modelStates[spec.id] ?: LocalAiModelState(modelId = spec.id, totalBytes = spec.approxSizeBytes),
-                        isSelected = selectedModelId == spec.id || (selectedModelId == null && spec.id == recommendedId),
-                        isRecommended = spec.id == recommendedId,
-                        exceedsDeviceRam = spec.minRamGb > totalRamGb,
-                        chrome = chrome,
-                        onSelect = { onSelectModel(spec.id) },
-                        onDownload = { onDownloadModel(spec) },
-                        onCancel = { onCancelDownload(spec.id) },
-                        onDelete = { onDeleteModel(spec.id) },
-                    )
-                }
-            }
 
-            SectionHeader(stringResource(UiR.string.ai_imported_models), chrome)
-            QuietGroupCard(chrome = chrome) {
-                if (importedModels.isEmpty()) {
-                    Text(
-                        text = stringResource(UiR.string.ai_imported_models_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                } else {
-                    importedModels.forEachIndexed { index, spec ->
+            if (activeTab == AiConfigTab.LOCAL) {
+                if (showNoModelWarning) {
+                    NoModelWarningBanner()
+                }
+
+                SectionHeader(stringResource(UiR.string.ai_downloadable_models), chrome)
+                val context = LocalContext.current
+                val totalRamGb =
+                    remember(context) {
+                        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                        val info = ActivityManager.MemoryInfo()
+                        am?.getMemoryInfo(info)
+                        ((info.totalMem + 512L * 1024L * 1024L) / (1024L * 1024L * 1024L)).toInt().coerceAtLeast(1)
+                    }
+                val visibleCatalogModels =
+                    remember(filterTranslationCapable) {
+                        if (filterTranslationCapable) LocalAiCatalog.translationCapableModels else LocalAiCatalog.models
+                    }
+                val recommendedId =
+                    remember(totalRamGb, filterTranslationCapable) {
+                        LocalAiCatalog.recommendedModelId(totalRamGb, requireTranslation = filterTranslationCapable)
+                    }
+                val recommendedName =
+                    remember(recommendedId) {
+                        LocalAiCatalog.models
+                            .firstOrNull { it.id == recommendedId }
+                            ?.displayName
+                            .orEmpty()
+                    }
+                QuietSegmentedControl(
+                    items =
+                        listOf(
+                            stringResource(UiR.string.ai_filter_translation_all_tasks),
+                            stringResource(UiR.string.ai_filter_all_models),
+                        ),
+                    selectedIndex = if (filterTranslationCapable) 0 else 1,
+                    onSelect = { idx -> filterTranslationCapable = idx == 0 },
+                    chrome = chrome,
+                )
+                Text(
+                    text = stringResource(UiR.string.ai_device_ram_recommended, totalRamGb, recommendedName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                QuietGroupCard(chrome = chrome) {
+                    visibleCatalogModels.forEachIndexed { index, spec ->
                         if (index > 0) QuietHairlineDivider(chrome)
                         ModelRow(
                             spec = spec,
-                            state =
-                                modelStates[spec.id]
-                                    ?: LocalAiModelState(
-                                        modelId = spec.id,
-                                        isInstalled = true,
-                                        totalBytes = spec.approxSizeBytes,
-                                    ),
-                            isSelected = selectedModelId == spec.id,
+                            state = modelStates[spec.id] ?: LocalAiModelState(modelId = spec.id, totalBytes = spec.approxSizeBytes),
+                            isSelected = selectedModelId == spec.id || (selectedModelId == null && spec.id == recommendedId),
+                            isRecommended = spec.id == recommendedId,
+                            exceedsDeviceRam = spec.minRamGb > totalRamGb,
                             chrome = chrome,
                             onSelect = { onSelectModel(spec.id) },
-                            onDownload = {},
-                            onCancel = {},
+                            onDownload = { onDownloadModel(spec) },
+                            onCancel = { onCancelDownload(spec.id) },
                             onDelete = { onDeleteModel(spec.id) },
                         )
                     }
-                    QuietHairlineDivider(chrome)
                 }
-                OutlinedButton(
-                    onClick = onImportModelFile,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Lucide.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(UiR.string.ai_import_file))
-                }
-            }
 
-            Text(
-                text = stringResource(UiR.string.ai_privacy_footer),
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+                SectionHeader(stringResource(UiR.string.ai_imported_models), chrome)
+                QuietGroupCard(chrome = chrome) {
+                    if (importedModels.isEmpty()) {
+                        Text(
+                            text = stringResource(UiR.string.ai_imported_models_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                    } else {
+                        importedModels.forEachIndexed { index, spec ->
+                            if (index > 0) QuietHairlineDivider(chrome)
+                            ModelRow(
+                                spec = spec,
+                                state =
+                                    modelStates[spec.id]
+                                        ?: LocalAiModelState(
+                                            modelId = spec.id,
+                                            isInstalled = true,
+                                            totalBytes = spec.approxSizeBytes,
+                                        ),
+                                isSelected = selectedModelId == spec.id,
+                                chrome = chrome,
+                                onSelect = { onSelectModel(spec.id) },
+                                onDownload = {},
+                                onCancel = {},
+                                onDelete = { onDeleteModel(spec.id) },
+                            )
+                        }
+                        QuietHairlineDivider(chrome)
+                    }
+                    OutlinedButton(
+                        onClick = onImportModelFile,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Lucide.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(UiR.string.ai_import_file))
+                    }
+                }
+
+                Text(
+                    text = stringResource(UiR.string.ai_privacy_footer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            } else {
+                SectionHeader(stringResource(UiR.string.ai_cloud_api_section), chrome)
+                CloudApiConfigCard(
+                    aiApiBaseUrl = aiApiBaseUrl,
+                    aiApiModel = aiApiModel,
+                    aiCloudApiKey = aiCloudApiKey,
+                    chrome = chrome,
+                    onSaveAiApiKey = onSaveAiApiKey,
+                    onChangeAiApiBaseUrl = onChangeAiApiBaseUrl,
+                    onChangeAiApiModel = onChangeAiApiModel,
+                )
+                Text(
+                    text = stringResource(UiR.string.ai_remote_privacy_footer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
             Spacer(Modifier.height(spacing.lg))
         }
     }
@@ -478,7 +513,7 @@ private fun CloudApiConfigCard(
                 value = keyDraft,
                 onValueChange = { keyDraft = it },
                 label = { Text(stringResource(UiR.string.ai_cloud_api_key_label)) },
-                placeholder = { Text("sk-...") },
+                placeholder = { Text(stringResource(UiR.string.ai_cloud_api_key_placeholder)) },
                 singleLine = true,
                 visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {

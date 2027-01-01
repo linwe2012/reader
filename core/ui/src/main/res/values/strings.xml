@@ -78,7 +78,7 @@
     <string name="settings_tts_sub">Rate %1$s× · %2$s · Voices &amp; timer</string>
     <string name="settings_tts_multilingual">Multilingual</string>
     <string name="settings_tts_single_lang">Single language</string>
-    <string name="settings_local_ai">Local AI model</string>
+    <string name="settings_local_ai">AI</string>
     <string name="settings_local_ai_sub">Backend: %1$s · Chapter heading detection</string>
     <string name="settings_title_only">Title only in library</string>
     <string name="settings_title_only_sub">Hide author, format, and status badges on book cards</string>
@@ -473,7 +473,7 @@
     <string name="ai_imported_models">Imported models</string>
     <string name="ai_imported_models_desc">Import a .litertlm model file stored on your device to use it offline.</string>
     <string name="ai_import_file">Import .litertlm file</string>
-    <string name="ai_privacy_footer">Models stay locally on your device and are only used when you choose AI heading detection.</string>
+    <string name="ai_privacy_footer">On-device models stay locally on your device and are only used when you run AI heading detection or translation.</string>
     <string name="ai_recommended_device">Recommended for your device</string>
     <string name="ai_best_on_ram">Best on %1$d GB+ RAM devices</string>
     <string name="ai_delete_model">Delete model</string>
@@ -491,7 +491,7 @@
     <string name="ai_model_qwen35_4b_desc">Flagship small Qwen3.5 (int4) for top chapter detection on 12 GB+ phones.</string>
     <string name="ai_model_gemma4_e4b_desc">Largest Gemma 4 mobile option for high-RAM flagship devices.</string>
     <string name="ai_status_turned_off">Turned off</string>
-    <string name="ai_status_turned_off_detail">Enable a local AI backend in Settings to use AI heading detection and translation.</string>
+    <string name="ai_status_turned_off_detail">Enable a local or remote AI backend in Settings to use AI heading detection and translation.</string>
     <string name="ai_status_system_available_detail">Using Android\'s built-in on-device model.</string>
     <string name="ai_status_system_restricted_detail">Android reported: %1$s. Switch to Auto or LiteRT-LM to use a downloaded model.</string>
     <string name="ai_status_system_not_included">System AI not included</string>
@@ -1762,4 +1762,12 @@
     <string name="lookup_external_dictionaries">External dictionaries</string>
     <string name="lookup_external_translator_app">External translator app</string>
     <string name="lookup_more_options">More options</string>
+    <string name="ai_tab_local">Local</string>
+    <string name="ai_tab_remote">Remote</string>
+    <string name="ai_remote_privacy_footer">Remote API requests send only the selected passage or chapter headings to your configured endpoint. Your API key is stored encrypted in Android Keystore.</string>
+    <string name="dict_external_placement_picker_title">Where to show</string>
+    <string name="dict_external_placement_both_desc">Selection toolbar &amp; lookup sheet</string>
+    <string name="dict_external_placement_popup_desc">Selection toolbar only</string>
+    <string name="dict_external_placement_define_desc">Lookup sheet only</string>
+    <string name="ai_cloud_api_key_placeholder">sk-…</string>
 </resources>

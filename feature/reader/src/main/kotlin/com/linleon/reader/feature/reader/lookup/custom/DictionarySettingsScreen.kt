@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,12 +46,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.ArrowLeft
@@ -59,25 +65,28 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Languages
-import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Upload
+import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
-import com.linleon.reader.core.ui.components.QuietPopupMenu
-import com.linleon.reader.core.ui.components.QuietPopupMenuItem
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
+import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApp
 import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
 import com.linleon.reader.feature.reader.lookup.LookupTargetLanguage
 import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
@@ -131,6 +140,7 @@ fun DictionarySettingsScreen(
     val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
     val externalState by ExternalDictionaryStore.state.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<PendingDictionaryDelete?>(null) }
+    var placementPickerApp by remember { mutableStateOf<ExternalDictionaryApp?>(null) }
     var selectedCatalogLanguage by remember { mutableStateOf<String?>(null) }
     var browsingTarget by remember { mutableStateOf<DictionaryBrowseTarget?>(null) }
     var selectedEntry by remember { mutableStateOf<DictionarySelectedEntry?>(null) }
@@ -483,7 +493,6 @@ fun DictionarySettingsScreen(
                                     remember(app.id) {
                                         ExternalDictionaryApps.loadAppIcon(context, app, sizePx = 96)
                                     }
-                                var placementMenuExpanded by remember(app.id) { mutableStateOf(false) }
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -561,59 +570,37 @@ fun DictionarySettingsScreen(
                                                 ExternalDictionaryPlacement.POPUP_ONLY -> placementPopupLabel
                                                 ExternalDictionaryPlacement.DEFINE_ONLY -> placementDefineLabel
                                             }
-                                        Box {
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(chrome.accentSoft.copy(alpha = 0.7f))
-                                                        .border(
-                                                            width = 1.dp,
-                                                            color = chrome.accent.copy(alpha = 0.28f),
-                                                            shape = RoundedCornerShape(8.dp),
-                                                        ).clickable { placementMenuExpanded = true }
-                                                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                            ) {
-                                                Text(
-                                                    text = placementLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = chrome.accent,
-                                                    maxLines = 1,
-                                                )
-                                                Icon(
-                                                    imageVector = Lucide.ChevronDown,
-                                                    contentDescription = null,
-                                                    tint = chrome.accent,
-                                                    modifier = Modifier.size(12.dp),
-                                                )
-                                            }
-                                            QuietPopupMenu(
-                                                expanded = placementMenuExpanded,
-                                                onDismissRequest = { placementMenuExpanded = false },
+                                        Row(
+                                            modifier =
+                                                Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(chrome.card.copy(alpha = 0.55f))
+                                                    .border(
+                                                        width = 0.75.dp,
+                                                        color = chrome.borderSubtle,
+                                                        shape = RoundedCornerShape(8.dp),
+                                                    ).clickable { placementPickerApp = app }
+                                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            PlacementMiniGlyph(
+                                                placement = currentPlacement,
                                                 chrome = chrome,
-                                                minWidth = 148.dp,
-                                            ) {
-                                                listOf(
-                                                    ExternalDictionaryPlacement.BOTH to placementBothLabel,
-                                                    ExternalDictionaryPlacement.POPUP_ONLY to placementPopupLabel,
-                                                    ExternalDictionaryPlacement.DEFINE_ONLY to placementDefineLabel,
-                                                ).forEach { (option, label) ->
-                                                    val selected = option == currentPlacement
-                                                    QuietPopupMenuItem(
-                                                        text = label,
-                                                        icon = if (selected) Lucide.Check else Lucide.LayoutGrid,
-                                                        iconTint = if (selected) chrome.accent else chrome.inkMuted,
-                                                        chrome = chrome,
-                                                        onClick = {
-                                                            placementMenuExpanded = false
-                                                            onSetExternalAppPlacement(app.id, option)
-                                                        },
-                                                    )
-                                                }
-                                            }
+                                            )
+                                            Text(
+                                                text = placementLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Normal,
+                                                color = chrome.inkMuted,
+                                                maxLines = 1,
+                                            )
+                                            Icon(
+                                                imageVector = Lucide.ChevronDown,
+                                                contentDescription = null,
+                                                tint = chrome.inkMuted.copy(alpha = 0.75f),
+                                                modifier = Modifier.size(11.dp),
+                                            )
                                         }
                                     }
                                     QuietSoftSwitch(
@@ -926,6 +913,20 @@ fun DictionarySettingsScreen(
         }
     }
 
+    val activePlacementApp = placementPickerApp
+    if (activePlacementApp != null && onSetExternalAppPlacement != null) {
+        ExternalDictionaryPlacementDialog(
+            app = activePlacementApp,
+            currentPlacement = ExternalDictionaryApps.resolvePlacement(activePlacementApp, externalAppPlacements),
+            chrome = chrome,
+            onSelect = { placement ->
+                onSetExternalAppPlacement(activePlacementApp.id, placement)
+                placementPickerApp = null
+            },
+            onDismiss = { placementPickerApp = null },
+        )
+    }
+
     val activeSelectedEntry = selectedEntry
     if (activeSelectedEntry != null) {
         DictionaryEntryDetailDialog(
@@ -1087,6 +1088,394 @@ private fun resolveDocumentDisplayName(
         }
     }
     return uri.lastPathSegment?.substringAfterLast('/') ?: "dictionary"
+}
+
+@Composable
+private fun ExternalDictionaryPlacementDialog(
+    app: ExternalDictionaryApp,
+    currentPlacement: ExternalDictionaryPlacement,
+    chrome: QuietChromeTokens,
+    onSelect: (ExternalDictionaryPlacement) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    QuietModalDialog(
+        onDismissRequest = onDismiss,
+        chrome = chrome,
+        role = QuietMaterialRole.MODAL_DIALOG,
+        shape = RoundedCornerShape(20.dp),
+    ) {
+        val chrome = chrome.adaptedForQuietGlass()
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(UiR.string.dict_external_placement_picker_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.ink,
+                    )
+                    Text(
+                        text = app.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Lucide.X,
+                        contentDescription = stringResource(UiR.string.action_cancel),
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            val options =
+                listOf(
+                    Triple(
+                        ExternalDictionaryPlacement.BOTH,
+                        stringResource(UiR.string.dict_external_placement_both),
+                        stringResource(UiR.string.dict_external_placement_both_desc),
+                    ),
+                    Triple(
+                        ExternalDictionaryPlacement.POPUP_ONLY,
+                        stringResource(UiR.string.dict_external_placement_popup),
+                        stringResource(UiR.string.dict_external_placement_popup_desc),
+                    ),
+                    Triple(
+                        ExternalDictionaryPlacement.DEFINE_ONLY,
+                        stringResource(UiR.string.dict_external_placement_define),
+                        stringResource(UiR.string.dict_external_placement_define_desc),
+                    ),
+                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { (placement, title, desc) ->
+                    val selected = placement == currentPlacement
+                    val cardShape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(
+                                    if (selected) chrome.accentSoft.copy(alpha = 0.65f) else chrome.card.copy(alpha = 0.55f),
+                                ).border(
+                                    width = if (selected) 1.25.dp else 0.75.dp,
+                                    color = if (selected) chrome.accent else chrome.borderSubtle,
+                                    shape = cardShape,
+                                ).clickable { onSelect(placement) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        when (placement) {
+                            ExternalDictionaryPlacement.BOTH -> {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    MiniPagePlacementDiagram(
+                                        mode = PlacementDiagramMode.POPUP,
+                                        chrome = chrome,
+                                        selected = selected,
+                                        size = 44.dp,
+                                    )
+                                    MiniPagePlacementDiagram(
+                                        mode = PlacementDiagramMode.DEFINE,
+                                        chrome = chrome,
+                                        selected = selected,
+                                        size = 44.dp,
+                                    )
+                                }
+                            }
+                            ExternalDictionaryPlacement.POPUP_ONLY -> {
+                                MiniPagePlacementDiagram(
+                                    mode = PlacementDiagramMode.POPUP,
+                                    chrome = chrome,
+                                    selected = selected,
+                                    size = 50.dp,
+                                )
+                            }
+                            ExternalDictionaryPlacement.DEFINE_ONLY -> {
+                                MiniPagePlacementDiagram(
+                                    mode = PlacementDiagramMode.DEFINE,
+                                    chrome = chrome,
+                                    selected = selected,
+                                    size = 50.dp,
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) chrome.accent else chrome.ink,
+                            )
+                            Text(
+                                text = desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (selected) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(chrome.accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Lucide.Check,
+                                    contentDescription = null,
+                                    tint = chrome.surface,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class PlacementDiagramMode {
+    POPUP,
+    DEFINE,
+}
+
+@Composable
+private fun MiniPagePlacementDiagram(
+    mode: PlacementDiagramMode,
+    chrome: QuietChromeTokens,
+    selected: Boolean,
+    size: Dp,
+) {
+    val pageBg = chrome.bg
+    val frameColor = if (selected) chrome.accent.copy(alpha = 0.6f) else chrome.border
+    val lineColor = chrome.ink.copy(alpha = 0.16f)
+    val highlightColor = chrome.accent.copy(alpha = 0.24f)
+    val pillBg = chrome.ink.copy(alpha = 0.84f)
+    val sheetBg = chrome.surface
+    val accentColor = chrome.accent
+    val mutedChip = chrome.surface.copy(alpha = 0.45f)
+    val mutedSheetLine = chrome.ink.copy(alpha = 0.22f)
+
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val corner = CornerRadius(w * 0.16f, h * 0.16f)
+        val padX = w * 0.13f
+        val lineH = (h * 0.055f).coerceAtLeast(1.5f)
+        val lineR = CornerRadius(lineH * 0.5f, lineH * 0.5f)
+
+        // Square page frame
+        drawRoundRect(color = pageBg, cornerRadius = corner)
+        drawRoundRect(
+            color = frameColor,
+            cornerRadius = corner,
+            style = Stroke(width = 1.25.dp.toPx()),
+        )
+
+        when (mode) {
+            PlacementDiagramMode.POPUP -> {
+                // Floating selection toolbar pill near upper-middle
+                val barX = w * 0.12f
+                val barY = h * 0.20f
+                val barW = w * 0.76f
+                val barH = h * 0.19f
+                drawRoundRect(
+                    color = pillBg,
+                    topLeft = Offset(barX, barY),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(barH * 0.5f, barH * 0.5f),
+                )
+                // Highlighted external-dict chip on the left of the floating toolbar
+                val chipPad = barH * 0.22f
+                val chipH = barH - chipPad * 2f
+                drawRoundRect(
+                    color = accentColor,
+                    topLeft = Offset(barX + chipPad * 1.2f, barY + chipPad),
+                    size = Size(barW * 0.30f, chipH),
+                    cornerRadius = CornerRadius(chipH * 0.5f, chipH * 0.5f),
+                )
+                // Two muted action ticks to the right
+                drawRoundRect(
+                    color = mutedChip,
+                    topLeft = Offset(barX + barW * 0.48f, barY + barH * 0.35f),
+                    size = Size(barW * 0.18f, barH * 0.30f),
+                    cornerRadius = CornerRadius(barH * 0.15f, barH * 0.15f),
+                )
+                drawRoundRect(
+                    color = mutedChip,
+                    topLeft = Offset(barX + barW * 0.72f, barY + barH * 0.35f),
+                    size = Size(barW * 0.16f, barH * 0.30f),
+                    cornerRadius = CornerRadius(barH * 0.15f, barH * 0.15f),
+                )
+
+                // Highlighted selected word line directly below toolbar
+                val selY = h * 0.49f
+                drawRoundRect(
+                    color = lineColor,
+                    topLeft = Offset(padX, selY),
+                    size = Size(w * 0.20f, lineH),
+                    cornerRadius = lineR,
+                )
+                drawRoundRect(
+                    color = highlightColor,
+                    topLeft = Offset(padX + w * 0.23f, selY - lineH * 0.35f),
+                    size = Size(w * 0.34f, lineH * 1.7f),
+                    cornerRadius = CornerRadius(lineH * 0.4f, lineH * 0.4f),
+                )
+                drawRoundRect(
+                    color = lineColor,
+                    topLeft = Offset(padX + w * 0.60f, selY),
+                    size = Size(w * 0.14f, lineH),
+                    cornerRadius = lineR,
+                )
+                // Regular page text lines below
+                drawRoundRect(
+                    color = lineColor,
+                    topLeft = Offset(padX, h * 0.65f),
+                    size = Size(w - padX * 2f, lineH),
+                    cornerRadius = lineR,
+                )
+                drawRoundRect(
+                    color = lineColor,
+                    topLeft = Offset(padX, h * 0.78f),
+                    size = Size((w - padX * 2f) * 0.68f, lineH),
+                    cornerRadius = lineR,
+                )
+            }
+
+            PlacementDiagramMode.DEFINE -> {
+                // Book text lines in upper half
+                drawRoundRect(
+                    color = lineColor,
+                    topLeft = Offset(padX, h * 0.16f),
+                    size = Size(w - padX * 2f, lineH),
+                    cornerRadius = lineR,
+                )
+                drawRoundRect(
+                    color = lineColor,
+                    topLeft = Offset(padX, h * 0.28f),
+                    size = Size((w - padX * 2f) * 0.72f, lineH),
+                    cornerRadius = lineR,
+                )
+                // Bottom Define lookup sheet sliding up
+                val sheetTop = h * 0.44f
+                val sheetPad = w * 0.06f
+                val sheetW = w - sheetPad * 2f
+                val sheetH = h - sheetTop - sheetPad
+                drawRoundRect(
+                    color = sheetBg,
+                    topLeft = Offset(sheetPad, sheetTop),
+                    size = Size(sheetW, sheetH),
+                    cornerRadius = CornerRadius(w * 0.12f, h * 0.12f),
+                )
+                drawRoundRect(
+                    color = frameColor.copy(alpha = 0.7f),
+                    topLeft = Offset(sheetPad, sheetTop),
+                    size = Size(sheetW, sheetH),
+                    cornerRadius = CornerRadius(w * 0.12f, h * 0.12f),
+                    style = Stroke(width = 0.9.dp.toPx()),
+                )
+                // Sheet drag handle
+                drawRoundRect(
+                    color = mutedSheetLine,
+                    topLeft = Offset(w * 0.40f, sheetTop + h * 0.055f),
+                    size = Size(w * 0.20f, (h * 0.035f).coerceAtLeast(1.2f)),
+                    cornerRadius = CornerRadius(2f, 2f),
+                )
+                // Definition line inside sheet
+                drawRoundRect(
+                    color = mutedSheetLine,
+                    topLeft = Offset(sheetPad + w * 0.09f, sheetTop + h * 0.15f),
+                    size = Size(sheetW * 0.62f, lineH),
+                    cornerRadius = lineR,
+                )
+                // Highlighted external-dict chip inside the Define sheet
+                val chipH = h * 0.13f
+                drawRoundRect(
+                    color = accentColor,
+                    topLeft = Offset(sheetPad + w * 0.09f, sheetTop + h * 0.29f),
+                    size = Size(sheetW * 0.46f, chipH),
+                    cornerRadius = CornerRadius(chipH * 0.5f, chipH * 0.5f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlacementMiniGlyph(
+    placement: ExternalDictionaryPlacement,
+    chrome: QuietChromeTokens,
+) {
+    val frameColor = chrome.inkMuted.copy(alpha = 0.65f)
+    val dotColor = chrome.inkMuted
+    Canvas(modifier = Modifier.size(13.dp)) {
+        val w = size.width
+        val h = size.height
+        val r = CornerRadius(w * 0.22f, h * 0.22f)
+        drawRoundRect(
+            color = frameColor,
+            cornerRadius = r,
+            style = Stroke(width = 1.dp.toPx()),
+        )
+        when (placement) {
+            ExternalDictionaryPlacement.POPUP_ONLY -> {
+                drawRoundRect(
+                    color = dotColor,
+                    topLeft = Offset(w * 0.22f, h * 0.24f),
+                    size = Size(w * 0.56f, h * 0.22f),
+                    cornerRadius = CornerRadius(w * 0.11f, h * 0.11f),
+                )
+            }
+            ExternalDictionaryPlacement.DEFINE_ONLY -> {
+                drawRoundRect(
+                    color = dotColor,
+                    topLeft = Offset(w * 0.16f, h * 0.56f),
+                    size = Size(w * 0.68f, h * 0.28f),
+                    cornerRadius = CornerRadius(w * 0.10f, h * 0.10f),
+                )
+            }
+            ExternalDictionaryPlacement.BOTH -> {
+                drawRoundRect(
+                    color = dotColor,
+                    topLeft = Offset(w * 0.22f, h * 0.22f),
+                    size = Size(w * 0.56f, h * 0.19f),
+                    cornerRadius = CornerRadius(w * 0.10f, h * 0.10f),
+                )
+                drawRoundRect(
+                    color = dotColor,
+                    topLeft = Offset(w * 0.16f, h * 0.56f),
+                    size = Size(w * 0.68f, h * 0.26f),
+                    cornerRadius = CornerRadius(w * 0.10f, h * 0.10f),
+                )
+            }
+        }
+    }
 }
 
 private fun formatSizeMb(bytes: Long): String =

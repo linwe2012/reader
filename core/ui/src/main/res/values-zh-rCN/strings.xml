@@ -78,7 +78,7 @@
     <string name="settings_tts_sub">语速 %1$s× · %2$s · 语音与定时</string>
     <string name="settings_tts_multilingual">多语言</string>
     <string name="settings_tts_single_lang">单语言</string>
-    <string name="settings_local_ai">本地 AI 模型</string>
+    <string name="settings_local_ai">AI</string>
     <string name="settings_local_ai_sub">引擎：%1$s · 章节标题识别</string>
     <string name="settings_title_only">书库仅显示标题</string>
     <string name="settings_title_only_sub">隐藏卡片上的作者、格式与状态标签</string>
@@ -463,7 +463,7 @@
     <string name="ai_imported_models">已导入模型</string>
     <string name="ai_imported_models_desc">导入设备中存储的 .litertlm 模型文件以离线使用。</string>
     <string name="ai_import_file">导入 .litertlm 文件</string>
-    <string name="ai_privacy_footer">模型仅保存在本地设备上，仅在您选择 AI 章节检测时使用。</string>
+    <string name="ai_privacy_footer">本地模型仅保存在您的设备上，仅在使用 AI 章节检测或翻译时运行。</string>
     <string name="ai_recommended_device">适合您的设备</string>
     <string name="ai_best_on_ram">适合 %1$d GB 及以上内存设备</string>
     <string name="ai_delete_model">删除模型</string>
@@ -481,7 +481,7 @@
     <string name="ai_model_qwen35_4b_desc">旗舰级小参数 Qwen3.5 (int4)，适合 12 GB+ 内存手机的顶级章节检测。</string>
     <string name="ai_model_gemma4_e4b_desc">最大规格移动端 Gemma 4，适合大内存旗舰设备。</string>
     <string name="ai_status_turned_off">已关闭</string>
-    <string name="ai_status_turned_off_detail">在设置中启用本地 AI 引擎以使用 AI 章节识别和翻译。</string>
+    <string name="ai_status_turned_off_detail">在设置中启用本地或远程 AI 引擎以使用 AI 章节识别和翻译。</string>
     <string name="ai_status_system_available_detail">正在使用 Android 内置的端侧模型。</string>
     <string name="ai_status_system_restricted_detail">Android 报告：%1$s。请切换至自动或 LiteRT-LM 以使用已下载的模型。</string>
     <string name="ai_status_system_not_included">未包含系统 AI</string>
@@ -1762,4 +1762,12 @@
     <string name="lookup_external_dictionaries">外部词典</string>
     <string name="lookup_external_translator_app">外部翻译应用</string>
     <string name="lookup_more_options">更多选项</string>
+    <string name="ai_tab_local">本地</string>
+    <string name="ai_tab_remote">远程</string>
+    <string name="ai_remote_privacy_footer">远程 API 仅会将选中文本或章节标题发送至您配置的接口，API 密钥加密存储在 Android Keystore 中。</string>
+    <string name="dict_external_placement_picker_title">显示位置</string>
+    <string name="dict_external_placement_both_desc">划词工具栏与查词页</string>
+    <string name="dict_external_placement_popup_desc">仅在划词工具栏显示</string>
+    <string name="dict_external_placement_define_desc">仅在查词页显示</string>
+    <string name="ai_cloud_api_key_placeholder">sk-…</string>
 </resources>

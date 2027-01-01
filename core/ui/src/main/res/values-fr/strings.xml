@@ -78,7 +78,7 @@
     <string name="settings_tts_sub">Vitesse %1$s× · %2$s · Voix et minuteur</string>
     <string name="settings_tts_multilingual">Multilingue</string>
     <string name="settings_tts_single_lang">Une langue</string>
-    <string name="settings_local_ai">Modèle IA local</string>
+    <string name="settings_local_ai">IA</string>
     <string name="settings_local_ai_sub">Moteur : %1$s · Détection des chapitres</string>
     <string name="settings_title_only">Titre seul dans la bibliothèque</string>
     <string name="settings_title_only_sub">Masquer auteur, format et badges sur les cartes</string>
@@ -463,7 +463,7 @@
     <string name="ai_imported_models">Modèles importés</string>
     <string name="ai_imported_models_desc">Importez un fichier modèle .litertlm stocké sur votre appareil pour l\'utiliser hors ligne.</string>
     <string name="ai_import_file">Importer un fichier .litertlm</string>
-    <string name="ai_privacy_footer">Les modèles restent sur votre appareil et ne sont utilisés que pour la détection IA des chapitres.</string>
+    <string name="ai_privacy_footer">Les modèles locaux restent sur votre appareil et ne sont utilisés que pour la détection IA des chapitres ou la traduction.</string>
     <string name="ai_recommended_device">Recommandé pour votre appareil</string>
     <string name="ai_best_on_ram">Optimal sur les appareils avec %1$d Go+ de RAM</string>
     <string name="ai_delete_model">Supprimer le modèle</string>
@@ -481,7 +481,7 @@
     <string name="ai_model_qwen35_4b_desc">Modèle phare compact Qwen3.5 (int4) pour une détection optimale sur téléphones 12 Go+.</string>
     <string name="ai_model_gemma4_e4b_desc">Plus grande option mobile Gemma 4 pour appareils phares à grande RAM.</string>
     <string name="ai_status_turned_off">Désactivé</string>
-    <string name="ai_status_turned_off_detail">Activez un moteur d\'IA locale dans les paramètres pour utiliser la détection de titres et la traduction par IA.</string>
+    <string name="ai_status_turned_off_detail">Activez un moteur d\'IA locale ou distante dans les paramètres pour utiliser la détection de titres et la traduction par IA.</string>
     <string name="ai_status_system_available_detail">Utilisation du modèle intégré d\'Android sur l\'appareil.</string>
     <string name="ai_status_system_restricted_detail">Android a signalé : %1$s. Passez à Auto ou LiteRT-LM pour utiliser un modèle téléchargé.</string>
     <string name="ai_status_system_not_included">IA système non incluse</string>
@@ -1762,4 +1762,12 @@
     <string name="lookup_external_dictionaries">Dictionnaires externes</string>
     <string name="lookup_external_translator_app">App de traduction externe</string>
     <string name="lookup_more_options">Plus d\'options</string>
+    <string name="ai_tab_local">Local</string>
+    <string name="ai_tab_remote">Distant</string>
+    <string name="ai_remote_privacy_footer">Les requêtes API distantes n\'envoient que le passage sélectionné ou les titres de chapitres à votre serveur configuré. Votre clé API est chiffrée dans Android Keystore.</string>
+    <string name="dict_external_placement_picker_title">Où afficher</string>
+    <string name="dict_external_placement_both_desc">Barre de sélection et fiche</string>
+    <string name="dict_external_placement_popup_desc">Barre de sélection uniquement</string>
+    <string name="dict_external_placement_define_desc">Fiche de définition uniquement</string>
+    <string name="ai_cloud_api_key_placeholder">sk-…</string>
 </resources>

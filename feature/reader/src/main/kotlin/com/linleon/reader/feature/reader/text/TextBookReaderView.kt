@@ -6646,7 +6646,7 @@ internal suspend fun paginateBlocksForViewport(
                 if (measured != null && preview.isNotEmpty()) {
                     // The transparent preview has the base style. A styled final word can wrap
                     // differently from the original layout, so avoid clipping any visible text.
-                    val headLayout = paragraphMeasurer.measureListItem(
+                    val headLayout = paragraphMeasurer?.measureListItem(
                         block, head, rebaseIrSpans(block.spans, start, start + head.length),
                         first, metrics, preview, takeLines,
                     )
