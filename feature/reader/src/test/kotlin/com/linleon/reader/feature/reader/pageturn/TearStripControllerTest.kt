@@ -136,6 +136,17 @@ class TearStripControllerTest {
         val tick = synth.synthesizeTearTickPcm(progress = 0.35f, seed = 42L)
         assertTrue("Live tear tick waveform should be non-empty", tick.size > 500)
         assertTrue("Live tear tick waveform should be audible", tick.maxOf { abs(it.toInt()) } > 3000)
+
+        assertTrue(
+            "MODE_STATIC AudioTrack starts in STATE_NO_STATIC_DATA before write()",
+            PageSoundSynthesizer.isStaticTrackReadyForWrite(android.media.AudioTrack.STATE_NO_STATIC_DATA),
+        )
+        assertTrue(
+            PageSoundSynthesizer.isStaticTrackReadyForWrite(android.media.AudioTrack.STATE_INITIALIZED),
+        )
+        assertFalse(
+            PageSoundSynthesizer.isStaticTrackReadyForWrite(android.media.AudioTrack.STATE_UNINITIALIZED),
+        )
     }
 
     @Test
