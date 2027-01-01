@@ -18,8 +18,8 @@ android {
         applicationId = "com.linleon.reader"
         minSdk = 26
         targetSdk = 37
-        versionCode = 217
-        versionName = "0.2.217"
+        versionCode = 218
+        versionName = "0.2.218"
     }
 
     buildTypes {
