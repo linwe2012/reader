@@ -988,6 +988,8 @@
     <string name="lookup_download_internal_title">下载内置词典</string>
     <string name="lookup_download_internal_sub">获取免费离线词典，在应用内直接查词。</string>
     <string name="lookup_manage_dictionaries">管理词典</string>
+    <string name="dict_tab_internal">内置与本地</string>
+    <string name="dict_tab_external">外部词典</string>
     <string name="dict_external_apps_section">外部词典应用</string>
     <string name="dict_external_apps_sub">开启后将直接显示在划词工具栏与查词弹窗中，点击直达无需弹窗选择。</string>
     <string name="dict_external_apps_empty">未在此设备上找到兼容的外部词典应用。</string>

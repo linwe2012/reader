@@ -103,6 +103,11 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import com.linleon.reader.core.ui.R as UiR
 
+private enum class DictionarySettingsTab {
+    INTERNAL,
+    EXTERNAL,
+}
+
 private sealed interface PendingDictionaryDelete {
     data class CustomPack(
         val pack: DictionaryPackSummary,
@@ -139,6 +144,7 @@ fun DictionarySettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val registryState by CustomDictionaryStore.state.collectAsStateWithLifecycle()
     val externalState by ExternalDictionaryStore.state.collectAsStateWithLifecycle()
+    var selectedTab by remember { mutableStateOf(DictionarySettingsTab.INTERNAL) }
     var pendingDelete by remember { mutableStateOf<PendingDictionaryDelete?>(null) }
     var placementPickerApp by remember { mutableStateOf<ExternalDictionaryApp?>(null) }
     var selectedCatalogLanguage by remember { mutableStateOf<String?>(null) }
@@ -350,7 +356,31 @@ fun DictionarySettingsScreen(
                         onSelectEntry = { selectedEntry = it },
                     )
                 }
-                if (onSetPreferredDefinitionLanguage != null) {
+                if (onToggleExternalAppPinned != null) {
+                    val internalCount = registryState.packs.size + externalState.installed.size
+                    val externalCount = installedProcessTextApps.size
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        QuietChoicePill(
+                            label = "${stringResource(UiR.string.dict_tab_internal)} ($internalCount)",
+                            selected = selectedTab == DictionarySettingsTab.INTERNAL,
+                            chrome = chrome,
+                            onClick = { selectedTab = DictionarySettingsTab.INTERNAL },
+                            modifier = Modifier.weight(1f),
+                        )
+                        QuietChoicePill(
+                            label = "${stringResource(UiR.string.dict_tab_external)} ($externalCount)",
+                            selected = selectedTab == DictionarySettingsTab.EXTERNAL,
+                            chrome = chrome,
+                            onClick = { selectedTab = DictionarySettingsTab.EXTERNAL },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                val showInternalTab = onToggleExternalAppPinned == null || selectedTab == DictionarySettingsTab.INTERNAL
+                if (showInternalTab && onSetPreferredDefinitionLanguage != null) {
                     QuietGroupCard(chrome = chrome) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
@@ -387,6 +417,7 @@ fun DictionarySettingsScreen(
                         }
                     }
                 }
+                if (showInternalTab) {
                 // Summary + Import action
                 QuietGroupCard(chrome = chrome) {
                     Row(
@@ -457,8 +488,10 @@ fun DictionarySettingsScreen(
                     }
                 }
 
+                }
+
                 // External dictionary apps (PROCESS_TEXT direct-launch toggles)
-                if (onToggleExternalAppPinned != null) {
+                if (onToggleExternalAppPinned != null && selectedTab == DictionarySettingsTab.EXTERNAL) {
                     Text(
                         text = stringResource(UiR.string.dict_external_apps_section),
                         style = MaterialTheme.typography.labelMedium,
@@ -620,6 +653,7 @@ fun DictionarySettingsScreen(
                     }
                 }
 
+                if (showInternalTab) {
                 // Installed dictionaries (bundled/imported JSON + MDict + downloaded catalog)
                 Text(
                     text = stringResource(UiR.string.dict_installed_section),
@@ -656,6 +690,7 @@ fun DictionarySettingsScreen(
                                         },
                                     ),
                                 badgeAccent = pack.isBundled,
+                                languageBadge = formatSupportedLanguagesBadge(pack.supportedLanguages),
                                 metaLine = stringResource(UiR.string.dict_pack_meta, pack.domain, pack.entryCount),
                                 isEnabled = isEnabled,
                                 canDelete = !pack.isBundled,
@@ -684,17 +719,12 @@ fun DictionarySettingsScreen(
                                     ExternalDictionaryFormat.CATALOG_SQLITE ->
                                         stringResource(UiR.string.dict_badge_catalog)
                                 }
-                            val metaPrefix =
-                                if (dict.languagePair.isNotBlank()) {
-                                    "${dict.languagePair} · ${formatSizeMb(dict.fileSizeBytes)}"
-                                } else {
-                                    formatSizeMb(dict.fileSizeBytes)
-                                }
                             InstalledDictionaryRow(
                                 title = dict.title,
                                 badgeLabel = badgeLabel,
                                 badgeAccent = dict.format == ExternalDictionaryFormat.MDICT,
-                                metaLine = stringResource(UiR.string.dict_pack_meta, metaPrefix, dict.entryCount),
+                                languageBadge = dict.languagePair.takeIf { it.isNotBlank() },
+                                metaLine = stringResource(UiR.string.dict_pack_meta, formatSizeMb(dict.fileSizeBytes), dict.entryCount),
                                 isEnabled = isEnabled,
                                 canDelete = true,
                                 chrome = chrome,
@@ -908,6 +938,7 @@ fun DictionarySettingsScreen(
                         color = chrome.inkMuted,
                     )
                 }
+                }
                 Spacer(Modifier.height(spacing.md))
             }
         }
@@ -999,6 +1030,7 @@ private fun InstalledDictionaryRow(
     onOpenEntries: () -> Unit,
     onDelete: () -> Unit,
     onToggle: (Boolean) -> Unit,
+    languageBadge: String? = null,
 ) {
     Row(
         modifier =
@@ -1011,7 +1043,7 @@ private fun InstalledDictionaryRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1039,11 +1071,34 @@ private fun InstalledDictionaryRow(
                     )
                 }
             }
-            Text(
-                text = metaLine,
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!languageBadge.isNullOrBlank()) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(chrome.accentSoft.copy(alpha = 0.65f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = languageBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.accent,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Text(
+                    text = metaLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (canDelete) {
             IconButton(
@@ -1474,6 +1529,22 @@ private fun PlacementMiniGlyph(
                     cornerRadius = CornerRadius(w * 0.10f, h * 0.10f),
                 )
             }
+        }
+    }
+}
+
+private fun formatSupportedLanguagesBadge(codes: List<String>): String? {
+    if (codes.isEmpty()) return null
+    return codes.joinToString(" · ") { raw ->
+        when (raw.trim().lowercase().substringBefore('-')) {
+            "en" -> "EN"
+            "zh" -> "中文"
+            "ja" -> "日本語"
+            "fr" -> "FR"
+            "es" -> "ES"
+            "de" -> "DE"
+            "ko" -> "한국어"
+            else -> raw.uppercase(Locale.ROOT)
         }
     }
 }

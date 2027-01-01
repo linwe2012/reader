@@ -998,6 +998,8 @@
     <string name="lookup_download_internal_title">Download internal dictionary</string>
     <string name="lookup_download_internal_sub">Get a free offline dictionary for instant in-app definitions.</string>
     <string name="lookup_manage_dictionaries">Manage dictionaries</string>
+    <string name="dict_tab_internal">Internal</string>
+    <string name="dict_tab_external">External</string>
     <string name="dict_external_apps_section">External dictionary apps</string>
     <string name="dict_external_apps_sub">Enable apps to show as one-tap buttons on text selection and lookup.</string>
     <string name="dict_external_apps_empty">No compatible dictionary apps found on this device.</string>

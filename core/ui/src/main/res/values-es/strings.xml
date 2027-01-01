@@ -988,6 +988,8 @@
     <string name="lookup_download_internal_title">Descargar diccionario interno</string>
     <string name="lookup_download_internal_sub">Obtén un diccionario sin conexión gratuito para consultar dentro de la app.</string>
     <string name="lookup_manage_dictionaries">Administrar diccionarios</string>
+    <string name="dict_tab_internal">Internos</string>
+    <string name="dict_tab_external">Externos</string>
     <string name="dict_external_apps_section">Apps de diccionario externas</string>
     <string name="dict_external_apps_sub">Activa apps para mostrarlas como botones directos al seleccionar texto.</string>
     <string name="dict_external_apps_empty">No se encontraron apps de diccionario compatibles en este dispositivo.</string>

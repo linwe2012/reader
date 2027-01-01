@@ -988,6 +988,8 @@
     <string name="lookup_download_internal_title">Télécharger un dictionnaire interne</string>
     <string name="lookup_download_internal_sub">Obtenez un dictionnaire hors ligne gratuit pour des définitions instantanées.</string>
     <string name="lookup_manage_dictionaries">Gérer les dictionnaires</string>
+    <string name="dict_tab_internal">Internes</string>
+    <string name="dict_tab_external">Externes</string>
     <string name="dict_external_apps_section">Applications de dictionnaire externes</string>
     <string name="dict_external_apps_sub">Activez des applications pour les afficher en accès direct lors de la sélection.</string>
     <string name="dict_external_apps_empty">Aucune application de dictionnaire compatible trouvée sur cet appareil.</string>

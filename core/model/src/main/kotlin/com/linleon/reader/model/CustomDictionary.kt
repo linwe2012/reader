@@ -114,6 +114,28 @@ data class DictionaryPack(
         languageTag: String,
     ): String = categories[category]?.resolve(languageTag) ?: category
 
+    /** Returns the distinct BCP-47 language codes populated across this pack's metadata and entries. */
+    fun supportedLanguages(): List<String> {
+        val langs = LinkedHashSet<String>()
+        val texts = buildList {
+            add(name)
+            entries.forEach {
+                add(it.title)
+                add(it.summary)
+            }
+        }
+        if (texts.any { it.en.isNotBlank() }) langs.add("en")
+        if (texts.any { it.zh.isNotBlank() && it.zh != it.en }) langs.add("zh")
+        if (texts.any { it.ja.isNotBlank() && it.ja != it.en && it.ja != it.zh }) langs.add("ja")
+        texts.forEach { text ->
+            text.extra.forEach { (code, value) ->
+                val norm = code.trim().lowercase()
+                if (norm.isNotEmpty() && value.isNotBlank()) langs.add(norm)
+            }
+        }
+        return langs.toList()
+    }
+
     companion object {
         const val SUPPORTED_SCHEMA_VERSION = 1
     }
@@ -135,6 +157,7 @@ data class DictionaryPackSummary(
     val entryCount: Int,
     val priority: Int,
     val isBundled: Boolean = true,
+    val supportedLanguages: List<String> = emptyList(),
 )
 
 /** Read-only snapshot of the registry's background loading and cache status. */
@@ -506,6 +529,7 @@ class CustomDictionaryRegistry(
                             entryCount = pack.entries.size,
                             priority = pack.priority,
                             isBundled = pack.packId in bundledPackIds,
+                            supportedLanguages = pack.supportedLanguages(),
                         )
                     },
                 disabledPackIds = disabledPackIds,
