@@ -255,12 +255,7 @@ internal fun ReaderControlIcon(
     val label = item.localizedLabel()
     when (item) {
         ReaderControlItem.CHAPTERS ->
-            Icon(
-                imageVector = BalancedChaptersIcon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(iconSize),
-            )
+            Icon(Lucide.List, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
         ReaderControlItem.STYLE ->
             Icon(
                 imageVector = AppearanceAaIcon,
@@ -294,7 +289,7 @@ internal fun ReaderControlIcon(
     }
 }
 
-/** Optical-weight-balanced `Aa` icon (slightly thinner stroke than 2f so it doesn't overpower outline icons). */
+/** Lucide-aligned `Aa` icon matching the 3..21 x 6..18 bounds and 2f stroke weight of neighboring toolbar icons. */
 private val AppearanceAaIcon: ImageVector by lazy {
     ImageVector
         .Builder(
@@ -305,56 +300,26 @@ private val AppearanceAaIcon: ImageVector by lazy {
             viewportHeight = 24f,
         ).path(
             stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.75f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        ) {
-            // Capital A (left)
-            moveTo(4f, 17f)
-            lineTo(8f, 7.2f)
-            lineTo(12f, 17f)
-            moveTo(5.5f, 13.7f)
-            lineTo(10.5f, 13.7f)
-            // Lowercase a (right)
-            moveTo(19.8f, 17f)
-            lineTo(19.8f, 12.4f)
-            curveTo(19.8f, 10.9f, 18.7f, 10.0f, 17.2f, 10.0f)
-            curveTo(16.2f, 10.0f, 15.5f, 10.3f, 15.0f, 10.8f)
-            moveTo(19.8f, 13.3f)
-            lineTo(16.8f, 13.3f)
-            curveTo(15.3f, 13.3f, 14.5f, 14.1f, 14.5f, 15.2f)
-            curveTo(14.5f, 16.3f, 15.3f, 17.1f, 16.7f, 17.1f)
-            curveTo(18.1f, 17.1f, 19.3f, 16.3f, 19.8f, 15.1f)
-        }.build()
-}
-
-/** Compact, optically balanced chapter-list icon matching the visual footprint of neighboring toolbar icons. */
-private val BalancedChaptersIcon: ImageVector by lazy {
-    ImageVector
-        .Builder(
-            name = "BalancedChapters",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        ).path(
-            stroke = SolidColor(Color.Black),
             strokeLineWidth = 2f,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
         ) {
-            moveTo(8.5f, 7f)
-            lineTo(19f, 7f)
-            moveTo(8.5f, 12f)
-            lineTo(19f, 12f)
-            moveTo(8.5f, 17f)
-            lineTo(19f, 17f)
-            moveTo(5f, 7f)
-            lineTo(5.01f, 7f)
-            moveTo(5f, 12f)
-            lineTo(5.01f, 12f)
-            moveTo(5f, 17f)
-            lineTo(5.01f, 17f)
+            // Capital A (left)
+            moveTo(3f, 18f)
+            lineTo(7.3f, 6f)
+            lineTo(11.6f, 18f)
+            moveTo(4.5f, 14.2f)
+            lineTo(10.1f, 14.2f)
+            // Lowercase a (right)
+            moveTo(20.8f, 18f)
+            lineTo(20.8f, 12.2f)
+            curveTo(20.8f, 10.3f, 19.5f, 9.4f, 17.7f, 9.4f)
+            curveTo(16.5f, 9.4f, 15.6f, 9.8f, 15.0f, 10.4f)
+            moveTo(20.8f, 13.4f)
+            lineTo(17.2f, 13.4f)
+            curveTo(15.4f, 13.4f, 14.4f, 14.3f, 14.4f, 15.7f)
+            curveTo(14.4f, 17.1f, 15.5f, 18.0f, 17.2f, 18.0f)
+            curveTo(18.8f, 18.0f, 20.1f, 17.1f, 20.8f, 15.7f)
         }.build()
 }
 
