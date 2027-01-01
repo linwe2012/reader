@@ -103,4 +103,133 @@ class TearStripControllerTest {
         assertTrue("Live tear tick waveform should be non-empty", tick.size > 500)
         assertTrue("Live tear tick waveform should be audible", tick.maxOf { abs(it.toInt()) } > 3000)
     }
+
+    @Test
+    fun programmaticTurnsUpdateTurnIdAndRegenerateStripAtTappedY() {
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 5,
+                initialStyle = PageTurnStyle.TEAR_STRIP,
+            )
+        controller.updateViewport(1000f, 2000f)
+
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT, Offset(0.82f, 0.22f)))
+        val firstParams = controller.buildRenderParams(deltaSec = 0.016f, paperBackColor = 0xFFFFFFFF.toInt())
+        assertEquals(1, firstParams.turnId)
+        assertEquals(0.22f, firstParams.curlAnchorYNorm, 1e-4f)
+
+        val density = 2.75f
+        val stripHeight = TearStripRenderer.computeTearStripHeight(height = 2000f, density = density)
+        val firstStripY = TearStripRenderer.computeTearStripY(firstParams.curlAnchorYNorm, 2000f, stripHeight, density)
+        assertEquals(440f, firstStripY, 1f)
+
+        // Same turn, same position should not regenerate geometry mid-animation.
+        assertFalse(
+            TearStripRenderer.shouldRegenerateTearGeometry(
+                turnActive = true,
+                activeTurnId = firstParams.turnId,
+                paramsTurnId = firstParams.turnId,
+                generatedWidth = 1000f,
+                width = 1000f,
+                generatedStripHeight = stripHeight,
+                stripHeight = stripHeight,
+                generatedStripY = firstStripY,
+                stripY = firstStripY,
+                cachedForward = true,
+                forward = true,
+            ),
+        )
+
+        // Finish first turn without calling renderer.draw() at progress == 0f/1f (mirrors PageTurnStage).
+        repeat(80) { controller.stepFrame(0.016f) }
+        assertEquals(PageTurnAnimMode.IDLE, controller.animMode)
+
+        // Second single tap at a different Y position must advance turnId and regenerate strip at new Y.
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT, Offset(0.82f, 0.78f)))
+        val secondParams = controller.buildRenderParams(deltaSec = 0.016f, paperBackColor = 0xFFFFFFFF.toInt())
+        assertEquals(2, secondParams.turnId)
+        assertEquals(0.78f, secondParams.curlAnchorYNorm, 1e-4f)
+        val secondStripY = TearStripRenderer.computeTearStripY(secondParams.curlAnchorYNorm, 2000f, stripHeight, density)
+        assertEquals(1560f, secondStripY, 1f)
+
+        assertTrue(
+            TearStripRenderer.shouldRegenerateTearGeometry(
+                turnActive = true,
+                activeTurnId = firstParams.turnId,
+                paramsTurnId = secondParams.turnId,
+                generatedWidth = 1000f,
+                width = 1000f,
+                generatedStripHeight = stripHeight,
+                stripHeight = stripHeight,
+                generatedStripY = firstStripY,
+                stripY = secondStripY,
+                cachedForward = true,
+                forward = true,
+            ),
+        )
+
+        // Even tapping the exact same Y on a subsequent turn must regenerate so commit state resets.
+        assertTrue(
+            TearStripRenderer.shouldRegenerateTearGeometry(
+                turnActive = true,
+                activeTurnId = firstParams.turnId,
+                paramsTurnId = secondParams.turnId,
+                generatedWidth = 1000f,
+                width = 1000f,
+                generatedStripHeight = stripHeight,
+                stripHeight = stripHeight,
+                generatedStripY = firstStripY,
+                stripY = firstStripY,
+                cachedForward = true,
+                forward = true,
+            ),
+        )
+    }
+
+    @Test
+    fun interruptedTearStripTurnStartsNextTearAtNewTapY() {
+        var committedPage = -1
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 5,
+                initialStyle = PageTurnStyle.TEAR_STRIP,
+                onPageCommitted = { committedPage = it },
+            )
+        controller.updateViewport(1000f, 2000f)
+
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT, Offset(0.8f, 0.20f)))
+        assertEquals(1, controller.turnId)
+        while (controller.progress < PageTurnController.TEAR_STRIP_INTERRUPT_PROGRESS) {
+            controller.stepFrame(0.016f)
+        }
+
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT, Offset(0.8f, 0.80f)))
+        assertEquals(1, committedPage)
+        assertEquals(2, controller.turnId)
+        assertEquals(0.80f, controller.curlAnchorYNorm, 1e-4f)
+    }
+
+    @Test
+    fun springBackCancelFollowedByTapStartsAtNewTapY() {
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 5,
+                initialStyle = PageTurnStyle.TEAR_STRIP,
+            )
+        controller.updateViewport(1000f, 2000f)
+
+        assertTrue(controller.onDragStart(Offset(900f, 400f), initialDx = -24f))
+        assertEquals(1, controller.turnId)
+        controller.onDragMove(Offset(700f, 400f))
+        controller.onDragEnd(velocityXPxPerSec = -50f)
+        repeat(40) { controller.stepFrame(0.016f) }
+        assertEquals(PageTurnAnimMode.IDLE, controller.animMode)
+
+        assertTrue(controller.startProgrammaticTurn(PageTurnDirection.NEXT, Offset(0.85f, 0.75f)))
+        assertEquals(2, controller.turnId)
+        assertEquals(0.75f, controller.curlAnchorYNorm, 1e-4f)
+    }
 }

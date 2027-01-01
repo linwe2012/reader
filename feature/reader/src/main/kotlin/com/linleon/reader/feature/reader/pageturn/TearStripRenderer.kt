@@ -72,6 +72,7 @@ class TearStripRenderer : PageTurnRenderer {
     private var generatedStripHeight = 0f
     private var turnSeed = 1337
     private var turnActive = false
+    private var activeTurnId = -1
 
     // Captured at the instant FORWARD starts so the zip phase starts seamlessly from the drag position.
     private var commitStartTear = 0f
@@ -114,12 +115,25 @@ class TearStripRenderer : PageTurnRenderer {
         }
 
         val forward = params.direction == PageTurnDirection.NEXT
-        val stripHeight = (height * STRIP_HEIGHT_FRACTION).coerceIn(48f * density, 82f * density)
-        val margin = stripHeight * 0.5f + 24f * density
-        val stripY = (params.curlAnchorYNorm * height).coerceIn(margin, max(margin, height - margin))
+        val stripHeight = computeTearStripHeight(height, density)
+        val stripY = computeTearStripY(params.curlAnchorYNorm, height, stripHeight, density)
 
-        if (!turnActive || generatedWidth != width || kotlin.math.abs(generatedStripHeight - stripHeight) > 1f) {
+        if (shouldRegenerateTearGeometry(
+                turnActive = turnActive,
+                activeTurnId = activeTurnId,
+                paramsTurnId = params.turnId,
+                generatedWidth = generatedWidth,
+                width = width,
+                generatedStripHeight = generatedStripHeight,
+                stripHeight = stripHeight,
+                generatedStripY = generatedStripY,
+                stripY = stripY,
+                cachedForward = cachedForward,
+                forward = forward,
+            )
+        ) {
             turnActive = true
+            activeTurnId = params.turnId
             commitCaptured = false
             cachedForward = forward
             turnSeed = nextSeed(turnSeed)
@@ -207,6 +221,7 @@ class TearStripRenderer : PageTurnRenderer {
 
     private fun resetTurnGeometry() {
         turnActive = false
+        activeTurnId = -1
         commitCaptured = false
         generatedWidth = 0f
     }
@@ -781,6 +796,41 @@ class TearStripRenderer : PageTurnRenderer {
         private const val STRIP_HEIGHT_FRACTION = 0.088f
         private const val GRAVITY_DP_PER_SEC2 = 1950f
         private const val FALL_DURATION_VIRTUAL_SEC = 0.72f
+
+        internal fun computeTearStripHeight(
+            height: Float,
+            density: Float,
+        ): Float = (height * STRIP_HEIGHT_FRACTION).coerceIn(48f * density, 82f * density)
+
+        internal fun computeTearStripY(
+            curlAnchorYNorm: Float,
+            height: Float,
+            stripHeight: Float,
+            density: Float,
+        ): Float {
+            val margin = stripHeight * 0.5f + 24f * density
+            return (curlAnchorYNorm * height).coerceIn(margin, max(margin, height - margin))
+        }
+
+        internal fun shouldRegenerateTearGeometry(
+            turnActive: Boolean,
+            activeTurnId: Int,
+            paramsTurnId: Int,
+            generatedWidth: Float,
+            width: Float,
+            generatedStripHeight: Float,
+            stripHeight: Float,
+            generatedStripY: Float,
+            stripY: Float,
+            cachedForward: Boolean,
+            forward: Boolean,
+        ): Boolean =
+            !turnActive ||
+                activeTurnId != paramsTurnId ||
+                generatedWidth != width ||
+                kotlin.math.abs(generatedStripHeight - stripHeight) > 1f ||
+                kotlin.math.abs(generatedStripY - stripY) > 1f ||
+                cachedForward != forward
 
         private fun nextSeed(state: Int): Int {
             var x = state
