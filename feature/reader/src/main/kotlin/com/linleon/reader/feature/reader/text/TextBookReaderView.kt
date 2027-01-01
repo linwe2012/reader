@@ -64,6 +64,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -520,20 +521,18 @@ private suspend fun LazyListState.scrollToDocumentEnd(lastItemIndex: Int) {
 
 internal enum class PageIndexIndicator {
     NONE,
-    PROGRESS_BAR,
+    CIRCULAR_PROGRESS,
 }
 
 internal data class FooterPageLabelState(
     val label: String,
     val indicator: PageIndexIndicator = PageIndexIndicator.NONE,
     val indexProgress: Float = 0f,
-    val indexCountLabel: String = "",
 )
 
 /**
- * Resolves the trustworthy footer page label and single unified chapter progress indicator from a
- * [com.linleon.reader.model.BookPageIndexState] without ever extrapolating missing chapter counts
- * or showing a spinning wheel without numeric progress.
+ * Resolves the trustworthy footer page label and compact determinate circular progress ring from a
+ * [com.linleon.reader.model.BookPageIndexState] without ever extrapolating missing chapter counts.
  */
 internal fun resolvePagedFooterPageState(
     pageIndex: Int,
@@ -552,10 +551,7 @@ internal fun resolvePagedFooterPageState(
         )
     }
     val safeLocal = chapterLocalPageIndex.coerceAtLeast(0)
-    val completed = pageIndexState.completedChapters
-    val totalChapters = pageIndexState.totalChapters
-    val countLabel = "$completed/$totalChapters"
-    val showBar = !pageIndexState.isComplete && isIndexingRunning
+    val showRing = !pageIndexState.isComplete && isIndexingRunning
     if (pageIndexState.isComplete) {
         val global = pageIndexState.globalPageOf(currentChapterIndex, safeLocal)
         val total = pageIndexState.totalPagesIfComplete()
@@ -571,25 +567,22 @@ internal fun resolvePagedFooterPageState(
     if (globalIfPrefixComplete != null) {
         return FooterPageLabelState(
             label = "$globalIfPrefixComplete",
-            indicator = if (showBar) PageIndexIndicator.PROGRESS_BAR else PageIndexIndicator.NONE,
+            indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE,
             indexProgress = pageIndexState.progressFraction,
-            indexCountLabel = if (showBar) countLabel else "",
         )
     }
     val chapterTotal = pageIndexState.chapterPageCount(currentChapterIndex)
     return if (chapterTotal != null) {
         FooterPageLabelState(
             label = "${(safeLocal + 1).coerceAtMost(chapterTotal)} / $chapterTotal",
-            indicator = if (showBar) PageIndexIndicator.PROGRESS_BAR else PageIndexIndicator.NONE,
+            indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE,
             indexProgress = pageIndexState.progressFraction,
-            indexCountLabel = if (showBar) countLabel else "",
         )
     } else {
         FooterPageLabelState(
             label = "${safeLocal + 1}",
-            indicator = if (showBar) PageIndexIndicator.PROGRESS_BAR else PageIndexIndicator.NONE,
+            indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE,
             indexProgress = pageIndexState.progressFraction,
-            indexCountLabel = if (showBar) countLabel else "",
         )
     }
 }
@@ -772,6 +765,7 @@ fun TextBookReaderView(
     chapterLocalPageIndex: Int = 0,
     currentChapterStartLine: Int = -1,
     onBackgroundPaginationGeometryChanged: ((com.linleon.reader.feature.reader.pagination.PaginationGeometry) -> Unit)? = null,
+    onPaginationStatusClick: (() -> Unit)? = null,
 ) {
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
     SideEffect {
@@ -2312,12 +2306,7 @@ fun TextBookReaderView(
                                     PageIndexIndicator.NONE
                                 },
                             pageIndexProgress = footerPageState.indexProgress,
-                            pageIndexCountLabel =
-                                if (settings.showFooterPageNumber) {
-                                    footerPageState.indexCountLabel
-                                } else {
-                                    ""
-                                },
+                            onPageIndexClick = onPaginationStatusClick,
                             modifier =
                                 Modifier
                                     .align(Alignment.BottomCenter)
@@ -3811,7 +3800,7 @@ private fun ReaderFooterBar(
     modifier: Modifier = Modifier,
     pageIndexIndicator: PageIndexIndicator = PageIndexIndicator.NONE,
     pageIndexProgress: Float = 0f,
-    pageIndexCountLabel: String = "",
+    onPageIndexClick: (() -> Unit)? = null,
 ) {
     if (chapterTitle.isBlank() && rightLabel.isBlank() && batteryPercent == null && !showProgressBar && !showSeparator) {
         return
@@ -3869,33 +3858,27 @@ private fun ReaderFooterBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        if (pageIndexIndicator == PageIndexIndicator.PROGRESS_BAR) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        if (pageIndexIndicator == PageIndexIndicator.CIRCULAR_PROGRESS) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .then(
+                                            if (onPageIndexClick != null) {
+                                                Modifier.clickable(onClick = onPageIndexClick)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ).padding(horizontal = 4.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .width(28.dp)
-                                            .height(3.dp)
-                                            .background(trackColor, RoundedCornerShape(999.dp)),
-                                ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth(pageIndexProgress.coerceIn(0.06f, 1f))
-                                                .height(3.dp)
-                                                .background(fillColor, RoundedCornerShape(999.dp)),
-                                    )
-                                }
-                                if (pageIndexCountLabel.isNotBlank()) {
-                                    Text(
-                                        text = pageIndexCountLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = subtleColor.copy(alpha = 0.78f),
-                                    )
-                                }
+                                CircularProgressIndicator(
+                                    progress = { pageIndexProgress.coerceIn(0.05f, 1f) },
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.6.dp,
+                                    color = fillColor,
+                                    trackColor = trackColor,
+                                )
                             }
                         }
                         if (batteryPercent != null) {
@@ -5410,8 +5393,9 @@ internal suspend fun paginateChapterForIndex(
     chapterIndex: Int,
     blocks: List<TextBlock>,
     metrics: PageMetrics,
+    onProgress: ((blocksDone: Int, blocksTotal: Int, pagesSoFar: Int) -> Unit)? = null,
 ): com.linleon.reader.model.ChapterPageSummary {
-    val pages = paginateBlocksForViewport(blocks, metrics)
+    val pages = paginateBlocksForViewport(blocks, metrics, onProgress = onProgress)
     val starts =
         pages.map { page ->
             val firstBlockIdx = page.blocks.firstOrNull()?.index ?: 0
@@ -5431,6 +5415,7 @@ internal suspend fun paginateChapterForIndex(
 internal suspend fun paginateBlocksForViewport(
     blocks: List<TextBlock>,
     metrics: PageMetrics,
+    onProgress: ((blocksDone: Int, blocksTotal: Int, pagesSoFar: Int) -> Unit)? = null,
 ): List<RenderedPage> {
     if (blocks.isEmpty()) return listOf(RenderedPage(emptyList(), 0, 0, 0.0))
     val pages = mutableListOf<RenderedPage>()
@@ -5453,9 +5438,15 @@ internal suspend fun paginateBlocksForViewport(
     }
 
     val blockIterator = blocks.iterator()
+    val totalBlocks = blocks.size
+    var processedBlocks = 0
     while (blockIterator.hasNext()) {
         coroutineContext.ensureActive()
         val block = blockIterator.next()
+        processedBlocks += 1
+        if (onProgress != null && (processedBlocks == 1 || processedBlocks % 16 == 0 || processedBlocks == totalBlocks)) {
+            onProgress(processedBlocks, totalBlocks, pages.size + if (current.isNotEmpty()) 1 else 0)
+        }
         if (block is TextBlock.PageBreak) {
             flushPage()
             continue

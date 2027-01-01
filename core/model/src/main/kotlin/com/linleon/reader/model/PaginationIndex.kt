@@ -212,3 +212,36 @@ data class BookPageIndexState(
             )
     }
 }
+
+/** Live snapshot of background pagination engine activity shown when tapping the footer progress ring. */
+data class PaginationLiveProgress(
+    val activeChapterIndex: Int = -1,
+    val completedChapters: Int = 0,
+    val totalChapters: Int = 0,
+    val cachedChaptersOnStart: Int = 0,
+    val skippedChapters: Int = 0,
+    val activeChapterBlocksDone: Int = 0,
+    val activeChapterBlocksTotal: Int = 0,
+    val activeChapterPagesSoFar: Int = 0,
+    val isRunning: Boolean = false,
+    val isYielded: Boolean = false,
+    val isComplete: Boolean = false,
+    val indexedPagesTotal: Int = 0,
+    val lastChapterMs: Long = 0L,
+) {
+    val overallFraction: Float
+        get() =
+            if (totalChapters <= 0) {
+                0f
+            } else {
+                (completedChapters.toFloat() / totalChapters.toFloat()).coerceIn(0f, 1f)
+            }
+
+    val activeChapterFraction: Float
+        get() =
+            if (activeChapterBlocksTotal <= 0) {
+                0f
+            } else {
+                (activeChapterBlocksDone.toFloat() / activeChapterBlocksTotal.toFloat()).coerceIn(0f, 1f)
+            }
+}

@@ -552,6 +552,7 @@ fun ReaderScreen(
     var showCustomizeControls by remember { mutableStateOf(false) }
     var showTextToolsSheet by remember { mutableStateOf(false) }
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
+    var showPaginationStatusDialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf<NoteEditorDraft?>(null) }
     var pendingNoteLocator by remember { mutableStateOf<LocatorData?>(null) }
@@ -1506,6 +1507,7 @@ fun ReaderScreen(
                 (state.showHeadingRulesSheet && isPlainTextBook && headingRuleConfig != null) ||
                 noteDraft != null ||
                 state.lookupText != null ||
+                showPaginationStatusDialog ||
                 (state.showNoChaptersPrompt && isPlainTextBook && !state.isLoading && !state.showHeadingRulesSheet) ||
                 (state.showCollectionsDialog && state.book != null) ||
                 (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) ||
@@ -2010,6 +2012,7 @@ fun ReaderScreen(
                                     currentChapterIndex = state.currentChapterIndex,
                                     currentChapterStartLine = state.currentChapterStartLine,
                                     onBackgroundPaginationGeometryChanged = callbacks.onBackgroundPaginationGeometryChanged,
+                                    onPaginationStatusClick = { showPaginationStatusDialog = true },
                                     onLocatorChanged = ::handleReaderLocatorChanged,
                                     onToggleOverlay = callbacks.onToggleOverlay,
                                     onBrightnessDelta = { delta ->
@@ -3408,6 +3411,21 @@ fun ReaderScreen(
                         callbacks.onConvertToUtf8()
                     },
                     chrome = chrome,
+                )
+            }
+
+            if (showPaginationStatusDialog) {
+                val live = state.paginationLiveProgress
+                val activeTitle =
+                    if (live.activeChapterIndex >= 0) {
+                        state.tocItems.getOrNull(live.activeChapterIndex)?.title.orEmpty()
+                    } else {
+                        ""
+                    }
+                com.linleon.reader.feature.reader.pagination.PaginationStatusDialog(
+                    progress = live,
+                    activeChapterTitle = activeTitle,
+                    onDismiss = { showPaginationStatusDialog = false },
                 )
             }
 

@@ -33,6 +33,7 @@ import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookPageIndexState
 import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.PaginationLayoutKey
+import com.linleon.reader.model.PaginationLiveProgress
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkRepository
@@ -140,6 +141,7 @@ data class ReaderUiState(
     val textWindow: TextBookWindow? = null,
     val pageIndexState: BookPageIndexState? = null,
     val isBackgroundPaginationRunning: Boolean = false,
+    val paginationLiveProgress: PaginationLiveProgress = PaginationLiveProgress(),
     val currentChapterIndex: Int = 0,
     val currentChapterStartLine: Int = -1,
     val comicArchivePath: String? = null,
@@ -319,6 +321,7 @@ class ReaderViewModel(
     private var chapterPaginator: BackgroundChapterPaginator? = null
     private var pageIndexCollectJob: Job? = null
     private var pageIndexRunningJob: Job? = null
+    private var pageIndexLiveJob: Job? = null
     @Volatile
     private var latestPaginationGeometry: PaginationGeometry? = null
 
@@ -2253,6 +2256,8 @@ class ReaderViewModel(
         pageIndexCollectJob = null
         pageIndexRunningJob?.cancel()
         pageIndexRunningJob = null
+        pageIndexLiveJob?.cancel()
+        pageIndexLiveJob = null
         chapterPaginator?.close()
         chapterPaginator = null
     }
@@ -2321,12 +2326,12 @@ class ReaderViewModel(
                 val created =
                     BackgroundChapterPaginator(
                         cache = pageIndexCache,
-                        paginateChapter = { chIdx ->
+                        paginateChapter = { chIdx, onChapterProgress ->
                             val currentSession = activeNativeIrSession ?: return@BackgroundChapterPaginator null
                             if (currentSession !== session) return@BackgroundChapterPaginator null
                             val activeMetrics = latestBackgroundMetrics ?: return@BackgroundChapterPaginator null
                             val blocks = currentSession.loadSingleChapterForPagination(chIdx) ?: return@BackgroundChapterPaginator null
-                            paginateChapterForIndex(chIdx, blocks, activeMetrics)
+                            paginateChapterForIndex(chIdx, blocks, activeMetrics, onProgress = onChapterProgress)
                         },
                         isYieldRequested = { paginationYieldFlag.get() },
                         onLog = { msg -> android.util.Log.i("BgPagination", msg) },
@@ -2353,6 +2358,21 @@ class ReaderViewModel(
                                         cur
                                     } else {
                                         cur.copy(isBackgroundPaginationRunning = running)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                pageIndexLiveJob?.cancel()
+                pageIndexLiveJob =
+                    viewModelScope.launch {
+                        created.liveProgress.collect { live ->
+                            if (chapterPaginator === created) {
+                                _uiState.update { cur ->
+                                    if (cur.paginationLiveProgress == live) {
+                                        cur
+                                    } else {
+                                        cur.copy(paginationLiveProgress = live)
                                     }
                                 }
                             }

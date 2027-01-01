@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader.pagination
 
 import com.linleon.reader.model.BookPageIndexState
 import com.linleon.reader.model.ChapterPageSummary
+import com.linleon.reader.model.PaginationLiveProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -48,13 +49,33 @@ data class PaginationGeometry(
  */
 class BackgroundChapterPaginator(
     private val cache: ChapterPageIndexCache?,
-    private val paginateChapter: suspend (chapterIndex: Int) -> ChapterPageSummary?,
+    private val paginateChapter: suspend (
+        chapterIndex: Int,
+        onChapterProgress: (blocksDone: Int, blocksTotal: Int, pagesSoFar: Int) -> Unit,
+    ) -> ChapterPageSummary?,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val isYieldRequested: () -> Boolean = { false },
     private val persistEveryNChapters: Int = DEFAULT_PERSIST_BATCH_SIZE,
     private val yieldPollMs: Long = DEFAULT_YIELD_POLL_MS,
     private val onLog: ((String) -> Unit)? = null,
 ) : Closeable {
+    constructor(
+        cache: ChapterPageIndexCache?,
+        paginateChapter: suspend (chapterIndex: Int) -> ChapterPageSummary?,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        isYieldRequested: () -> Boolean = { false },
+        persistEveryNChapters: Int = DEFAULT_PERSIST_BATCH_SIZE,
+        yieldPollMs: Long = DEFAULT_YIELD_POLL_MS,
+        onLog: ((String) -> Unit)? = null,
+    ) : this(
+        cache = cache,
+        paginateChapter = { ch, _ -> paginateChapter(ch) },
+        dispatcher = dispatcher,
+        isYieldRequested = isYieldRequested,
+        persistEveryNChapters = persistEveryNChapters,
+        yieldPollMs = yieldPollMs,
+        onLog = onLog,
+    )
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val generation = AtomicInteger(0)
 
@@ -69,6 +90,12 @@ class BackgroundChapterPaginator(
 
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
+
+    private val _liveProgress = MutableStateFlow(PaginationLiveProgress())
+    val liveProgress: StateFlow<PaginationLiveProgress> = _liveProgress.asStateFlow()
+
+    @Volatile
+    private var cachedOnStartCount: Int = 0
 
     /**
      * Starts or switches indexing to [layoutKey] across [totalChapters], immediately restoring
@@ -97,6 +124,16 @@ class BackgroundChapterPaginator(
                 BookPageIndexState.empty(layoutKey, totalChapters)
             }
         _state.value = restored
+        cachedOnStartCount = restored.completedChapters
+        _liveProgress.value =
+            PaginationLiveProgress(
+                completedChapters = restored.completedChapters,
+                totalChapters = restored.totalChapters,
+                cachedChaptersOnStart = cachedOnStartCount,
+                isRunning = !restored.isComplete && restored.totalChapters > 0 && restored.layoutKey.isNotBlank(),
+                isComplete = restored.isComplete,
+                indexedPagesTotal = restored.chapters.values.sumOf { it.pageCount },
+            )
         onLog?.invoke(
             "configure chapters=$totalChapters cached=${restored.completedChapters}/$totalChapters priority=$currentChapter keyHash=${layoutKey.hashCode()}",
         )
@@ -135,6 +172,16 @@ class BackgroundChapterPaginator(
         activeJob = null
         _isRunning.value = false
         val cur = _state.value
+        _liveProgress.value =
+            _liveProgress.value.copy(
+                activeChapterIndex = -1,
+                completedChapters = cur.completedChapters,
+                totalChapters = cur.totalChapters,
+                isRunning = false,
+                isYielded = false,
+                isComplete = cur.isComplete,
+                indexedPagesTotal = cur.chapters.values.sumOf { it.pageCount },
+            )
         if (cur.completedChapters > 0 && cur.layoutKey.isNotBlank()) {
             cache?.save(cur)
         }
@@ -150,15 +197,43 @@ class BackgroundChapterPaginator(
                     while (currentCoroutineContext().isActive && generation.get() == expectedGen) {
                         while (isYieldRequested()) {
                             currentCoroutineContext().ensureActive()
+                            if (!_liveProgress.value.isYielded) {
+                                _liveProgress.value = _liveProgress.value.copy(isYielded = true, isRunning = true)
+                            }
                             delay(yieldPollMs)
                         }
                         val snapshot = _state.value
                         if (snapshot.isComplete || generation.get() != expectedGen) break
                         val nextChapter = snapshot.nextChapterToIndex(currentChapter, skipped) ?: break
+                        _liveProgress.value =
+                            PaginationLiveProgress(
+                                activeChapterIndex = nextChapter,
+                                completedChapters = snapshot.completedChapters,
+                                totalChapters = snapshot.totalChapters,
+                                cachedChaptersOnStart = cachedOnStartCount,
+                                skippedChapters = skipped.size,
+                                activeChapterBlocksDone = 0,
+                                activeChapterBlocksTotal = 0,
+                                activeChapterPagesSoFar = 0,
+                                isRunning = true,
+                                isYielded = false,
+                                isComplete = false,
+                                indexedPagesTotal = snapshot.chapters.values.sumOf { it.pageCount },
+                                lastChapterMs = _liveProgress.value.lastChapterMs,
+                            )
                         val startMs = System.currentTimeMillis()
                         val summary =
                             try {
-                                paginateChapter(nextChapter)
+                                paginateChapter(nextChapter) { done, total, pagesSoFar ->
+                                    if (generation.get() == expectedGen) {
+                                        _liveProgress.value =
+                                            _liveProgress.value.copy(
+                                                activeChapterBlocksDone = done,
+                                                activeChapterBlocksTotal = total,
+                                                activeChapterPagesSoFar = pagesSoFar,
+                                            )
+                                    }
+                                }
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (t: Throwable) {
@@ -170,12 +245,30 @@ class BackgroundChapterPaginator(
                         if (summary == null || !summary.isValid(snapshot.totalChapters)) {
                             skipped += nextChapter
                             onLog?.invoke("skip ch=$nextChapter ms=$elapsedMs skipped=${skipped.size}")
+                            _liveProgress.value =
+                                _liveProgress.value.copy(
+                                    skippedChapters = skipped.size,
+                                    lastChapterMs = elapsedMs,
+                                )
                             continue
                         }
                         val updated = _state.value.withChapter(summary)
                         if (updated !== _state.value) {
                             _state.value = updated
                             dirtyCount += 1
+                            _liveProgress.value =
+                                PaginationLiveProgress(
+                                    activeChapterIndex = -1,
+                                    completedChapters = updated.completedChapters,
+                                    totalChapters = updated.totalChapters,
+                                    cachedChaptersOnStart = cachedOnStartCount,
+                                    skippedChapters = skipped.size,
+                                    isRunning = !updated.isComplete,
+                                    isYielded = false,
+                                    isComplete = updated.isComplete,
+                                    indexedPagesTotal = updated.chapters.values.sumOf { it.pageCount },
+                                    lastChapterMs = elapsedMs,
+                                )
                             onLog?.invoke(
                                 "done ch=$nextChapter pages=${summary.pageCount} ms=$elapsedMs progress=${updated.completedChapters}/${updated.totalChapters}",
                             )
@@ -187,6 +280,17 @@ class BackgroundChapterPaginator(
                     }
                     if (generation.get() == expectedGen) {
                         val done = _state.value
+                        _liveProgress.value =
+                            _liveProgress.value.copy(
+                                activeChapterIndex = -1,
+                                completedChapters = done.completedChapters,
+                                totalChapters = done.totalChapters,
+                                skippedChapters = skipped.size,
+                                isRunning = false,
+                                isYielded = false,
+                                isComplete = done.isComplete,
+                                indexedPagesTotal = done.chapters.values.sumOf { it.pageCount },
+                            )
                         onLog?.invoke(
                             "finished completed=${done.completedChapters}/${done.totalChapters} skipped=${skipped.size} complete=${done.isComplete}",
                         )
