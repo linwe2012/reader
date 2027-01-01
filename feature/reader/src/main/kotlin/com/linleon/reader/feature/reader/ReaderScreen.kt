@@ -5028,6 +5028,11 @@ private fun QuietReaderBottomDrawer(
         }
     }
     if (isLiquidMode) {
+        val hideCollapsedScrubberForTts =
+            isTtsPlayerActive &&
+                showTabRow &&
+                detent == DrawerDetent.COLLAPSED &&
+                !isDragging
         Column(
             modifier =
                 modifier
@@ -5047,63 +5052,69 @@ private fun QuietReaderBottomDrawer(
                     }
                 ).dp * bgAlphaScale
             val sheetUseTheme = useThemePillAppearance || sheetExpandProgress >= 0.5f
-            if (surfaceAlpha != null) {
-                QuietGlassSurface(
-                    chrome = chrome,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .then(if (sheetExpandProgress < 0.05f) handleDragModifier else Modifier)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {},
-                    shape = RoundedCornerShape(sheetCornerRadius),
-                    color = chrome.surface.copy(alpha = surfaceAlpha),
-                    contentColor = chrome.ink,
-                    border = BorderStroke(0.5.dp, chrome.borderSubtle),
-                    lightAlpha = surfaceAlpha,
-                    darkAlpha = surfaceAlpha,
-                    blurRadius = blurRadius,
-                    sheenStrength = if (depth != null) depth * 1.4f else 1f,
-                    surfaceAlphaMultiplier = bgAlphaScale,
-                    liquidGlass = true,
-                    backdropDimAlpha = backdropDimAlpha,
-                    tonalElevation = 0.dp,
-                    shadowElevation = sheetShadow,
-                    tier = QuietGlassTier.REGULAR,
-                    targetTier = QuietGlassTier.POPUP,
-                    tierBlend = sheetExpandProgress,
-                    useThemeAppearance = sheetUseTheme,
-                    content = drawerSheetContent,
-                )
-            } else {
-                QuietGlassSurface(
-                    chrome = chrome,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .then(if (sheetExpandProgress < 0.05f) handleDragModifier else Modifier)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {},
-                    shape = RoundedCornerShape(sheetCornerRadius),
-                    color = chrome.surface,
-                    contentColor = chrome.ink,
-                    border = BorderStroke(0.5.dp, chrome.borderSubtle),
-                    sheenStrength = if (depth != null) depth * 1.4f else 1f,
-                    surfaceAlphaMultiplier = bgAlphaScale,
-                    liquidGlass = true,
-                    backdropDimAlpha = backdropDimAlpha,
-                    tonalElevation = 0.dp,
-                    shadowElevation = sheetShadow,
-                    tier = QuietGlassTier.REGULAR,
-                    targetTier = QuietGlassTier.POPUP,
-                    tierBlend = sheetExpandProgress,
-                    useThemeAppearance = sheetUseTheme,
-                    content = drawerSheetContent,
-                )
+            AnimatedVisibility(
+                visible = !hideCollapsedScrubberForTts,
+                enter = fadeIn(animationSpec = tween(180)) + expandVertically(animationSpec = tween(220)),
+                exit = fadeOut(animationSpec = tween(140)) + shrinkVertically(animationSpec = tween(180)),
+            ) {
+                if (surfaceAlpha != null) {
+                    QuietGlassSurface(
+                        chrome = chrome,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .then(if (sheetExpandProgress < 0.05f) handleDragModifier else Modifier)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {},
+                        shape = RoundedCornerShape(sheetCornerRadius),
+                        color = chrome.surface.copy(alpha = surfaceAlpha),
+                        contentColor = chrome.ink,
+                        border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                        lightAlpha = surfaceAlpha,
+                        darkAlpha = surfaceAlpha,
+                        blurRadius = blurRadius,
+                        sheenStrength = if (depth != null) depth * 1.4f else 1f,
+                        surfaceAlphaMultiplier = bgAlphaScale,
+                        liquidGlass = true,
+                        backdropDimAlpha = backdropDimAlpha,
+                        tonalElevation = 0.dp,
+                        shadowElevation = sheetShadow,
+                        tier = QuietGlassTier.REGULAR,
+                        targetTier = QuietGlassTier.POPUP,
+                        tierBlend = sheetExpandProgress,
+                        useThemeAppearance = sheetUseTheme,
+                        content = drawerSheetContent,
+                    )
+                } else {
+                    QuietGlassSurface(
+                        chrome = chrome,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .then(if (sheetExpandProgress < 0.05f) handleDragModifier else Modifier)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {},
+                        shape = RoundedCornerShape(sheetCornerRadius),
+                        color = chrome.surface,
+                        contentColor = chrome.ink,
+                        border = BorderStroke(0.5.dp, chrome.borderSubtle),
+                        sheenStrength = if (depth != null) depth * 1.4f else 1f,
+                        surfaceAlphaMultiplier = bgAlphaScale,
+                        liquidGlass = true,
+                        backdropDimAlpha = backdropDimAlpha,
+                        tonalElevation = 0.dp,
+                        shadowElevation = sheetShadow,
+                        tier = QuietGlassTier.REGULAR,
+                        targetTier = QuietGlassTier.POPUP,
+                        tierBlend = sheetExpandProgress,
+                        useThemeAppearance = sheetUseTheme,
+                        content = drawerSheetContent,
+                    )
+                }
             }
             if (showTabRow) {
                 floatingTabPill()
