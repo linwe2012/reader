@@ -459,7 +459,7 @@ class PageTurnController(
             PageTurnAnimMode.FORWARD -> {
                 val easedT =
                     when (style) {
-                        PageTurnStyle.PHYSICAL_CURL -> easeOutGentle(rawT)
+                        PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.PALM_PUSH -> easeOutGentle(rawT)
                         PageTurnStyle.TEAR_STRIP ->
                             if (direction == PageTurnDirection.PREVIOUS) easeOutCubic(rawT) else rawT
                         else -> easeOutCubic(rawT)
@@ -605,12 +605,18 @@ class PageTurnController(
             // Always reserve time for the severed halves to tumble cleanly even after a 95% drag.
             return ((0.48f + 0.24f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.34f, 2.2f)
         }
+        if (style == PageTurnStyle.PALM_PUSH) {
+            val palmBoost = 1f + (abs(velocityXPxPerSec) / 3600f).coerceIn(0f, 0.45f)
+            // Reserve enough follow-through time so the buckled sheet arcs over the spine and exits gracefully.
+            return ((0.38f + 0.28f * remaining.coerceIn(0f, 1f)) / (safeSpeed * palmBoost)).coerceIn(0.30f, 1.4f)
+        }
         val base =
             when (style) {
                 PageTurnStyle.BURN_THROUGH -> 1.58f
                 PageTurnStyle.FLUID_INK_WASH -> 0.80f
                 PageTurnStyle.SAND_GARDEN -> 1.20f
-                PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> 0.46f
+                PageTurnStyle.RIDGE_PUSH -> 0.46f
+                PageTurnStyle.PALM_PUSH -> 0.66f
                 PageTurnStyle.PHYSICAL_CURL -> 0.26f
                 PageTurnStyle.TEAR_STRIP -> 0.72f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
@@ -653,7 +659,8 @@ class PageTurnController(
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
                 PageTurnStyle.SAND_GARDEN -> 1.35f
                 PageTurnStyle.TEAR_STRIP -> if (direction == PageTurnDirection.PREVIOUS) 0.42f else 0.78f
-                PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> 0.58f
+                PageTurnStyle.RIDGE_PUSH -> 0.58f
+                PageTurnStyle.PALM_PUSH -> 0.76f
                 PageTurnStyle.PHYSICAL_CURL -> 0.42f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
             }

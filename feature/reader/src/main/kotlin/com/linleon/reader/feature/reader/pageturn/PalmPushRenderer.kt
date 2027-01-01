@@ -36,10 +36,32 @@ import kotlin.math.sqrt
 internal fun computePalmPushRowWeight(
     v: Float,
     contactV: Float,
+    sigmaV: Float = PalmPushRenderer.PALM_SIGMA_V,
 ): Float {
-    val dv = (v - contactV) / PalmPushRenderer.PALM_SIGMA_V
+    val dv = (v - contactV) / sigmaV
     val gaussian = exp(-0.5f * dv * dv)
     return PalmPushRenderer.ROW_MIN_WEIGHT + (1f - PalmPushRenderer.ROW_MIN_WEIGHT) * gaussian
+}
+
+/**
+ * Smoothly compress the outer fifths into the interior of the sheet. The quadratic joins the
+ * identity with unit slope, preserving ordinary contact positions and separating edge touches.
+ */
+internal fun palmPushContactU(rawX: Float): Float {
+    if (!rawX.isFinite()) return PalmPushRenderer.DEFAULT_CONTACT_U
+    val x = rawX.coerceIn(0f, 1f)
+    val edge = 0.20f
+    return when {
+        x < edge -> edge * 0.5f + x * x / (2f * edge)
+        x > 1f - edge -> 1f - edge * 0.5f - (1f - x) * (1f - x) / (2f * edge)
+        else -> x
+    }
+}
+
+/** A narrower palm footprint near either edge, with a broad central press. */
+internal fun palmPushSigmaV(contactU: Float): Float {
+    val edgeDistance = (kotlin.math.abs(contactU - 0.5f) * 2f).coerceIn(0f, 1f)
+    return 0.38f - 0.13f * edgeDistance * edgeDistance
 }
 
 /**
@@ -192,13 +214,7 @@ class PalmPushRenderer : PageTurnRenderer {
         canvas.drawBitmap(toPage, srcRect, dstRect, bitmapPaint)
 
         // 2. Contact patch coordinates: interior horizontal contact + live vertical tap position.
-        val rawContactU = params.originNorm.x
-        val contactU =
-            if (rawContactU in 0.36f..0.88f) {
-                rawContactU
-            } else {
-                DEFAULT_CONTACT_U
-            }
+        val contactU = palmPushContactU(params.originNorm.x)
         val contactV = params.ridgePushYNorm.coerceIn(0.12f, 0.88f)
 
         // Precompute normalized u coordinates for the buckled span [0..contactU] and flat tail [contactU..1].
@@ -220,7 +236,9 @@ class PalmPushRenderer : PageTurnRenderer {
             snapPhase = 0f
         } else {
             val snapT = ((p - TIP_THRESHOLD) / (1f - TIP_THRESHOLD)).coerceIn(0f, 1f)
-            val easedSnap = 1f - (1f - snapT).pow(2.35f)
+            val smoothSnap = snapT * snapT * (3f - 2f * snapT)
+            val elasticSnap = 1f - (1f - snapT).pow(1.75f)
+            val easedSnap = 0.35f * elasticSnap + 0.65f * smoothSnap
             peakAlpha = MAX_ALPHA * (1f - easedSnap)
             phi = (easedSnap * PI).toFloat()
             snapPhase = easedSnap
@@ -238,9 +256,12 @@ class PalmPushRenderer : PageTurnRenderer {
         var palmScreenY = height * contactV
 
         // 4. Populate 2D vertex grid with per-row localized elastica buckle + flat sliding tail.
+        val sigmaV = palmPushSigmaV(contactU)
         for (r in 0..ROWS) {
             val v = r.toFloat() / ROWS.toFloat()
-            val rowWeight = computePalmPushRowWeight(v, contactV)
+            // Restore the original footprint during the snap-over.
+            val effectiveSigma = sigmaV + (PALM_SIGMA_V - sigmaV) * snapPhase
+            val rowWeight = computePalmPushRowWeight(v, contactV, effectiveSigma)
             // During snap-over, equalize rows smoothly so the flipped sheet settles cleanly.
             val effectiveWeight = rowWeight + (1f - rowWeight) * snapPhase
             val rowAlpha = peakAlpha * effectiveWeight
@@ -655,7 +676,7 @@ class PalmPushRenderer : PageTurnRenderer {
         const val TAIL_COLS = 8
         const val TOTAL_COLS = BUCKLE_COLS + TAIL_COLS
         const val ROWS = 14
-        const val TIP_THRESHOLD = 0.60f
+        const val TIP_THRESHOLD = 0.54f
         const val MAX_ALPHA = 2.04f
         const val DEFAULT_CONTACT_U = 0.68f
         const val PALM_SIGMA_V = 0.34f
