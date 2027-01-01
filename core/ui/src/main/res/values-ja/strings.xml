@@ -755,6 +755,7 @@
     <string name="reader_page_turn_style">ページめくり方式</string>
     <string name="reader_turn_physical_curl">紙めくり</string>
     <string name="reader_turn_ridge_push">しなり押し</string>
+    <string name="reader_turn_palm_push">手のひら押し</string>
     <string name="reader_turn_burn_through">焼き抜き</string>
     <string name="reader_turn_fluid_ink_wash">水墨ウォッシュ</string>
     <string name="reader_turn_sand_garden">砂の庭</string>
@@ -979,6 +980,9 @@
     <string name="dict_external_apps_sub">有効にすると選択ツールバーと検索ダイアログにワンタップボタンとして表示されます。</string>
     <string name="dict_external_apps_empty">この端末に対応する外部辞書アプリが見つかりません。</string>
     <string name="dict_external_app_recommended">既定</string>
+    <string name="dict_external_placement_both">両方</string>
+    <string name="dict_external_placement_popup">ポップアップ</string>
+    <string name="dict_external_placement_define">辞書ページ</string>
     <string name="dict_manage_sub">無料辞書のダウンロードや MDict（.mdx / .mdd）・カスタム辞書の取り込み</string>
     <string name="dict_active_summary">%1$d / %2$d 有効</string>
     <string name="dict_entries_aliases_summary">%1$d 語 · %2$d 別名を登録</string>

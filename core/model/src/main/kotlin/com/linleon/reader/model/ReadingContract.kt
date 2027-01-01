@@ -10,6 +10,7 @@ enum class ReadingMode {
 enum class PageTurnStyle {
     PHYSICAL_CURL,
     RIDGE_PUSH,
+    PALM_PUSH,
     BURN_THROUGH,
     FLUID_INK_WASH,
     SLIDE,
@@ -23,6 +24,7 @@ enum class PageTurnStyle {
             when (this) {
                 PHYSICAL_CURL,
                 RIDGE_PUSH,
+                PALM_PUSH,
                 BURN_THROUGH,
                 FLUID_INK_WASH,
                 SAND_GARDEN,

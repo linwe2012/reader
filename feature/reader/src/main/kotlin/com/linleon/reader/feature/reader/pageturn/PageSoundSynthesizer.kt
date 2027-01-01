@@ -153,7 +153,7 @@ class PageSoundSynthesizer {
         val rng = Random(seed)
         return when (style) {
             PageTurnStyle.PHYSICAL_CURL -> synthesizePaperSweep(rng, durationSec = 0.26f)
-            PageTurnStyle.RIDGE_PUSH -> synthesizeRidgeBuckleSnap(rng)
+            PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> synthesizeRidgeBuckleSnap(rng)
             PageTurnStyle.BURN_THROUGH -> synthesizeThermalCrackle(rng)
             PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SAND_GARDEN -> synthesizeInkWashSplash(rng)
             PageTurnStyle.TEAR_STRIP -> synthesizePaperTear(rng)

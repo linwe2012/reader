@@ -976,4 +976,51 @@ class PageTurnEngineTest {
         repeat(30) { controller.stepFrame(1f / 60f) }
         assertTrue(commits.isEmpty())
     }
+
+    @Test
+    fun palmPushLocalizedRowWeightPeaksAtContactYAndPreservesArcLength() {
+        val topContact = 0.20f
+        val weightAtTap = computePalmPushRowWeight(v = topContact, contactV = topContact)
+        val weightFarAway = computePalmPushRowWeight(v = 0.95f, contactV = topContact)
+        assertEquals(1.0f, weightAtTap, 1e-4f)
+        assertTrue(weightFarAway < weightAtTap)
+        assertTrue(weightFarAway >= PalmPushRenderer.ROW_MIN_WEIGHT - 1e-4f)
+
+        val width = 1080f
+        val contactU = 0.65f
+        val xOut = FloatArray(PalmPushRenderer.TOTAL_COLS + 1)
+        val zOut = FloatArray(PalmPushRenderer.TOTAL_COLS + 1)
+        computePalmPushRowProfile(
+            width = width,
+            contactU = contactU,
+            rowAlpha = 1.6f,
+            buckleCols = PalmPushRenderer.BUCKLE_COLS,
+            tailCols = PalmPushRenderer.TAIL_COLS,
+            xOut = xOut,
+            zOut = zOut,
+        )
+        assertTrue(zOut[PalmPushRenderer.BUCKLE_COLS / 2] > 20f)
+        assertEquals(0f, zOut[PalmPushRenderer.BUCKLE_COLS], 1e-2f)
+        assertEquals(0f, zOut[PalmPushRenderer.TOTAL_COLS], 1e-4f)
+        val tailLen = xOut[PalmPushRenderer.TOTAL_COLS] - xOut[PalmPushRenderer.BUCKLE_COLS]
+        assertEquals(width * (1f - contactU), tailLen, 0.5f)
+    }
+
+    @Test
+    fun palmPushControllerUsesPushSideModeAndFiresTipDetent() {
+        assertEquals(PageTurnInteractionMode.PUSH_SIDE, PageTurnStyle.PALM_PUSH.interactionMode)
+        var detentCount = 0
+        val controller =
+            PageTurnController(
+                initialPage = 0,
+                totalPages = 5,
+                initialStyle = PageTurnStyle.PALM_PUSH,
+                onHapticTick = { detentCount++ },
+            )
+        controller.updateViewport(1000f, 1800f)
+        assertTrue(controller.onDragStart(Offset(850f, 360f), initialDx = -20f))
+        controller.onDragMove(Offset(120f, 360f))
+        assertTrue(controller.progress >= PageTurnController.RIDGE_TIP_DETENT_PROGRESS)
+        assertEquals(1, detentCount)
+    }
 }

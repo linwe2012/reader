@@ -771,6 +771,7 @@
     <string name="reader_page_turn_style">Page turn style</string>
     <string name="reader_turn_physical_curl">Paper curl</string>
     <string name="reader_turn_ridge_push">Ridge push</string>
+    <string name="reader_turn_palm_push">Palm push</string>
     <string name="reader_turn_burn_through">Burn-through</string>
     <string name="reader_turn_fluid_ink_wash">Ink wash</string>
     <string name="reader_turn_sand_garden">Sand Garden</string>
@@ -995,6 +996,9 @@
     <string name="dict_external_apps_sub">Enable apps to show as one-tap buttons on text selection and lookup.</string>
     <string name="dict_external_apps_empty">No compatible dictionary apps found on this device.</string>
     <string name="dict_external_app_recommended">Default</string>
+    <string name="dict_external_placement_both">Both</string>
+    <string name="dict_external_placement_popup">Popup</string>
+    <string name="dict_external_placement_define">Define</string>
     <string name="dict_manage_sub">Download free dictionaries or import MDict (.mdx / .mdd) and custom packs</string>
     <string name="dict_active_summary">%1$d of %2$d active</string>
     <string name="dict_entries_aliases_summary">%1$d entries · %2$d aliases indexed</string>

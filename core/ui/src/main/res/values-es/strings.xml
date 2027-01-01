@@ -761,6 +761,7 @@
     <string name="reader_page_turn_style">Estilo de paso de página</string>
     <string name="reader_turn_physical_curl">Rizo de papel</string>
     <string name="reader_turn_ridge_push">Pliegue arqueado</string>
+    <string name="reader_turn_palm_push">Empuje con palma</string>
     <string name="reader_turn_burn_through">Quemado</string>
     <string name="reader_turn_fluid_ink_wash">Aguada de tinta</string>
     <string name="reader_turn_sand_garden">Jardín de arena</string>
@@ -985,6 +986,9 @@
     <string name="dict_external_apps_sub">Activa apps para mostrarlas como botones directos al seleccionar texto.</string>
     <string name="dict_external_apps_empty">No se encontraron apps de diccionario compatibles en este dispositivo.</string>
     <string name="dict_external_app_recommended">Predeterminado</string>
+    <string name="dict_external_placement_both">Ambos</string>
+    <string name="dict_external_placement_popup">Menú</string>
+    <string name="dict_external_placement_define">Definir</string>
     <string name="dict_manage_sub">Importar, activar o desactivar paquetes de diccionarios</string>
     <string name="dict_active_summary">%1$d de %2$d activos</string>
     <string name="dict_entries_aliases_summary">%1$d entradas · %2$d alias indexados</string>

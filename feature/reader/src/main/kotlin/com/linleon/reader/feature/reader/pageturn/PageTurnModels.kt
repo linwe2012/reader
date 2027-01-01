@@ -31,7 +31,7 @@ val PageTurnStyle.interactionMode: PageTurnInteractionMode
     get() =
         when (this) {
             PageTurnStyle.PHYSICAL_CURL -> PageTurnInteractionMode.DRAG_EDGE
-            PageTurnStyle.RIDGE_PUSH -> PageTurnInteractionMode.PUSH_SIDE
+            PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> PageTurnInteractionMode.PUSH_SIDE
             PageTurnStyle.BURN_THROUGH -> PageTurnInteractionMode.TAP_ORIGIN
             PageTurnStyle.FLUID_INK_WASH -> PageTurnInteractionMode.TAP_ORIGIN
             PageTurnStyle.SAND_GARDEN, PageTurnStyle.TEAR_STRIP -> PageTurnInteractionMode.DRAG_HORIZONTAL
@@ -42,7 +42,7 @@ val PageTurnStyle.tipThreshold: Float
     get() =
         when (this) {
             PageTurnStyle.PHYSICAL_CURL -> 0.32f
-            PageTurnStyle.RIDGE_PUSH -> 0.44f
+            PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> 0.44f
             PageTurnStyle.BURN_THROUGH -> 0f
             PageTurnStyle.FLUID_INK_WASH -> 0f
             PageTurnStyle.TEAR_STRIP -> 0.50f
@@ -63,6 +63,7 @@ data class TurnRenderParams(
     val originNorm: Offset,
     val deltaSec: Float,
     val paperBackColor: Int,
+    val turnId: Int = 0,
     val paperTextureBitmap: Bitmap? = null,
     val paperNormalBitmap: Bitmap? = null,
     val paperTextureTileRepeat: Boolean = true,

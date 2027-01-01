@@ -761,6 +761,7 @@
     <string name="reader_page_turn_style">Style de tournage</string>
     <string name="reader_turn_physical_curl">Enroulement</string>
     <string name="reader_turn_ridge_push">Pli poussé</string>
+    <string name="reader_turn_palm_push">Poussée paume</string>
     <string name="reader_turn_burn_through">Brûlure</string>
     <string name="reader_turn_fluid_ink_wash">Lavis d\'encre</string>
     <string name="reader_turn_sand_garden">Jardin de sable</string>
@@ -985,6 +986,9 @@
     <string name="dict_external_apps_sub">Activez des applications pour les afficher en accès direct lors de la sélection.</string>
     <string name="dict_external_apps_empty">Aucune application de dictionnaire compatible trouvée sur cet appareil.</string>
     <string name="dict_external_app_recommended">Par défaut</string>
+    <string name="dict_external_placement_both">Les deux</string>
+    <string name="dict_external_placement_popup">Menu</string>
+    <string name="dict_external_placement_define">Définir</string>
     <string name="dict_manage_sub">Importer, activer ou désactiver des dictionnaires</string>
     <string name="dict_active_summary">%1$d sur %2$d actifs</string>
     <string name="dict_entries_aliases_summary">%1$d entrées · %2$d alias indexés</string>

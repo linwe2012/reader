@@ -1716,6 +1716,7 @@ fun TextBookReaderView(
                                         PageTurnStyle.NONE -> pagerState.scrollToPage(target)
                                         PageTurnStyle.PHYSICAL_CURL,
                                         PageTurnStyle.RIDGE_PUSH,
+                                        PageTurnStyle.PALM_PUSH,
                                         PageTurnStyle.BURN_THROUGH,
                                         PageTurnStyle.FLUID_INK_WASH,
                                         PageTurnStyle.SAND_GARDEN,

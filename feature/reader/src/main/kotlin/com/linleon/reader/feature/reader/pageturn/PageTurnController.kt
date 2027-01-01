@@ -123,6 +123,9 @@ class PageTurnController(
     var originNorm: Offset = Offset(0.75f, 0.5f)
         private set
 
+    var turnId: Int = 0
+        private set
+
     private var dragStartPx: Offset = Offset.Zero
     private var dragStartEdgePx: Offset = Offset.Zero
     private var dragCatchUpElapsedSec: Float = DRAG_CATCHUP_DURATION_SEC
@@ -223,6 +226,7 @@ class PageTurnController(
             direction = PageTurnDirection.NEXT
         }
 
+        turnId++
         isDragging = true
         animMode = PageTurnAnimMode.IDLE
         dragStartPx = startPx
@@ -311,7 +315,11 @@ class PageTurnController(
 
         progress = rawProgress
 
-        if (style == PageTurnStyle.RIDGE_PUSH && !ridgeDetentFired && progress >= RIDGE_TIP_DETENT_PROGRESS) {
+        if (
+            (style == PageTurnStyle.RIDGE_PUSH || style == PageTurnStyle.PALM_PUSH) &&
+            !ridgeDetentFired &&
+            progress >= RIDGE_TIP_DETENT_PROGRESS
+        ) {
             ridgeDetentFired = true
             onHapticTick()
         } else if (style == PageTurnStyle.TEAR_STRIP) {
@@ -387,6 +395,7 @@ class PageTurnController(
             }
         if (!valid) return false
 
+        turnId++
         direction = dir
         this.originNorm = Offset(originNorm.x.coerceIn(0.05f, 0.95f), originNorm.y.coerceIn(0.05f, 0.95f))
         curlAnchorYNorm = this.originNorm.y
@@ -452,7 +461,11 @@ class PageTurnController(
                     }
                 releaseT = easedT
                 progress = (animStartProgress + (1f - animStartProgress) * easedT).coerceIn(0f, 1f)
-                if (style == PageTurnStyle.RIDGE_PUSH && !ridgeDetentFired && progress >= RIDGE_TIP_DETENT_PROGRESS) {
+                if (
+                    (style == PageTurnStyle.RIDGE_PUSH || style == PageTurnStyle.PALM_PUSH) &&
+                    !ridgeDetentFired &&
+                    progress >= RIDGE_TIP_DETENT_PROGRESS
+                ) {
                     ridgeDetentFired = true
                     onHapticTick()
                 }
@@ -530,6 +543,7 @@ class PageTurnController(
             originNorm = originNorm,
             deltaSec = deltaSec,
             paperBackColor = paperBackColor,
+            turnId = turnId,
             paperTextureBitmap = paperTextureBitmap,
             paperNormalBitmap = paperNormalBitmap,
             paperTextureTileRepeat = paperTextureTileRepeat,
@@ -588,7 +602,7 @@ class PageTurnController(
                 PageTurnStyle.BURN_THROUGH -> 1.58f
                 PageTurnStyle.FLUID_INK_WASH -> 0.80f
                 PageTurnStyle.SAND_GARDEN -> 1.20f
-                PageTurnStyle.RIDGE_PUSH -> 0.46f
+                PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> 0.46f
                 PageTurnStyle.PHYSICAL_CURL -> 0.26f
                 PageTurnStyle.TEAR_STRIP -> 0.72f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
@@ -622,7 +636,7 @@ class PageTurnController(
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
                 PageTurnStyle.SAND_GARDEN -> 1.35f
                 PageTurnStyle.TEAR_STRIP -> 0.78f
-                PageTurnStyle.RIDGE_PUSH -> 0.58f
+                PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> 0.58f
                 PageTurnStyle.PHYSICAL_CURL -> 0.42f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
             }

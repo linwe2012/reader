@@ -761,6 +761,7 @@
     <string name="reader_page_turn_style">翻页方式</string>
     <string name="reader_turn_physical_curl">仿真卷页</string>
     <string name="reader_turn_ridge_push">拱起推页</string>
+    <string name="reader_turn_palm_push">掌压推页</string>
     <string name="reader_turn_burn_through">余烬燃页</string>
     <string name="reader_turn_fluid_ink_wash">水墨晕染</string>
     <string name="reader_turn_sand_garden">沙之庭</string>
@@ -985,6 +986,9 @@
     <string name="dict_external_apps_sub">开启后将直接显示在划词工具栏与查词弹窗中，点击直达无需弹窗选择。</string>
     <string name="dict_external_apps_empty">未在此设备上找到兼容的外部词典应用。</string>
     <string name="dict_external_app_recommended">默认推荐</string>
+    <string name="dict_external_placement_both">全部</string>
+    <string name="dict_external_placement_popup">划词栏</string>
+    <string name="dict_external_placement_define">查词页</string>
     <string name="dict_manage_sub">下载免费词典或导入 MDict（.mdx / .mdd）及自定义词典包</string>
     <string name="dict_active_summary">已启用 %1$d / %2$d</string>
     <string name="dict_entries_aliases_summary">已索引 %1$d 个词条 · %2$d 个别名</string>

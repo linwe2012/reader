@@ -257,6 +257,7 @@ fun prewarmPageTurnShader(style: PageTurnStyle) {
     when (style) {
         PageTurnStyle.PHYSICAL_CURL -> PhysicalCurlRenderer.prewarmShader()
         PageTurnStyle.RIDGE_PUSH -> RidgePushRenderer.prewarmShader()
+        PageTurnStyle.PALM_PUSH -> PalmPushRenderer.prewarmShader()
         PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer.prewarmShader()
         PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer.prewarmShader()
         PageTurnStyle.SAND_GARDEN, PageTurnStyle.TEAR_STRIP, PageTurnStyle.SLIDE, PageTurnStyle.NONE -> Unit
@@ -267,6 +268,7 @@ private fun createPageTurnRenderer(style: PageTurnStyle): PageTurnRenderer =
     when (style) {
         PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.SLIDE, PageTurnStyle.NONE -> PhysicalCurlRenderer()
         PageTurnStyle.RIDGE_PUSH -> RidgePushRenderer()
+        PageTurnStyle.PALM_PUSH -> PalmPushRenderer()
         PageTurnStyle.BURN_THROUGH -> BurnThroughRenderer()
         PageTurnStyle.FLUID_INK_WASH -> FluidInkWashRenderer()
         PageTurnStyle.SAND_GARDEN -> SandGardenRenderer()

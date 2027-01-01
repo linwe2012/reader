@@ -1887,6 +1887,7 @@ private fun NavigationTabContent(
                 listOf(
                     PageTurnStyle.PHYSICAL_CURL to stringResource(UiR.string.reader_turn_physical_curl),
                     PageTurnStyle.RIDGE_PUSH to stringResource(UiR.string.reader_turn_ridge_push),
+                    PageTurnStyle.PALM_PUSH to stringResource(UiR.string.reader_turn_palm_push),
                     PageTurnStyle.BURN_THROUGH to stringResource(UiR.string.reader_turn_burn_through),
                     PageTurnStyle.FLUID_INK_WASH to stringResource(UiR.string.reader_turn_fluid_ink_wash),
                     PageTurnStyle.SAND_GARDEN to stringResource(UiR.string.reader_turn_sand_garden),
@@ -1942,7 +1943,11 @@ private fun NavigationTabContent(
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnSoundEnabled = enabled) } },
                     chrome = chrome,
                 )
-                if (effectiveTurnStyle == PageTurnStyle.PHYSICAL_CURL || effectiveTurnStyle == PageTurnStyle.RIDGE_PUSH) {
+                if (
+                    effectiveTurnStyle == PageTurnStyle.PHYSICAL_CURL ||
+                    effectiveTurnStyle == PageTurnStyle.RIDGE_PUSH ||
+                    effectiveTurnStyle == PageTurnStyle.PALM_PUSH
+                ) {
                     QuietHairlineDivider(chrome)
                     QuietSwitchRow(
                         title = stringResource(UiR.string.reader_turn_back_face_text),
