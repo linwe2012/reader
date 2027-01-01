@@ -771,6 +771,7 @@
     <string name="reader_turn_sand_garden">沙之庭</string>
     <string name="reader_turn_tear_strip">撕纸条</string>
     <string name="reader_turn_sound">翻页音效</string>
+    <string name="reader_turn_sound_volume">翻页音量</string>
     <string name="reader_turn_back_face_text">背面透字</string>
     <string name="reader_turn_animation_speed">翻页动画速度</string>
     <string name="reader_turn_slide">平移</string>

@@ -2148,6 +2148,7 @@ fun TextBookReaderView(
                             style = settings.pageTurnStyle,
                             speedMultiplier = settings.sanitizedPageTurnSpeedMultiplier,
                             soundEnabled = settings.pageTurnSoundEnabled,
+                            soundVolume = settings.sanitizedPageTurnSoundVolume,
                             showBackFaceText = settings.pageTurnBackFaceTextEnabled,
                             paperStyle = paperStyle,
                             captureSignature = captureSignature,

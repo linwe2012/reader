@@ -781,6 +781,7 @@
     <string name="reader_turn_sand_garden">Sand Garden</string>
     <string name="reader_turn_tear_strip">Tear strip</string>
     <string name="reader_turn_sound">Page turn sound</string>
+    <string name="reader_turn_sound_volume">Sound volume</string>
     <string name="reader_turn_back_face_text">Show back-face text</string>
     <string name="reader_turn_animation_speed">Animation speed</string>
     <string name="reader_turn_slide">Slide</string>

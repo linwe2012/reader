@@ -227,6 +227,8 @@ class DataStoreReaderSettingsRepository(
                     },
             pageTurnSoundEnabled =
                 prefs[KEY_PAGE_TURN_SOUND_ENABLED] ?: defaults.pageTurnSoundEnabled,
+            pageTurnSoundVolume =
+                prefs[KEY_PAGE_TURN_SOUND_VOLUME] ?: defaults.pageTurnSoundVolume,
             pageTurnBackFaceTextEnabled =
                 prefs[KEY_PAGE_TURN_BACK_FACE_TEXT_ENABLED] ?: defaults.pageTurnBackFaceTextEnabled,
             pageTurnSpeedMultiplier =
@@ -806,6 +808,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_ANIMATE_TURNS] = settings.animatePageTurns
         prefs[KEY_PAGE_TURN_STYLE] = settings.pageTurnStyle.name
         prefs[KEY_PAGE_TURN_SOUND_ENABLED] = settings.pageTurnSoundEnabled
+        prefs[KEY_PAGE_TURN_SOUND_VOLUME] = settings.sanitizedPageTurnSoundVolume
         prefs[KEY_PAGE_TURN_BACK_FACE_TEXT_ENABLED] = settings.pageTurnBackFaceTextEnabled
         prefs[KEY_PAGE_TURN_SPEED_MULTIPLIER] = settings.sanitizedPageTurnSpeedMultiplier
         prefs[KEY_ANIMATE_BOOK_OPEN_TRANSITION] = settings.animateBookOpenTransition
@@ -1055,6 +1058,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_ANIMATE_TURNS = booleanPreferencesKey("animate_turns")
         private val KEY_PAGE_TURN_STYLE = stringPreferencesKey("page_turn_style")
         private val KEY_PAGE_TURN_SOUND_ENABLED = booleanPreferencesKey("page_turn_sound_enabled")
+        private val KEY_PAGE_TURN_SOUND_VOLUME = floatPreferencesKey("page_turn_sound_volume")
         private val KEY_PAGE_TURN_BACK_FACE_TEXT_ENABLED = booleanPreferencesKey("page_turn_back_face_text_enabled")
         private val KEY_PAGE_TURN_SPEED_MULTIPLIER = floatPreferencesKey("page_turn_speed_multiplier")
         private val KEY_ANIMATE_BOOK_OPEN_TRANSITION = booleanPreferencesKey("animate_book_open_transition")

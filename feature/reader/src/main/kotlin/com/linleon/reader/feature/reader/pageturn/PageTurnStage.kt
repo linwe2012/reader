@@ -40,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -53,6 +54,7 @@ import com.linleon.reader.feature.reader.style.resolvePaperMaterialMaps
 import com.linleon.reader.model.BackgroundTexture
 import com.linleon.reader.model.CoverLightConfig
 import com.linleon.reader.model.PageTurnStyle
+import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -294,6 +296,7 @@ internal fun PageTurnStage(
     style: PageTurnStyle,
     speedMultiplier: Float,
     soundEnabled: Boolean,
+    soundVolume: Float = ReaderSettings.DEFAULT_PAGE_TURN_SOUND_VOLUME,
     showBackFaceText: Boolean,
     paperStyle: PagePaperStyleConfig,
     captureSignature: Any,
@@ -305,6 +308,7 @@ internal fun PageTurnStage(
     modifier: Modifier = Modifier,
 ) {
     val safePageCount = pageCount.coerceAtLeast(1)
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val viewConfig = LocalViewConfiguration.current
     val density = LocalDensity.current.density
@@ -312,9 +316,10 @@ internal fun PageTurnStage(
 
     val latestOnPageCommitted by rememberUpdatedState(onPageCommitted)
     val latestSoundEnabled by rememberUpdatedState(soundEnabled)
+    val latestSoundVolume by rememberUpdatedState(soundVolume)
     val latestOnPageTurnActiveChanged by rememberUpdatedState(onPageTurnActiveChanged)
 
-    val soundSynth = remember { PageSoundSynthesizer() }
+    val soundSynth = remember(context) { PageSoundSynthesizer(context.applicationContext) }
     DisposableEffect(Unit) {
         onDispose {
             latestOnPageTurnActiveChanged?.invoke(false)
@@ -381,12 +386,12 @@ internal fun PageTurnStage(
                 },
                 onTearTick = { tearProgress ->
                     if (latestSoundEnabled) {
-                        soundSynth.playTearTick(tearProgress)
+                        soundSynth.playTearTick(tearProgress, volume = latestSoundVolume)
                     }
                 },
                 onPlayDirectionalSound = { activeStyle, activeDirection ->
                     if (latestSoundEnabled) {
-                        soundSynth.play(activeStyle, activeDirection)
+                        soundSynth.play(activeStyle, activeDirection, volume = latestSoundVolume)
                     }
                 },
                 onStateChanged = {

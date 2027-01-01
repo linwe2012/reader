@@ -1,15 +1,20 @@
 package com.linleon.reader.feature.reader.pageturn
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.SoundPool
 import android.util.Log
+import com.linleon.reader.feature.reader.R
 import com.linleon.reader.model.PageTurnStyle
+import com.linleon.reader.model.ReaderSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -18,39 +23,99 @@ import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * Procedural [AudioTrack] SFX synthesizer for tactile page turns (zero bundled audio assets).
+ * Hybrid [SoundPool] + procedural [AudioTrack] SFX player for tactile page turns.
  *
- * Synthesizes short PCM waveforms on [Dispatchers.Default] and plays them via [AudioTrack.MODE_STATIC]
- * on the media stream so page-turn audio follows Media volume regardless of ringer/silent mode.
+ * Uses real CC0 Foley clips for paper turning ([R.raw.sfx_page_turn]), deeper paper tearing
+ * ([R.raw.sfx_paper_tear]), and sand-garden bubbling ([R.raw.sfx_sand_bubbles]), while keeping
+ * procedural synthesis for thermal burn-through crackle, ink wash, tear-strip drag micro-ticks,
+ * and paper-board stacking settle. All playback uses [AudioAttributes.USAGE_MEDIA] scaled by
+ * the user's relative sound volume (50% of Media volume by default).
  */
-class PageSoundSynthesizer {
+class PageSoundSynthesizer(
+    context: Context? = null,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val activeLock = Any()
     private var activeTrack: AudioTrack? = null
     private var activeTickTrack: AudioTrack? = null
 
+    private val soundPool: SoundPool?
+    private val loadedSoundIds = ConcurrentHashMap.newKeySet<Int>()
+    private val pageTurnClipId: Int
+    private val paperTearClipId: Int
+    private val sandBubblesClipId: Int
+
     @Volatile
     private var lastTickPlayMs: Long = 0L
+
+    init {
+        if (context != null) {
+            val pool =
+                runCatching {
+                    SoundPool
+                        .Builder()
+                        .setMaxStreams(MAX_SOUND_POOL_STREAMS)
+                        .setAudioAttributes(
+                            AudioAttributes
+                                .Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build(),
+                        ).build()
+                }.onFailure { err ->
+                    Log.w(TAG, "Failed to initialize SoundPool; falling back to procedural SFX", err)
+                }.getOrNull()
+            soundPool = pool
+            if (pool != null) {
+                pool.setOnLoadCompleteListener { _, sampleId, status ->
+                    if (status == 0) {
+                        loadedSoundIds.add(sampleId)
+                    }
+                }
+                pageTurnClipId = runCatching { pool.load(context, R.raw.sfx_page_turn, 1) }.getOrDefault(0)
+                paperTearClipId = runCatching { pool.load(context, R.raw.sfx_paper_tear, 1) }.getOrDefault(0)
+                sandBubblesClipId = runCatching { pool.load(context, R.raw.sfx_sand_bubbles, 1) }.getOrDefault(0)
+            } else {
+                pageTurnClipId = 0
+                paperTearClipId = 0
+                sandBubblesClipId = 0
+            }
+        } else {
+            soundPool = null
+            pageTurnClipId = 0
+            paperTearClipId = 0
+            sandBubblesClipId = 0
+        }
+    }
 
     fun play(
         style: PageTurnStyle,
         direction: PageTurnDirection = PageTurnDirection.NEXT,
+        volume: Float = ReaderSettings.DEFAULT_PAGE_TURN_SOUND_VOLUME,
     ) {
         if (!style.isProcedural) return
+        val clampedVolume = clampVolume(volume)
+        if (clampedVolume <= 0f) return
+        if (tryPlayClip(style, direction, clampedVolume)) return
         scope.launch {
             val pcm = synthesizePcm(style, direction = direction)
-            playPcm(pcm, isTick = false)
+            playPcm(pcm, volume = clampedVolume, isTick = false)
         }
     }
 
-    /** Plays a crisp, short perforated paper-fiber micro-rip while the user drags a tear strip. */
-    fun playTearTick(progress: Float) {
+    /** Plays a short perforated paper-fiber micro-rip while the user drags a tear strip. */
+    fun playTearTick(
+        progress: Float,
+        volume: Float = ReaderSettings.DEFAULT_PAGE_TURN_SOUND_VOLUME,
+    ) {
+        val clampedVolume = clampVolume(volume)
+        if (clampedVolume <= 0f) return
         val now = System.currentTimeMillis()
         if (now - lastTickPlayMs < TEAR_TICK_MIN_INTERVAL_MS) return
         lastTickPlayMs = now
         scope.launch {
             val pcm = synthesizeTearTickPcm(progress)
-            playPcm(pcm, isTick = true)
+            playPcm(pcm, volume = clampedVolume, isTick = true)
         }
     }
 
@@ -60,10 +125,39 @@ class PageSoundSynthesizer {
             releaseTrackLocked()
             releaseTickTrackLocked()
         }
+        loadedSoundIds.clear()
+        runCatching { soundPool?.release() }
+    }
+
+    private fun tryPlayClip(
+        style: PageTurnStyle,
+        direction: PageTurnDirection,
+        volume: Float,
+    ): Boolean {
+        val pool = soundPool ?: return false
+        val (clipId, rate) =
+            when (style) {
+                PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH ->
+                    pageTurnClipId to (0.97f + Random.nextFloat() * 0.06f)
+                PageTurnStyle.TEAR_STRIP ->
+                    if (direction == PageTurnDirection.NEXT) {
+                        paperTearClipId to (0.98f + Random.nextFloat() * 0.04f)
+                    } else {
+                        return false
+                    }
+                PageTurnStyle.SAND_GARDEN ->
+                    sandBubblesClipId to (0.96f + Random.nextFloat() * 0.08f)
+                PageTurnStyle.BURN_THROUGH, PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SLIDE, PageTurnStyle.NONE ->
+                    return false
+            }
+        if (clipId == 0 || clipId !in loadedSoundIds) return false
+        val streamId = runCatching { pool.play(clipId, volume, volume, 1, 0, rate) }.getOrDefault(0)
+        return streamId != 0
     }
 
     private fun playPcm(
         pcm: ShortArray,
+        volume: Float,
         isTick: Boolean = false,
     ) {
         if (pcm.isEmpty()) return
@@ -115,7 +209,8 @@ class PageSoundSynthesizer {
                 track.release()
                 return
             }
-            track.setVolume(if (isTick) AudioTrack.getMaxVolume() * 0.72f else AudioTrack.getMaxVolume())
+            val scaledGain = if (isTick) volume * TEAR_TICK_VOLUME_SCALE else volume
+            track.setVolume(AudioTrack.getMaxVolume() * scaledGain)
             synchronized(activeLock) {
                 if (isTick) {
                     releaseTickTrackLocked()
@@ -187,7 +282,7 @@ class PageSoundSynthesizer {
         val count = (SAMPLE_RATE * 0.048f).toInt()
         val raw = FloatArray(count)
         val clamped = progress.coerceIn(0f, 1f)
-        val lpAlpha = (0.36f + 0.20f * clamped).coerceIn(0.32f, 0.62f)
+        val lpAlpha = (0.24f + 0.16f * clamped).coerceIn(0.22f, 0.42f)
         var lp = 0f
         var hp = 0f
         var prevLp = 0f
@@ -468,6 +563,11 @@ class PageSoundSynthesizer {
         private const val TAG = "PageSoundSynth"
         internal const val SAMPLE_RATE = 44_100
         private const val TEAR_TICK_MIN_INTERVAL_MS = 52L
+        private const val MAX_SOUND_POOL_STREAMS = 4
+        private const val TEAR_TICK_VOLUME_SCALE = 0.72f
+
+        internal fun clampVolume(volume: Float): Float =
+            if (volume.isFinite()) volume.coerceIn(0f, 1f) else ReaderSettings.DEFAULT_PAGE_TURN_SOUND_VOLUME
 
         internal fun isStaticTrackReadyForWrite(state: Int): Boolean =
             state == AudioTrack.STATE_NO_STATIC_DATA || state == AudioTrack.STATE_INITIALIZED

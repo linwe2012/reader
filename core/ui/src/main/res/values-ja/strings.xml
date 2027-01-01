@@ -765,6 +765,7 @@
     <string name="reader_turn_sand_garden">砂の庭</string>
     <string name="reader_turn_tear_strip">ミシン目</string>
     <string name="reader_turn_sound">ページめくり音</string>
+    <string name="reader_turn_sound_volume">めくり音量</string>
     <string name="reader_turn_back_face_text">裏面の文字を表示</string>
     <string name="reader_turn_animation_speed">アニメーション速度</string>
     <string name="reader_turn_slide">スライド</string>

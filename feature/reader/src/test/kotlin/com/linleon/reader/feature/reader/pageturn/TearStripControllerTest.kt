@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader.pageturn
 
 import androidx.compose.ui.geometry.Offset
 import com.linleon.reader.model.PageTurnStyle
+import com.linleon.reader.model.ReaderSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,6 +148,22 @@ class TearStripControllerTest {
         assertFalse(
             PageSoundSynthesizer.isStaticTrackReadyForWrite(android.media.AudioTrack.STATE_UNINITIALIZED),
         )
+
+        assertEquals(0.50f, ReaderSettings.DEFAULT_PAGE_TURN_SOUND_VOLUME, 1e-4f)
+        assertEquals(0.50f, ReaderSettings().sanitizedPageTurnSoundVolume, 1e-4f)
+        assertEquals(
+            ReaderSettings.MIN_PAGE_TURN_SOUND_VOLUME,
+            ReaderSettings(pageTurnSoundVolume = -1f).sanitizedPageTurnSoundVolume,
+            1e-4f,
+        )
+        assertEquals(
+            ReaderSettings.MAX_PAGE_TURN_SOUND_VOLUME,
+            ReaderSettings(pageTurnSoundVolume = 2f).sanitizedPageTurnSoundVolume,
+            1e-4f,
+        )
+        assertEquals(0.50f, PageSoundSynthesizer.clampVolume(Float.NaN), 1e-4f)
+        assertEquals(0f, PageSoundSynthesizer.clampVolume(-0.2f), 1e-4f)
+        assertEquals(1f, PageSoundSynthesizer.clampVolume(1.5f), 1e-4f)
     }
 
     @Test

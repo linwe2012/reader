@@ -1963,6 +1963,50 @@ private fun NavigationTabContent(
                     onCheckedChange = { enabled -> onUpdateSettings { it.copy(pageTurnSoundEnabled = enabled) } },
                     chrome = chrome,
                 )
+                AnimatedVisibility(visible = settings.pageTurnSoundEnabled) {
+                    var draftSoundVolume by remember(settings.sanitizedPageTurnSoundVolume) {
+                        mutableFloatStateOf(settings.sanitizedPageTurnSoundVolume)
+                    }
+                    val volumeLabel = stringResource(UiR.string.reader_turn_sound_volume)
+                    val volumeLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                    val volumeValueStyle = MaterialTheme.typography.labelMedium
+                    val volumeLabelWidth = rememberMaxTextWidthDp(listOf(volumeLabel), volumeLabelStyle)
+                    val volumeValueWidth = rememberMaxTextWidthDp(listOf("100%"), volumeValueStyle)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QuietHairlineDivider(chrome)
+                        CompactStepperSliderRow(
+                            label = volumeLabel,
+                            valueText = "${(draftSoundVolume * PERCENT_SCALE).roundToInt()}%",
+                            value = draftSoundVolume,
+                            valueRange = ReaderSettings.MIN_PAGE_TURN_SOUND_VOLUME..ReaderSettings.MAX_PAGE_TURN_SOUND_VOLUME,
+                            defaultValue = ReaderSettings.DEFAULT_PAGE_TURN_SOUND_VOLUME,
+                            step = 0.05f,
+                            onValueChange = { next ->
+                                draftSoundVolume =
+                                    ((next * 20f).roundToInt() / 20f).coerceIn(
+                                        ReaderSettings.MIN_PAGE_TURN_SOUND_VOLUME,
+                                        ReaderSettings.MAX_PAGE_TURN_SOUND_VOLUME,
+                                    )
+                            },
+                            onValueChangeFinished = {
+                                val committed = draftSoundVolume
+                                onUpdateSettings { it.copy(pageTurnSoundVolume = committed) }
+                            },
+                            onStepCommit = { next ->
+                                val snapped =
+                                    ((next * 20f).roundToInt() / 20f).coerceIn(
+                                        ReaderSettings.MIN_PAGE_TURN_SOUND_VOLUME,
+                                        ReaderSettings.MAX_PAGE_TURN_SOUND_VOLUME,
+                                    )
+                                draftSoundVolume = snapped
+                                onUpdateSettings { it.copy(pageTurnSoundVolume = snapped) }
+                            },
+                            chrome = chrome,
+                            labelWidth = volumeLabelWidth,
+                            valueWidth = volumeValueWidth,
+                        )
+                    }
+                }
                 if (
                     effectiveTurnStyle == PageTurnStyle.PHYSICAL_CURL ||
                     effectiveTurnStyle == PageTurnStyle.RIDGE_PUSH ||

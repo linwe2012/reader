@@ -488,6 +488,7 @@ class RoomAppDataBackupManager(
             ).put("animatePageTurns", s.animatePageTurns)
             .put("pageTurnStyle", s.pageTurnStyle.name)
             .put("pageTurnSoundEnabled", s.pageTurnSoundEnabled)
+            .put("pageTurnSoundVolume", s.sanitizedPageTurnSoundVolume.toDouble())
             .put("pageTurnBackFaceTextEnabled", s.pageTurnBackFaceTextEnabled)
             .put("pageTurnSpeedMultiplier", s.sanitizedPageTurnSpeedMultiplier.toDouble())
             .put("animateBookOpenTransition", s.animateBookOpenTransition)
@@ -768,6 +769,10 @@ class RoomAppDataBackupManager(
             animatePageTurns = o.optBoolean("animatePageTurns", base.animatePageTurns),
             pageTurnStyle = o.optEnum("pageTurnStyle", base.pageTurnStyle),
             pageTurnSoundEnabled = o.optBoolean("pageTurnSoundEnabled", base.pageTurnSoundEnabled),
+            pageTurnSoundVolume =
+                o
+                    .optFloat("pageTurnSoundVolume", base.pageTurnSoundVolume)
+                    .coerceIn(ReaderSettings.MIN_PAGE_TURN_SOUND_VOLUME, ReaderSettings.MAX_PAGE_TURN_SOUND_VOLUME),
             pageTurnBackFaceTextEnabled = o.optBoolean("pageTurnBackFaceTextEnabled", base.pageTurnBackFaceTextEnabled),
             pageTurnSpeedMultiplier =
                 o

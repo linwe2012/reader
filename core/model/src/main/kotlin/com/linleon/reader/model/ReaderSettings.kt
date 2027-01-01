@@ -370,6 +370,7 @@ data class ReaderSettings(
     val animatePageTurns: Boolean = true,
     val pageTurnStyle: PageTurnStyle = PageTurnStyle.PHYSICAL_CURL,
     val pageTurnSoundEnabled: Boolean = false,
+    val pageTurnSoundVolume: Float = DEFAULT_PAGE_TURN_SOUND_VOLUME,
     val pageTurnBackFaceTextEnabled: Boolean = true,
     val pageTurnSpeedMultiplier: Float = DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
     val animateBookOpenTransition: Boolean = true,
@@ -1020,6 +1021,13 @@ data class ReaderSettings(
             libraryCardFrameMode
         }
 
+    val sanitizedPageTurnSoundVolume: Float
+        get() =
+            pageTurnSoundVolume
+                .takeIf { it.isFinite() }
+                ?.coerceIn(MIN_PAGE_TURN_SOUND_VOLUME, MAX_PAGE_TURN_SOUND_VOLUME)
+                ?: DEFAULT_PAGE_TURN_SOUND_VOLUME
+
     val sanitizedPageTurnSpeedMultiplier: Float
         get() =
             pageTurnSpeedMultiplier
@@ -1043,6 +1051,10 @@ data class ReaderSettings(
         get() = bookOpenRenderQuality.useHighResCover(bookGridListDurationMs)
 
     companion object {
+        const val MIN_PAGE_TURN_SOUND_VOLUME = 0.05f
+        const val MAX_PAGE_TURN_SOUND_VOLUME = 1.0f
+        const val DEFAULT_PAGE_TURN_SOUND_VOLUME = 0.50f
+
         const val MIN_PAGE_TURN_SPEED_MULTIPLIER = 0.1f
         const val MAX_PAGE_TURN_SPEED_MULTIPLIER = 2.5f
         const val DEFAULT_PAGE_TURN_SPEED_MULTIPLIER = 1.0f
