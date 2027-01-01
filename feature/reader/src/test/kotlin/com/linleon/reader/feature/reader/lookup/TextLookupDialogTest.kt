@@ -60,7 +60,12 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("Web Search").assertIsDisplayed()
         composeRule.onNodeWithText("View board").assertDoesNotExist()
         composeRule.onNodeWithText("More").assertDoesNotExist()
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Atari · 打吃"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("Atari · 打吃"),
+            )[0]
+            .assertIsDisplayed()
         composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
         composeRule.onNodeWithText("Translate online (English)").assertDoesNotExist()
     }
@@ -88,7 +93,11 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("AI Translate").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Set up AI").performScrollTo().assertIsDisplayed().performClick()
+        composeRule
+            .onNodeWithText("Set up AI")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         assertTrue(openedAiSettings)
     }
 
@@ -146,7 +155,12 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("Go term: Atari").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Atari · 打吃"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("Atari · 打吃"),
+            )[0]
+            .assertIsDisplayed()
         composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
     }
 
@@ -169,7 +183,12 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("Go term: Capture").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Capture · 提子"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("Capture · 提子"),
+            )[0]
+            .assertIsDisplayed()
         composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
     }
 
@@ -208,7 +227,12 @@ class TextLookupDialogTest {
         composeRule.onNode(hasSetTextAction()).performTextReplacement("气")
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Liberty · 气"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("Liberty · 气"),
+            )[0]
+            .assertIsDisplayed()
 
         // Add Japanese via "+ Lang" menu; internal Go card switches to Japanese immediately.
         composeRule.onNodeWithText("+ Lang").performClick()
@@ -216,7 +240,12 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("JA · 日本語").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("呼吸点 · Liberty"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("呼吸点 · Liberty"),
+            )[0]
+            .assertIsDisplayed()
     }
 
     @Test
@@ -231,7 +260,12 @@ class TextLookupDialogTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Clamp · 夹"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("Clamp · 夹"),
+            )[0]
+            .assertIsDisplayed()
         composeRule.onNodeWithText("External dictionaries").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Search term or phrase").performClick()
@@ -239,7 +273,12 @@ class TextLookupDialogTest {
         composeRule.onNode(hasSetTextAction()).performTextReplacement("二间高夹")
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Two-space high pincer · 二间高夹"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("Two-space high pincer · 二间高夹"),
+            )[0]
+            .assertIsDisplayed()
     }
 
     @Test
@@ -274,7 +313,12 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("本地词典").assertIsDisplayed()
         composeRule.onNodeWithText("AI 翻译").assertIsDisplayed()
         composeRule.onNodeWithText("网页搜索").assertIsDisplayed()
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("打吃 · Atari"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("打吃 · Atari"),
+            )[0]
+            .assertIsDisplayed()
         composeRule.onNodeWithText("战术").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("外部词典").assertIsDisplayed()
     }
@@ -292,7 +336,12 @@ class TextLookupDialogTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("打吃 · Atari"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("打吃 · Atari"),
+            )[0]
+            .assertIsDisplayed()
     }
 
     @Test
@@ -313,7 +362,12 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("Go term: Two-space high pincer").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Two-space high pincer · 二间高夹"))[0].assertIsDisplayed()
+        composeRule
+            .onAllNodes(
+                androidx.compose.ui.test
+                    .hasText("Two-space high pincer · 二间高夹"),
+            )[0]
+            .assertIsDisplayed()
     }
 
     @Test

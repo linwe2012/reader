@@ -143,7 +143,13 @@ enum class LookupTargetLanguage(
 
     companion object {
         fun fromCode(code: String?): LookupTargetLanguage? {
-            val norm = code?.trim()?.lowercase(Locale.ROOT)?.substringBefore('-')?.substringBefore('_').orEmpty()
+            val norm =
+                code
+                    ?.trim()
+                    ?.lowercase(Locale.ROOT)
+                    ?.substringBefore('-')
+                    ?.substringBefore('_')
+                    .orEmpty()
             return entries.firstOrNull { it.code == norm }
         }
     }
@@ -265,7 +271,12 @@ private fun languageBadgeLabel(langCode: String): String =
         "es" -> "ES"
         "fr" -> "FR"
         "en" -> "EN"
-        else -> langCode.trim().uppercase(Locale.ROOT).take(4).ifBlank { "DICT" }
+        else ->
+            langCode
+                .trim()
+                .uppercase(Locale.ROOT)
+                .take(4)
+                .ifBlank { "DICT" }
     }
 
 /**
