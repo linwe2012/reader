@@ -149,4 +149,38 @@ class FreeDictionaryParsersTest {
         assertTrue(DictionaryIndexDb.buildCandidateKeys("books").contains("book"))
         assertEquals(listOf("围棋"), DictionaryIndexDb.buildCandidateKeys("围棋"))
     }
+
+    @Test
+    fun parsesEcdictCsvWithQuotedFieldsPhoneticsTagsAndInflections() {
+        val sample =
+            """
+            word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange,detail,audio
+            serendipity,"serən'dipəti","n. good luck in making unexpected and fortunate discoveries","n. 机缘凑巧\n意外发现珍奇事物的本领",n:100,1,1,gre toefl,12000,15000,s:serendipities,,
+            run,rʌn,"v. move fast by using one's feet","v. 跑, 奔跑\nn. 跑步",v:80/n:20,5,1,zk gk cet4,300,250,p:ran/d:run/i:running/3:runs,,
+            """.trimIndent()
+
+        val emitted = mutableListOf<CatalogImportEntry>()
+        FreeDictionaryCatalog.parseEcdictCsvStream(ByteArrayInputStream(sample.toByteArray(Charsets.UTF_8))) {
+            emitted.add(it)
+        }
+
+        assertEquals(2, emitted.size)
+        val serendipity = emitted[0]
+        assertEquals("serendipity", serendipity.lookupKey)
+        assertEquals("serendipity", serendipity.headword)
+        assertEquals("/serən'dipəti/", serendipity.reading)
+        assertTrue(serendipity.partOfSpeech.contains("Oxford 3000"))
+        assertTrue(serendipity.partOfSpeech.contains("GRE"))
+        assertTrue(serendipity.partOfSpeech.contains("TOEFL"))
+        assertTrue(serendipity.definition.contains("n. 机缘凑巧\n意外发现珍奇事物的本领"))
+        assertTrue(serendipity.definition.contains("good luck in making unexpected and fortunate discoveries"))
+        assertTrue(serendipity.definition.contains("pl. serendipities"))
+
+        val run = emitted[1]
+        assertEquals("run", run.lookupKey)
+        assertEquals("/rʌn/", run.reading)
+        assertTrue(run.definition.contains("v. 跑, 奔跑\nn. 跑步"))
+        assertTrue(run.definition.contains("past ran"))
+        assertTrue(run.definition.contains("-ing running"))
+    }
 }

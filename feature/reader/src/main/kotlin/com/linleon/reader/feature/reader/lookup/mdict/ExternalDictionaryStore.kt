@@ -289,6 +289,10 @@ object ExternalDictionaryStore {
                                         archiveFile.inputStream().use { input ->
                                             FreeDictionaryCatalog.parseWiktextractJsonlGz(input, emit = emit)
                                         }
+                                    CatalogSourceFormat.ECDICT_CSV ->
+                                        archiveFile.inputStream().use { input ->
+                                            FreeDictionaryCatalog.parseEcdictCsvStream(input, emit = emit)
+                                        }
                                 }
                             },
                             onProgress = { count ->

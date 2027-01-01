@@ -33,6 +33,9 @@ enum class CatalogSourceFormat {
 
     /** Kaikki / Wiktextract gzipped JSON Lines dump (`.jsonl.gz`). */
     WIKTEXTRACT_JSONL_GZ,
+
+    /** ECDICT UTF-8 CSV (`word,phonetic,definition,translation,...`). */
+    ECDICT_CSV,
 }
 
 /** A curated, freely redistributable open-license dictionary available for in-app download. */
@@ -98,6 +101,18 @@ object FreeDictionaryCatalog {
                 license = "CC BY 4.0 · Global WordNet",
                 downloadUrl = "https://en-word.net/static/english-wordnet-2026-plus.zip",
                 sourceFormat = CatalogSourceFormat.WORDNET_WNDB_ZIP,
+            ),
+            CatalogDictionaryItem(
+                id = "catalog_ecdict_full",
+                title = "ECDICT (English–Chinese)", // i18n-ignore
+                subtitle = "Open-source English–Chinese dictionary with IPA, exam tags, and inflections", // i18n-ignore
+                languagePair = "EN → ZH",
+                sourceLanguageCode = "en",
+                approximateSizeLabel = "~66 MB",
+                approximateEntriesLabel = "770k+ entries",
+                license = "MIT · ECDICT",
+                downloadUrl = "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv",
+                sourceFormat = CatalogSourceFormat.ECDICT_CSV,
             ),
             // Chinese (Mandarin + Cantonese)
             CatalogDictionaryItem(
@@ -1045,5 +1060,181 @@ object FreeDictionaryCatalog {
         if (senseGlosses.isNotEmpty()) {
             glossLines.add(senseGlosses.joinToString("; "))
         }
+    }
+
+    /** Streams an ECDICT UTF-8 CSV file (`word,phonetic,definition,translation,...`) into [emit]. */
+    fun parseEcdictCsvStream(
+        input: InputStream,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
+            var isFirstRecord = true
+            val fields = ArrayList<String>(13)
+            while (readCsvRecord(reader, fields)) {
+                if (fields.isEmpty()) continue
+                var word = fields[0]
+                if (isFirstRecord) {
+                    isFirstRecord = false
+                    word = word.removePrefix("\uFEFF")
+                    if (word.equals("word", ignoreCase = true)) continue
+                }
+                word = word.trim()
+                if (word.isEmpty()) continue
+
+                val phoneticRaw = fields.getOrNull(1)?.trim().orEmpty()
+                val englishDef = unescapeEcdictNewlines(fields.getOrNull(2).orEmpty())
+                val chineseTrans = unescapeEcdictNewlines(fields.getOrNull(3).orEmpty())
+                if (chineseTrans.isEmpty() && englishDef.isEmpty()) continue
+
+                val collins = fields.getOrNull(5)?.trim().orEmpty()
+                val oxford = fields.getOrNull(6)?.trim().orEmpty()
+                val tagRaw = fields.getOrNull(7)?.trim().orEmpty()
+                val exchangeRaw = fields.getOrNull(10)?.trim().orEmpty()
+
+                val reading =
+                    when {
+                        phoneticRaw.isEmpty() -> ""
+                        (phoneticRaw.startsWith("/") && phoneticRaw.endsWith("/")) ||
+                            (phoneticRaw.startsWith("[") && phoneticRaw.endsWith("]")) -> phoneticRaw
+                        else -> "/$phoneticRaw/"
+                    }
+
+                val badges = formatEcdictBadges(oxford, collins, tagRaw)
+                val inflections = formatEcdictExchange(exchangeRaw)
+
+                val defParts = ArrayList<String>(3)
+                if (chineseTrans.isNotEmpty()) defParts.add(chineseTrans)
+                if (englishDef.isNotEmpty()) defParts.add(englishDef)
+                if (inflections.isNotEmpty()) defParts.add(inflections)
+
+                emit(
+                    CatalogImportEntry(
+                        lookupKey = word,
+                        headword = word,
+                        reading = reading,
+                        partOfSpeech = badges,
+                        definition = defParts.joinToString("\n\n"),
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun readCsvRecord(
+        reader: BufferedReader,
+        outFields: MutableList<String>,
+    ): Boolean {
+        outFields.clear()
+        var line = reader.readLine() ?: return false
+        val field = StringBuilder()
+        var inQuotes = false
+        while (true) {
+            var i = 0
+            while (i < line.length) {
+                val c = line[i]
+                if (inQuotes) {
+                    if (c == '"') {
+                        if (i + 1 < line.length && line[i + 1] == '"') {
+                            field.append('"')
+                            i++
+                        } else {
+                            inQuotes = false
+                        }
+                    } else {
+                        field.append(c)
+                    }
+                } else {
+                    when (c) {
+                        ',' -> {
+                            outFields.add(field.toString())
+                            field.setLength(0)
+                        }
+                        '"' -> {
+                            if (field.isEmpty()) {
+                                inQuotes = true
+                            } else {
+                                field.append(c)
+                            }
+                        }
+                        else -> field.append(c)
+                    }
+                }
+                i++
+            }
+            if (!inQuotes) {
+                outFields.add(field.toString())
+                return true
+            }
+            val nextLine = reader.readLine()
+            if (nextLine == null) {
+                outFields.add(field.toString())
+                return true
+            }
+            field.append('\n')
+            line = nextLine
+        }
+    }
+
+    private fun unescapeEcdictNewlines(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return trimmed.replace("\\r\\n", "\n").replace("\\n", "\n").trim()
+    }
+
+    private fun formatEcdictBadges(
+        oxford: String,
+        collins: String,
+        tagRaw: String,
+    ): String {
+        val parts = ArrayList<String>(4)
+        if (oxford == "1") parts.add("Oxford 3000")
+        val stars = collins.toIntOrNull()
+        if (stars != null && stars in 1..5) parts.add("Collins ★$stars")
+        if (tagRaw.isNotEmpty()) {
+            for (token in tagRaw.split(' ')) {
+                val t = token.trim().lowercase()
+                if (t.isEmpty()) continue
+                val label =
+                    when (t) {
+                        "zk" -> "中考"
+                        "gk" -> "高考"
+                        "cet4" -> "CET-4"
+                        "cet6" -> "CET-6"
+                        "ky" -> "考研"
+                        "toefl" -> "TOEFL"
+                        "ielts" -> "IELTS"
+                        "gre" -> "GRE"
+                        else -> t.uppercase()
+                    }
+                parts.add(label)
+            }
+        }
+        return parts.joinToString(" · ")
+    }
+
+    private fun formatEcdictExchange(exchangeRaw: String): String {
+        if (exchangeRaw.isEmpty()) return ""
+        val parts = ArrayList<String>(4)
+        for (item in exchangeRaw.split('/')) {
+            val colon = item.indexOf(':')
+            if (colon <= 0 || colon >= item.lastIndex) continue
+            val code = item.substring(0, colon)
+            val value = item.substring(colon + 1).trim()
+            if (value.isEmpty()) continue
+            val label =
+                when (code) {
+                    "p" -> "past"
+                    "d" -> "p.p."
+                    "i" -> "-ing"
+                    "3" -> "3rd"
+                    "r" -> "comp."
+                    "t" -> "sup."
+                    "s" -> "pl."
+                    "0" -> "lemma"
+                    else -> null
+                } ?: continue
+            parts.add("$label $value")
+        }
+        return parts.joinToString(" · ")
     }
 }
