@@ -817,11 +817,16 @@ fun QuietGlassSurface(
     backdropDimAlpha: Float = 0f,
     isTextOverlay: Boolean = false,
     tier: QuietGlassTier? = null,
+    targetTier: QuietGlassTier? = null,
+    tierBlend: Float = 0f,
     useThemeAppearance: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val effectiveTier =
         tier ?: if (isTextOverlay) QuietGlassTier.LARGE_AREA else QuietGlassTier.REGULAR
+    val clampedTierBlend =
+        if (targetTier != null && targetTier != effectiveTier) tierBlend.coerceIn(0f, 1f) else 0f
+    val blendedTargetTier = if (clampedTierBlend > 0.001f && targetTier != null) targetTier else effectiveTier
     val alphaScale = surfaceAlphaMultiplier.coerceIn(0f, 1f)
     val backdrop = LocalQuietGlassBackdrop.current
     val policy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
@@ -892,29 +897,86 @@ fun QuietGlassSurface(
         CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
             val glassState = rememberGlassEffectState()
             val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(0.dp)
+            fun tierDim(t: QuietGlassTier): Float =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupDimLevel
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDimLevel
+                    QuietGlassTier.REGULAR -> styleConfig.liquidDimLevel
+                }
+
+            fun tierBlur(t: QuietGlassTier): Float =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupBlurRadiusDp
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeBlurRadiusDp
+                    QuietGlassTier.REGULAR -> styleConfig.liquidBlurRadiusDp
+                }
+
+            fun tierTint(t: QuietGlassTier): Color =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.resolvePopupTintColor(chrome.isDark)
+                    else -> styleConfig.resolveTintColor(isDark = chrome.isDark, fallback = color)
+                }
+
+            fun tierTintAlpha(t: QuietGlassTier): Float =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupTintStrength
+                    QuietGlassTier.LARGE_AREA -> 1f - styleConfig.liquidLargeTransparency
+                    QuietGlassTier.REGULAR -> 1f - styleConfig.liquidTransparency
+                }.coerceIn(0f, 0.95f)
+
+            fun tierRefractionHeight(t: QuietGlassTier): Float =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupRefractionHeightDp
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefractionHeightDp
+                    QuietGlassTier.REGULAR -> styleConfig.liquidRefractionHeightDp
+                }.coerceIn(0f, 32f)
+
+            fun tierRefraction(t: QuietGlassTier): Float =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupRefraction
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefraction
+                    QuietGlassTier.REGULAR -> styleConfig.liquidRefraction
+                }.coerceIn(0f, 1f)
+
+            fun tierDispersion(t: QuietGlassTier): Float =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupDispersion
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDispersion
+                    QuietGlassTier.REGULAR -> styleConfig.liquidDispersion
+                }.coerceIn(0f, 1f)
+
+            fun tierHighlight(t: QuietGlassTier): Float =
+                when (t) {
+                    QuietGlassTier.POPUP -> styleConfig.liquidPopupHighlight
+                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeHighlight
+                    QuietGlassTier.REGULAR -> styleConfig.liquidHighlight
+                }.coerceIn(0f, 1.5f)
+
+            fun mix(
+                a: Float,
+                b: Float,
+            ): Float = a + (b - a) * clampedTierBlend
+
             val baseDim =
-                when {
-                    backdropDimAlpha > 0.001f -> backdropDimAlpha
-                    effectiveTier == QuietGlassTier.POPUP -> styleConfig.liquidPopupDimLevel
-                    effectiveTier == QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDimLevel
-                    else -> styleConfig.liquidDimLevel
+                if (backdropDimAlpha > 0.001f) {
+                    backdropDimAlpha
+                } else {
+                    mix(tierDim(effectiveTier), tierDim(blendedTargetTier))
                 }
             val effectiveDimAlpha = baseDim.coerceIn(0f, 0.85f) * alphaScale
             val clampedSheen = sheenStrength.coerceIn(0f, 1.8f)
             val baseBlurDp =
                 if (blurRadius == DEFAULT_GLASS_BLUR_RADIUS) {
-                    when (effectiveTier) {
-                        QuietGlassTier.POPUP -> styleConfig.liquidPopupBlurRadiusDp
-                        QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeBlurRadiusDp
-                        QuietGlassTier.REGULAR -> styleConfig.liquidBlurRadiusDp
-                    }
+                    mix(tierBlur(effectiveTier), tierBlur(blendedTargetTier))
                 } else {
                     (blurRadius.value * 0.35f).coerceIn(0f, 40f)
                 }
             val tintSource =
-                when (effectiveTier) {
-                    QuietGlassTier.POPUP -> styleConfig.resolvePopupTintColor(chrome.isDark)
-                    else -> styleConfig.resolveTintColor(isDark = chrome.isDark, fallback = color)
+                if (clampedTierBlend > 0.001f) {
+                    androidx.compose.ui.graphics
+                        .lerp(tierTint(effectiveTier), tierTint(blendedTargetTier), clampedTierBlend)
+                } else {
+                    tierTint(effectiveTier)
                 }
             val glassTintAlpha =
                 when {
@@ -926,26 +988,12 @@ fun QuietGlassSurface(
                             (raw * 0.66f).coerceIn(0.24f, 0.74f) * alphaScale
                         }
                     }
-                    effectiveTier == QuietGlassTier.POPUP ->
-                        styleConfig.liquidPopupTintStrength.coerceIn(0f, 0.95f) * alphaScale
-                    effectiveTier == QuietGlassTier.LARGE_AREA ->
-                        (1f - styleConfig.liquidLargeTransparency).coerceIn(0f, 0.95f) * alphaScale
                     else ->
-                        (1f - styleConfig.liquidTransparency).coerceIn(0f, 0.95f) * alphaScale
+                        mix(tierTintAlpha(effectiveTier), tierTintAlpha(blendedTargetTier)) * alphaScale
                 }
             val effectiveShadow = shadowElevation * alphaScale
-            val rawRefractionHeightDp =
-                when (effectiveTier) {
-                    QuietGlassTier.POPUP -> styleConfig.liquidPopupRefractionHeightDp
-                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefractionHeightDp
-                    QuietGlassTier.REGULAR -> styleConfig.liquidRefractionHeightDp
-                }.coerceIn(0f, 32f)
-            val refractionNorm =
-                when (effectiveTier) {
-                    QuietGlassTier.POPUP -> styleConfig.liquidPopupRefraction
-                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeRefraction
-                    QuietGlassTier.REGULAR -> styleConfig.liquidRefraction
-                }.coerceIn(0f, 1f)
+            val rawRefractionHeightDp = mix(tierRefractionHeight(effectiveTier), tierRefractionHeight(blendedTargetTier))
+            val refractionNorm = mix(tierRefraction(effectiveTier), tierRefraction(blendedTargetTier))
             val rawRefractionAmountDp = (refractionNorm * 36f).coerceIn(0f, 36f)
             val geometry =
                 remember(surfaceSizePx, cornerShape, density, rawRefractionHeightDp, rawRefractionAmountDp) {
@@ -966,23 +1014,14 @@ fun QuietGlassSurface(
                 }
             val refractionHeightDp = geometry?.refractionHeightDp ?: rawRefractionHeightDp
             val refractionAmountDp = geometry?.refractionAmountDp ?: rawRefractionAmountDp
-            val dispersionNorm =
-                when (effectiveTier) {
-                    QuietGlassTier.POPUP -> styleConfig.liquidPopupDispersion
-                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeDispersion
-                    QuietGlassTier.REGULAR -> styleConfig.liquidDispersion
-                }.coerceIn(0f, 1f)
-            val highlightBase =
-                when (effectiveTier) {
-                    QuietGlassTier.POPUP -> styleConfig.liquidPopupHighlight
-                    QuietGlassTier.LARGE_AREA -> styleConfig.liquidLargeHighlight
-                    QuietGlassTier.REGULAR -> styleConfig.liquidHighlight
-                }.coerceIn(0f, 1.5f)
+            val dispersionNorm = mix(tierDispersion(effectiveTier), tierDispersion(blendedTargetTier))
+            val highlightBase = mix(tierHighlight(effectiveTier), tierHighlight(blendedTargetTier))
             val reduceMotion = policy.reduceMotion
             val lockThemePolarity =
                 useThemeAppearance ||
                     effectiveTier == QuietGlassTier.LARGE_AREA ||
                     effectiveTier == QuietGlassTier.POPUP ||
+                    (blendedTargetTier != QuietGlassTier.REGULAR && clampedTierBlend >= 0.5f) ||
                     reduceMotion
             val resolvedAppearance =
                 if (lockThemePolarity) {

@@ -4588,6 +4588,8 @@ private fun QuietReaderBottomDrawer(
         }
 
     val currentBodyHeightDp = with(density) { bodyHeightPx.value.coerceAtLeast(collapsedBodyHeightPx).toDp() }
+    val expandRangePx = (halfBodyHeightPx - collapsedBodyHeightPx).coerceAtLeast(1f)
+    val sheetExpandProgress = ((bodyHeightPx.value - collapsedBodyHeightPx) / expandRangePx).coerceIn(0f, 1f)
     val drawerExpandFraction =
         if (fullBodyHeightPx > halfBodyHeightPx + 1f) {
             ((bodyHeightPx.value - halfBodyHeightPx) / (fullBodyHeightPx - halfBodyHeightPx)).coerceIn(0f, 1f)
@@ -4669,113 +4671,6 @@ private fun QuietReaderBottomDrawer(
         )
     }
 
-    if (isLiquidMode && detent == DrawerDetent.COLLAPSED && !isDragging) {
-        Column(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) },
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // Compact floating progress/scrubber pill (draggable upward to expand the tinted sheet)
-            QuietGlassSurface(
-                chrome = chrome,
-                shape = RoundedCornerShape(24.dp),
-                color = chrome.surface,
-                contentColor = chrome.ink,
-                border = BorderStroke(0.5.dp, chrome.borderSubtle),
-                shadowElevation = 12.dp * bgAlphaScale,
-                surfaceAlphaMultiplier = bgAlphaScale,
-                liquidGlass = true,
-                useThemeAppearance = useThemePillAppearance,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .then(handleDragModifier)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {},
-            ) {
-                val pillChrome = chrome.adaptedForQuietGlass()
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .graphicsLayer { alpha = hudGhostAlpha },
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(
-                                    onClickLabel = ReaderControlItem.CHAPTERS.localizedLabel(),
-                                    onClick = { onTriggerBottomControl(ReaderControlItem.CHAPTERS) },
-                                ).padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = chapterLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = pillChrome.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        )
-                        if (state.keepScreenOnRemainingSeconds > 0) {
-                            Text(
-                                text =
-                                    stringResource(
-                                        UiR.string.reader_awake_prefix,
-                                        formatCountdown(state.keepScreenOnRemainingSeconds),
-                                    ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = pillChrome.accent,
-                                modifier = Modifier.padding(end = 8.dp),
-                            )
-                        }
-                        Text(
-                            text = "$percent%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = pillChrome.inkMuted,
-                        )
-                        Icon(
-                            imageVector = Lucide.ChevronUp,
-                            contentDescription = null,
-                            tint = pillChrome.inkMuted,
-                            modifier = Modifier.padding(start = 4.dp).size(16.dp),
-                        )
-                    }
-                    var isScrubSessionActive by remember { mutableStateOf(false) }
-                    QuietThinSlider(
-                        value = state.currentProgression.toFloat().coerceIn(0f, 1f),
-                        onValueChange = { fraction ->
-                            if (!isScrubSessionActive) {
-                                isScrubSessionActive = true
-                                onSeekStart()
-                            }
-                            onSeekProgression(fraction)
-                        },
-                        onValueChangeFinished = { isScrubSessionActive = false },
-                        chrome = pillChrome,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            if (showTabRow) {
-                floatingTabPill()
-            }
-        }
-        return
-    }
-
     val innerDrawerBg =
         if (LocalQuietGlassEnabled.current || surfaceAlpha != null) {
             Color.Transparent
@@ -4798,37 +4693,40 @@ private fun QuietReaderBottomDrawer(
                         },
                     ),
         ) {
-            // Interactive top drag handle (drag UP to expand, DOWN to collapse, tap to cycle)
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .graphicsLayer { alpha = hudGhostAlpha }
-                        .then(handleDragModifier)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            val next =
-                                when {
-                                    activeTab == ReaderDrawerTab.CHAPTERS && detent == DrawerDetent.COLLAPSED -> DrawerDetent.HALF
-                                    detent == DrawerDetent.HALF -> DrawerDetent.FULL
-                                    activeTab == ReaderDrawerTab.CHAPTERS -> DrawerDetent.COLLAPSED
-                                    else -> DrawerDetent.HALF
-                                }
-                            onDetentChange(next)
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
+            // Interactive top drag handle (smoothly emerges as the floating pill expands into a tinted sheet)
+            val handleHeightDp = if (isLiquidMode) (30f * sheetExpandProgress).dp else 30.dp
+            if (!isLiquidMode || handleHeightDp > 0.5.dp) {
                 Box(
                     modifier =
                         Modifier
-                            .width(40.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(drawerChrome.inkMuted.copy(alpha = if (isDragging) 0.65f else 0.38f)),
-                )
+                            .fillMaxWidth()
+                            .height(handleHeightDp)
+                            .graphicsLayer { alpha = hudGhostAlpha * (if (isLiquidMode) sheetExpandProgress else 1f) }
+                            .then(handleDragModifier)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                val next =
+                                    when {
+                                        activeTab == ReaderDrawerTab.CHAPTERS && detent == DrawerDetent.COLLAPSED -> DrawerDetent.HALF
+                                        detent == DrawerDetent.HALF -> DrawerDetent.FULL
+                                        activeTab == ReaderDrawerTab.CHAPTERS -> DrawerDetent.COLLAPSED
+                                        else -> DrawerDetent.HALF
+                                    }
+                                onDetentChange(next)
+                            },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(drawerChrome.inkMuted.copy(alpha = if (isDragging) 0.65f else 0.38f)),
+                    )
+                }
             }
 
             // Opaque, clipped drawer body with unified height and directional horizontal transitions
@@ -4881,7 +4779,18 @@ private fun QuietReaderBottomDrawer(
                                         onSelectBookmark = onSelectBookmark,
                                         onEditBookmark = onEditBookmark,
                                         onDeleteBookmark = onDeleteBookmark,
-                                        modifier = Modifier.fillMaxWidth().weight(1f),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .graphicsLayer {
+                                                    alpha =
+                                                        if (isLiquidMode) {
+                                                            ((sheetExpandProgress - 0.08f) / 0.52f).coerceIn(0f, 1f)
+                                                        } else {
+                                                            1f
+                                                        }
+                                                },
                                     )
                                 }
                                 // Progress scrubber anchored at the bottom (floating TTS mini-player rides above the drawer).
@@ -4891,16 +4800,35 @@ private fun QuietReaderBottomDrawer(
                                             .fillMaxWidth()
                                             .height(collapsedBodyHeight)
                                             .padding(
-                                                start = 18.dp,
-                                                end = 18.dp,
-                                                top = 4.dp,
-                                                bottom = if (showTabRow && !isLiquidMode) 6.dp else 14.dp,
+                                                start = if (isLiquidMode) 16.dp else 18.dp,
+                                                end = if (isLiquidMode) 16.dp else 18.dp,
+                                                top = if (isLiquidMode) (8f - 4f * sheetExpandProgress).dp else 4.dp,
+                                                bottom =
+                                                    when {
+                                                        isLiquidMode -> (8f + 6f * sheetExpandProgress).dp
+                                                        showTabRow -> 6.dp
+                                                        else -> 14.dp
+                                                    },
                                             ),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     run {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().then(handleDragModifier),
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .then(
+                                                        if (isLiquidMode) {
+                                                            Modifier
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .clickable(
+                                                                    onClickLabel = ReaderControlItem.CHAPTERS.localizedLabel(),
+                                                                    onClick = { onTriggerBottomControl(ReaderControlItem.CHAPTERS) },
+                                                                ).padding(vertical = 2.dp)
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ).then(handleDragModifier),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
@@ -4922,6 +4850,7 @@ private fun QuietReaderBottomDrawer(
                                                         ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = chrome.accent,
+                                                    modifier = if (isLiquidMode) Modifier.padding(end = 8.dp) else Modifier,
                                                 )
                                             }
                                             Text(
@@ -4929,6 +4858,18 @@ private fun QuietReaderBottomDrawer(
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = chrome.inkMuted,
                                             )
+                                            if (isLiquidMode) {
+                                                Icon(
+                                                    imageVector = Lucide.ChevronUp,
+                                                    contentDescription = null,
+                                                    tint = chrome.inkMuted,
+                                                    modifier =
+                                                        Modifier
+                                                            .padding(start = 4.dp)
+                                                            .size(16.dp)
+                                                            .graphicsLayer { rotationZ = sheetExpandProgress * 180f },
+                                                )
+                                            }
                                         }
                                         var isScrubSessionActive by remember { mutableStateOf(false) }
                                         QuietThinSlider(
@@ -5092,17 +5033,28 @@ private fun QuietReaderBottomDrawer(
                     .onGloballyPositioned { coords -> onTotalDrawerHeightPxChanged(coords.size.height.toFloat()) },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val sheetCornerRadius = (24f + 4f * sheetExpandProgress).dp
+            val sheetShadow =
+                (
+                    if (shadow != null) {
+                        12f + (shadow * 22f - 12f) * sheetExpandProgress
+                    } else {
+                        12f + 4f * sheetExpandProgress
+                    }
+                ).dp * bgAlphaScale
+            val sheetUseTheme = useThemePillAppearance || sheetExpandProgress >= 0.5f
             if (surfaceAlpha != null) {
                 QuietGlassSurface(
                     chrome = chrome,
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .then(if (sheetExpandProgress < 0.05f) handleDragModifier else Modifier)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) {},
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(sheetCornerRadius),
                     color = chrome.surface.copy(alpha = surfaceAlpha),
                     contentColor = chrome.ink,
                     border = BorderStroke(0.5.dp, chrome.borderSubtle),
@@ -5114,9 +5066,11 @@ private fun QuietReaderBottomDrawer(
                     liquidGlass = true,
                     backdropDimAlpha = backdropDimAlpha,
                     tonalElevation = 0.dp,
-                    shadowElevation = (if (shadow != null) (shadow * 22f).dp else 16.dp) * bgAlphaScale,
-                    tier = QuietGlassTier.POPUP,
-                    useThemeAppearance = true,
+                    shadowElevation = sheetShadow,
+                    tier = QuietGlassTier.REGULAR,
+                    targetTier = QuietGlassTier.POPUP,
+                    tierBlend = sheetExpandProgress,
+                    useThemeAppearance = sheetUseTheme,
                     content = drawerSheetContent,
                 )
             } else {
@@ -5125,11 +5079,12 @@ private fun QuietReaderBottomDrawer(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .then(if (sheetExpandProgress < 0.05f) handleDragModifier else Modifier)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) {},
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(sheetCornerRadius),
                     color = chrome.surface,
                     contentColor = chrome.ink,
                     border = BorderStroke(0.5.dp, chrome.borderSubtle),
@@ -5138,9 +5093,11 @@ private fun QuietReaderBottomDrawer(
                     liquidGlass = true,
                     backdropDimAlpha = backdropDimAlpha,
                     tonalElevation = 0.dp,
-                    shadowElevation = (if (shadow != null) (shadow * 22f).dp else 16.dp) * bgAlphaScale,
-                    tier = QuietGlassTier.POPUP,
-                    useThemeAppearance = true,
+                    shadowElevation = sheetShadow,
+                    tier = QuietGlassTier.REGULAR,
+                    targetTier = QuietGlassTier.POPUP,
+                    tierBlend = sheetExpandProgress,
+                    useThemeAppearance = sheetUseTheme,
                     content = drawerSheetContent,
                 )
             }
