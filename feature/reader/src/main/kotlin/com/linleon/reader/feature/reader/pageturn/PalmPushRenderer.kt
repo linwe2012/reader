@@ -58,6 +58,33 @@ internal fun palmPushContactU(rawX: Float): Float {
     }
 }
 
+/**
+ * Resolves the horizontal ridge separation line `contactU` by turn direction.
+ * On [PageTurnDirection.PREVIOUS], swipes/taps originate near the left edge (`rawX` near 0.05..0.30);
+ * anchoring the returning ridge across `[0.64, 0.82]` keeps the incoming page from pinching into
+ * the left margin.
+ */
+internal fun palmPushContactUForDirection(
+    rawX: Float,
+    direction: PageTurnDirection,
+): Float {
+    if (direction != PageTurnDirection.PREVIOUS) return palmPushContactU(rawX)
+    if (!rawX.isFinite()) return PalmPushRenderer.PREVIOUS_DEFAULT_CONTACT_U
+    val x = rawX.coerceIn(0f, 1f)
+    return (0.82f - 0.18f * x).coerceIn(0.64f, 0.82f)
+}
+
+/**
+ * Peak buckling amplitude for Palm Push: returning (`PREVIOUS`) pages lay down with a gentler,
+ * broader arch (~48% of forward `MAX_ALPHA`) instead of squeezing into a tight push crease.
+ */
+internal fun palmPushMaxAlpha(direction: PageTurnDirection): Float =
+    if (direction == PageTurnDirection.PREVIOUS) {
+        PalmPushRenderer.PREVIOUS_MAX_ALPHA
+    } else {
+        PalmPushRenderer.MAX_ALPHA
+    }
+
 /** A narrower palm footprint near either edge, with a broad central press. */
 internal fun palmPushSigmaV(contactU: Float): Float {
     val edgeDistance = (kotlin.math.abs(contactU - 0.5f) * 2f).coerceIn(0f, 1f)
@@ -169,6 +196,9 @@ class PalmPushRenderer : PageTurnRenderer {
     private val worldX = FloatArray((ROWS + 1) * vertexStride)
     private val worldY = FloatArray((ROWS + 1) * vertexStride)
     private val worldZ = FloatArray((ROWS + 1) * vertexStride)
+    private val vertexNx = FloatArray((ROWS + 1) * vertexStride)
+    private val vertexNy = FloatArray((ROWS + 1) * vertexStride)
+    private val vertexNz = FloatArray((ROWS + 1) * vertexStride)
     private val projX = FloatArray((ROWS + 1) * vertexStride)
     private val projY = FloatArray((ROWS + 1) * vertexStride)
     private val uCoords = FloatArray(vertexStride)
@@ -190,6 +220,7 @@ class PalmPushRenderer : PageTurnRenderer {
     private val tunnelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val palmShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val quadPath = Path()
+    private val shadeQuadPath = Path()
     private val tunnelPath = Path()
     private val srcRect = Rect()
     private val dstRect = RectF()
@@ -231,9 +262,11 @@ class PalmPushRenderer : PageTurnRenderer {
         // 1. Base layer: revealed next page underneath the sliding/buckled sheet.
         canvas.drawBitmap(toPage, srcRect, dstRect, bitmapPaint)
 
-        // 2. Contact patch coordinates: interior horizontal contact + live vertical tap position.
-        val contactU = palmPushContactU(params.originNorm.x)
+        // 2. Contact patch coordinates: direction-aware horizontal ridge span + live vertical tap position.
+        val isPrevious = params.direction == PageTurnDirection.PREVIOUS
+        val contactU = palmPushContactUForDirection(params.originNorm.x, params.direction)
         val contactV = params.ridgePushYNorm.coerceIn(0.12f, 0.88f)
+        val maxAlpha = palmPushMaxAlpha(params.direction)
 
         // Precompute normalized u coordinates for the buckled span [0..contactU] and flat tail [contactU..1].
         for (c in 0..BUCKLE_COLS) {
@@ -249,7 +282,7 @@ class PalmPushRenderer : PageTurnRenderer {
         val snapPhase: Float
         if (p <= TIP_THRESHOLD) {
             val t = (p / TIP_THRESHOLD).coerceIn(0f, 1f)
-            peakAlpha = MAX_ALPHA * t.pow(0.76f)
+            peakAlpha = maxAlpha * t.pow(0.76f)
             phi = 0f
             snapPhase = 0f
         } else {
@@ -257,7 +290,7 @@ class PalmPushRenderer : PageTurnRenderer {
             val smoothSnap = snapT * snapT * (3f - 2f * snapT)
             val elasticSnap = 1f - (1f - snapT).pow(1.75f)
             val easedSnap = 0.35f * elasticSnap + 0.65f * smoothSnap
-            peakAlpha = MAX_ALPHA * (1f - easedSnap)
+            peakAlpha = maxAlpha * (1f - easedSnap)
             phi = (easedSnap * PI).toFloat()
             snapPhase = easedSnap
         }
@@ -279,7 +312,9 @@ class PalmPushRenderer : PageTurnRenderer {
             val v = r.toFloat() / ROWS.toFloat()
             // Restore the original footprint during the snap-over.
             val effectiveSigma = sigmaV + (PALM_SIGMA_V - sigmaV) * snapPhase
-            val rowWeight = computePalmPushRowWeight(v, contactV, effectiveSigma)
+            val rawRowWeight = computePalmPushRowWeight(v, contactV, effectiveSigma)
+            // Returning pages lay down more evenly across the vertical span.
+            val rowWeight = if (isPrevious) rawRowWeight + (1f - rawRowWeight) * 0.35f else rawRowWeight
             // During snap-over, equalize rows smoothly so the flipped sheet settles cleanly.
             val effectiveWeight = rowWeight + (1f - rowWeight) * snapPhase
             val rowAlpha = peakAlpha * effectiveWeight
@@ -362,6 +397,34 @@ class PalmPushRenderer : PageTurnRenderer {
             tunnelPath.lineTo(0f, height)
             tunnelPath.close()
             canvas.drawPath(tunnelPath, tunnelPaint)
+        }
+
+        // 5b. Compute smooth per-vertex 3D normals (central differences) so shading interpolates
+        // continuously across column boundaries without faceted Mach banding on images.
+        for (r in 0..ROWS) {
+            val rPrev = (r - 1).coerceAtLeast(0)
+            val rNext = (r + 1).coerceAtMost(ROWS)
+            val rowOff = r * vertexStride
+            val rowPrevOff = rPrev * vertexStride
+            val rowNextOff = rNext * vertexStride
+            for (c in 0..TOTAL_COLS) {
+                val cPrev = (c - 1).coerceAtLeast(0)
+                val cNext = (c + 1).coerceAtMost(TOTAL_COLS)
+                val ux = worldX[rowOff + cNext] - worldX[rowOff + cPrev]
+                val uy = worldY[rowOff + cNext] - worldY[rowOff + cPrev]
+                val uz = worldZ[rowOff + cNext] - worldZ[rowOff + cPrev]
+                val vx = worldX[rowNextOff + c] - worldX[rowPrevOff + c]
+                val vy = worldY[rowNextOff + c] - worldY[rowPrevOff + c]
+                val vz = worldZ[rowNextOff + c] - worldZ[rowPrevOff + c]
+                val rawNx = uy * vz - uz * vy
+                val rawNy = uz * vx - ux * vz
+                val rawNz = ux * vy - uy * vx
+                val nLen = max(1e-4f, sqrt(rawNx * rawNx + rawNy * rawNy + rawNz * rawNz))
+                val idx = rowOff + c
+                vertexNx[idx] = rawNx / nLen
+                vertexNy[idx] = rawNy / nLen
+                vertexNz[idx] = rawNz / nLen
+            }
         }
 
         // 6. Populate 2D quad descriptors with true 3D surface normals and back-face test.
@@ -502,17 +565,69 @@ class PalmPushRenderer : PageTurnRenderer {
                 canvas.drawBitmap(fromPage, polyMatrix, bitmapPaint)
             }
 
+            canvas.restore()
+
             if (shadingGain > 0.001f) {
-                val nx = if (ref.backFacing) -ref.normalX else ref.normalX
-                val ny = if (ref.backFacing) -ref.normalY else ref.normalY
-                val nz = if (ref.backFacing) -ref.normalZ else ref.normalZ
+                val sign = if (ref.backFacing) -1f else 1f
+                val rawLNx = (vertexNx[i00] + vertexNx[i01]) * sign
+                val rawLNy = (vertexNy[i00] + vertexNy[i01]) * sign
+                val rawLNz = (vertexNz[i00] + vertexNz[i01]) * sign
+                val lLen = max(1e-4f, sqrt(rawLNx * rawLNx + rawLNy * rawLNy + rawLNz * rawLNz))
+                val lNx = rawLNx / lLen
+                val lNy = rawLNy / lLen
+                val lNz = rawLNz / lLen
+
+                val rawRNx = (vertexNx[i10] + vertexNx[i11]) * sign
+                val rawRNy = (vertexNy[i10] + vertexNy[i11]) * sign
+                val rawRNz = (vertexNz[i10] + vertexNz[i11]) * sign
+                val rLen = max(1e-4f, sqrt(rawRNx * rawRNx + rawRNy * rawRNy + rawRNz * rawRNz))
+                val rNx = rawRNx / rLen
+                val rNy = rawRNy / rLen
+                val rNz = rawRNz / rLen
+
+                val xLeft = (x00 + x01) * 0.5f
+                val xRight = (x10 + x11) * 0.5f
+
+                // Un-padded quad bounds prevent semi-transparent shadows from double-blending
+                // into vertical pinstripe seams along adjacent column boundaries.
+                shadeQuadPath.rewind()
+                shadeQuadPath.moveTo(x00, y00)
+                shadeQuadPath.lineTo(x10, y10)
+                shadeQuadPath.lineTo(x11, y11)
+                shadeQuadPath.lineTo(x01, y01)
+                shadeQuadPath.close()
+
                 if (useAgslNormal && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    drawAgslMatteQuadShading(canvas, bmpW, bmpH, nx, ny, nz, shadingGain, params)
+                    drawAgslMatteQuadShading(
+                        canvas = canvas,
+                        bmpW = bmpW,
+                        bmpH = bmpH,
+                        lNx = lNx,
+                        lNy = lNy,
+                        lNz = lNz,
+                        rNx = rNx,
+                        rNy = rNy,
+                        rNz = rNz,
+                        xLeft = xLeft,
+                        xRight = xRight,
+                        shadingGain = shadingGain,
+                        params = params,
+                    )
                 } else {
-                    drawFallbackMatteQuadShading(canvas, nx, ny, nz, shadingGain)
+                    drawFallbackMatteQuadShading(
+                        canvas = canvas,
+                        lNx = lNx,
+                        lNy = lNy,
+                        lNz = lNz,
+                        rNx = rNx,
+                        rNy = rNy,
+                        rNz = rNz,
+                        xLeft = xLeft,
+                        xRight = xRight,
+                        shadingGain = shadingGain,
+                    )
                 }
             }
-            canvas.restore()
         }
 
         // 8. Subtle soft palm contact shading along the pressed footprint while pushing (before snap-over).
@@ -577,9 +692,14 @@ class PalmPushRenderer : PageTurnRenderer {
         canvas: Canvas,
         bmpW: Float,
         bmpH: Float,
-        nx: Float,
-        ny: Float,
-        nz: Float,
+        lNx: Float,
+        lNy: Float,
+        lNz: Float,
+        rNx: Float,
+        rNy: Float,
+        rNz: Float,
+        xLeft: Float,
+        xRight: Float,
         shadingGain: Float,
         params: TurnRenderParams,
     ) {
@@ -604,32 +724,64 @@ class PalmPushRenderer : PageTurnRenderer {
         ns.setLocalMatrix(normalLocalMatrix)
 
         shader.setInputShader("normalMap", ns)
-        shader.setFloatUniform("uMacroNormal", nx, ny, nz)
+        shader.setFloatUniform("uNormalLeft", lNx, lNy, lNz)
+        shader.setFloatUniform("uNormalRight", rNx, rNy, rNz)
+        shader.setFloatUniform("uXLeft", xLeft)
+        shader.setFloatUniform("uXRight", xRight)
         shader.setFloatUniform("uNormalStrength", params.paperNormalStrength)
         shader.setFloatUniform("uShadingGain", shadingGain)
         shadePaint.shader = shader
-        canvas.drawPath(quadPath, shadePaint)
+        canvas.drawPath(shadeQuadPath, shadePaint)
     }
+
+    private fun matteDeltaToColor(delta: Float): Int =
+        when {
+            delta < -0.004f -> {
+                val shadowAlpha = ((-delta) * 0.68f).coerceIn(0f, 0.50f)
+                Color.argb((shadowAlpha * 255f).roundToInt(), 24, 16, 9)
+            }
+            delta > 0.006f -> {
+                val liftAlpha = (delta * 0.22f).coerceIn(0f, 0.14f)
+                Color.argb((liftAlpha * 255f).roundToInt(), 255, 248, 234)
+            }
+            else -> Color.TRANSPARENT
+        }
 
     private fun drawFallbackMatteQuadShading(
         canvas: Canvas,
-        nx: Float,
-        ny: Float,
-        nz: Float,
+        lNx: Float,
+        lNy: Float,
+        lNz: Float,
+        rNx: Float,
+        rNy: Float,
+        rNz: Float,
+        xLeft: Float,
+        xRight: Float,
         shadingGain: Float,
     ) {
-        val diff = orenNayarMatteDiffuse(nx, ny, nz)
-        val delta = (diff - FLAT_OREN_NAYAR_REF) * shadingGain
-        shadePaint.shader = null
-        if (delta < -0.008f) {
-            val shadowAlpha = ((-delta) * 0.68f).coerceIn(0f, 0.50f)
-            shadePaint.color = Color.argb((shadowAlpha * 255f).roundToInt(), 24, 16, 9)
-            canvas.drawPath(quadPath, shadePaint)
-        } else if (delta > 0.012f) {
-            val liftAlpha = (delta * 0.22f).coerceIn(0f, 0.14f)
-            shadePaint.color = Color.argb((liftAlpha * 255f).roundToInt(), 255, 248, 234)
-            canvas.drawPath(quadPath, shadePaint)
+        val deltaLeft = (orenNayarMatteDiffuse(lNx, lNy, lNz) - FLAT_OREN_NAYAR_REF) * shadingGain
+        val deltaRight = (orenNayarMatteDiffuse(rNx, rNy, rNz) - FLAT_OREN_NAYAR_REF) * shadingGain
+        val leftColor = matteDeltaToColor(deltaLeft)
+        val rightColor = matteDeltaToColor(deltaRight)
+        if (leftColor == Color.TRANSPARENT && rightColor == Color.TRANSPARENT) return
+
+        if (leftColor != rightColor && kotlin.math.abs(xRight - xLeft) > 0.5f) {
+            shadePaint.shader =
+                LinearGradient(
+                    xLeft,
+                    0f,
+                    xRight,
+                    0f,
+                    leftColor,
+                    rightColor,
+                    Shader.TileMode.CLAMP,
+                )
+            shadePaint.color = Color.WHITE
+        } else {
+            shadePaint.shader = null
+            shadePaint.color = if (leftColor != Color.TRANSPARENT) leftColor else rightColor
         }
+        canvas.drawPath(shadeQuadPath, shadePaint)
     }
 
     private fun orenNayarMatteDiffuse(
@@ -696,8 +848,10 @@ class PalmPushRenderer : PageTurnRenderer {
         const val ROWS = 14
         const val TIP_THRESHOLD = 0.54f
         const val MAX_ALPHA = 2.08f
+        const val PREVIOUS_MAX_ALPHA = MAX_ALPHA * 0.48f
         const val CLAMPED_ELASTICA_NORM = 1.2990381f
         const val DEFAULT_CONTACT_U = 0.68f
+        const val PREVIOUS_DEFAULT_CONTACT_U = 0.74f
         const val PALM_SIGMA_V = 0.34f
         const val ROW_MIN_WEIGHT = 0.56f
         const val SHADING_RAMP_END = 0.14f
@@ -715,7 +869,10 @@ class PalmPushRenderer : PageTurnRenderer {
 
         private const val MATTE_QUAD_AGSL = """
             uniform shader normalMap;
-            uniform float3 uMacroNormal;
+            uniform float3 uNormalLeft;
+            uniform float3 uNormalRight;
+            uniform float uXLeft;
+            uniform float uXRight;
             uniform float uNormalStrength;
             uniform float uShadingGain;
 
@@ -737,7 +894,9 @@ class PalmPushRenderer : PageTurnRenderer {
             }
 
             half4 main(float2 fragCoord) {
-                float3 macroN = normalize(uMacroNormal);
+                float span = uXRight - uXLeft;
+                float t = abs(span) > 0.25 ? clamp((fragCoord.x - uXLeft) / span, 0.0, 1.0) : 0.5;
+                float3 macroN = normalize(mix(uNormalLeft, uNormalRight, t));
                 half4 nSample = normalMap.eval(fragCoord);
                 float3 tN = float3(nSample.rgb) * 2.0 - 1.0;
                 float3 T = normalize(float3(macroN.z, 0.0, -macroN.x));

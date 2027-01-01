@@ -1081,4 +1081,19 @@ class PageTurnEngineTest {
         }
         assertEquals(width * contactU, buckleArc, 1e-2f)
     }
+
+    @Test
+    fun palmPushPreviousDirectionUsesWiderRidgeAndGentlerBuckle() {
+        val nextLeftTouch = palmPushContactUForDirection(rawX = 0.12f, direction = PageTurnDirection.NEXT)
+        val prevLeftTouch = palmPushContactUForDirection(rawX = 0.12f, direction = PageTurnDirection.PREVIOUS)
+        assertTrue("Forward left touch should stay on left, got $nextLeftTouch", nextLeftTouch < 0.25f)
+        assertTrue(
+            "Previous turn should anchor ridge widely instead of pinching left edge, got $prevLeftTouch",
+            prevLeftTouch in 0.64f..0.82f,
+        )
+        assertTrue(
+            "Previous turn peak buckle should be gentler than forward push",
+            palmPushMaxAlpha(PageTurnDirection.PREVIOUS) < palmPushMaxAlpha(PageTurnDirection.NEXT) * 0.6f,
+        )
+    }
 }
