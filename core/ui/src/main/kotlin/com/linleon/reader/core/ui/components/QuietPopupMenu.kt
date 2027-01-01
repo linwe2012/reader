@@ -265,13 +265,11 @@ fun QuietPopupOverlayHost(
                     modifier =
                         Modifier
                             .offset { IntOffset(preferredX.roundToInt(), preferredY.roundToInt()) }
+                            // Never scaleX/scaleY the outer Vitro glass RenderNode: scaling stretches and bounces
+                            // sampled backdrop text inside the card instead of rendering live 1:1 glass.
                             .graphicsLayer {
                                 val raw = if (readyToShow) popProgress.value else 0f
-                                val scale = 0.84f + 0.16f * raw
-                                scaleX = scale
-                                scaleY = scale
-                                transformOrigin = TransformOrigin(pivotX, pivotY)
-                                alpha = (raw / 0.55f).coerceIn(0f, 1f)
+                                alpha = (raw / 0.50f).coerceIn(0f, 1f)
                             }.onSizeChanged { menuSize = it }
                             .pointerInput(popup.id) {
                                 detectTapGestures { /* absorb taps inside menu card */ }
@@ -293,7 +291,14 @@ fun QuietPopupOverlayHost(
                             modifier =
                                 Modifier
                                     .verticalScroll(rememberScrollState())
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 8.dp)
+                                    .graphicsLayer {
+                                        val raw = if (readyToShow) popProgress.value else 0f
+                                        val contentScale = (0.95f + 0.05f * raw).coerceIn(0.92f, 1.03f)
+                                        scaleX = contentScale
+                                        scaleY = contentScale
+                                        transformOrigin = TransformOrigin(pivotX, pivotY)
+                                    },
                             content = popup.content,
                         )
                     }
@@ -383,16 +388,14 @@ private fun QuietModalOverlayLayer(
                             translationY = (1f - rawProgress) * slideOffsetPx
                         }
                 } else {
+                    // Never scaleX/scaleY the outer Vitro glass RenderNode: keep sampled backdrop 1:1 stationary.
                     Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 24.dp)
                         .graphicsLayer {
-                            alpha = (rawProgress / 0.55f).coerceIn(0f, 1f)
-                            val s = 0.86f + 0.14f * rawProgress
-                            scaleX = s
-                            scaleY = s
+                            alpha = (rawProgress / 0.50f).coerceIn(0f, 1f)
                         }
                 }
             QuietSurface(
@@ -419,7 +422,11 @@ private fun QuietModalOverlayLayer(
                                         WindowInsets.navigationBars.exclude(WindowInsets.ime),
                                     )
                                 } else {
-                                    Modifier
+                                    Modifier.graphicsLayer {
+                                        val contentScale = (0.95f + 0.05f * rawProgress).coerceIn(0.92f, 1.03f)
+                                        scaleX = contentScale
+                                        scaleY = contentScale
+                                    }
                                 },
                             ),
                 ) {
