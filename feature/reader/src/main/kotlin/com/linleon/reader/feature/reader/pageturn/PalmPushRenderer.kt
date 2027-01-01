@@ -695,12 +695,8 @@ class PalmPushRenderer : PageTurnRenderer {
         const val TOTAL_COLS = BUCKLE_COLS + TAIL_COLS
         const val ROWS = 14
         const val TIP_THRESHOLD = 0.54f
-<<<<<<< Updated upstream
-        const val MAX_ALPHA = 2.04f
-=======
         const val MAX_ALPHA = 2.08f
         const val CLAMPED_ELASTICA_NORM = 1.2990381f
->>>>>>> Stashed changes
         const val DEFAULT_CONTACT_U = 0.68f
         const val PALM_SIGMA_V = 0.34f
         const val ROW_MIN_WEIGHT = 0.56f
@@ -712,10 +708,7 @@ class PalmPushRenderer : PageTurnRenderer {
         private const val SIGMA2 = 0.88f * 0.88f
         private const val OREN_NAYAR_A = 1f - 0.5f * (SIGMA2 / (SIGMA2 + 0.33f))
         private const val OREN_NAYAR_B = 0.45f * (SIGMA2 / (SIGMA2 + 0.09f))
-<<<<<<< Updated upstream
-=======
 
->>>>>>> Stashed changes
         // Exact Oren-Nayar diffuse value for a flat sheet N = (0, 0, 1), V = (0, 0, 1)
         // where maxDot = 1.0 -> tanBeta = 0, so diff = LIGHT_Z * OREN_NAYAR_A.
         private const val FLAT_OREN_NAYAR_REF = LIGHT_Z * OREN_NAYAR_A
