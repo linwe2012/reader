@@ -1,9 +1,21 @@
 package com.linleon.reader.feature.reader.lookup
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.linleon.reader.feature.reader.lookup.mdict.CatalogDictionaryItem
 import com.linleon.reader.feature.reader.lookup.mdict.FreeDictionaryCatalog
+import com.linleon.reader.model.ExternalDictionaryPlacement
+
+/** Reader surface where an external dictionary app shortcut can be displayed. */
+enum class ExternalDictionarySurface {
+    POPUP,
+    DEFINE,
+}
 
 /** An installed Android app activity that handles `ACTION_PROCESS_TEXT` for plain text lookups. */
 data class ExternalDictionaryApp(
@@ -76,23 +88,70 @@ object ExternalDictionaryApps {
         }.getOrDefault(emptyList())
     }
 
+    /** Resolves the configured placement for [app], defaulting to [ExternalDictionaryPlacement.BOTH]. */
+    fun resolvePlacement(
+        app: ExternalDictionaryApp,
+        placements: Map<String, ExternalDictionaryPlacement>,
+    ): ExternalDictionaryPlacement =
+        placements[app.id] ?: placements[app.packageName] ?: ExternalDictionaryPlacement.BOTH
+
     /**
-     * Resolves which external dictionary apps should appear as direct-launch buttons by default.
+     * Resolves which external dictionary apps should appear as direct-launch buttons.
      *
      * When [hasConfiguredPinned] is `false` (user has never customized the list), Eudic is
      * enabled automatically if installed. Once the user explicitly toggles apps, only pinned IDs
      * (matching either `packageName/activityName` or `packageName`) are returned.
+     *
+     * When [surface] is non-null, results are further filtered by each app's [placements] setting.
      */
     fun resolveVisibleApps(
         installed: List<ExternalDictionaryApp>,
         pinnedIds: Set<String>,
         hasConfiguredPinned: Boolean,
+        placements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
+        surface: ExternalDictionarySurface? = null,
     ): List<ExternalDictionaryApp> {
-        if (!hasConfiguredPinned) {
-            return installed.filter { it.isEudic }
+        val enabled =
+            if (!hasConfiguredPinned) {
+                installed.filter { it.isEudic }
+            } else if (pinnedIds.isEmpty()) {
+                emptyList()
+            } else {
+                installed.filter { app -> app.id in pinnedIds || app.packageName in pinnedIds }
+            }
+        if (surface == null) return enabled
+        return enabled.filter { app ->
+            val placement = resolvePlacement(app, placements)
+            when (surface) {
+                ExternalDictionarySurface.POPUP -> placement.showInPopup
+                ExternalDictionarySurface.DEFINE -> placement.showInDefine
+            }
         }
-        if (pinnedIds.isEmpty()) return emptyList()
-        return installed.filter { app -> app.id in pinnedIds || app.packageName in pinnedIds }
+    }
+
+    /** Loads the installed app/activity icon for [app] as an [ImageBitmap], or `null` if unavailable. */
+    fun loadAppIcon(
+        context: Context,
+        app: ExternalDictionaryApp,
+        sizePx: Int = 96,
+    ): ImageBitmap? {
+        val pm = context.packageManager
+        val drawable =
+            runCatching {
+                pm.getActivityIcon(ComponentName(app.packageName, app.activityName))
+            }.getOrNull()
+                ?: runCatching {
+                    pm.getApplicationIcon(app.packageName)
+                }.getOrNull()
+                ?: return null
+        val safeSize = sizePx.coerceIn(32, 192)
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, safeSize, safeSize)
+            drawable.draw(canvas)
+            bitmap.asImageBitmap()
+        }.getOrNull()
     }
 
     /** Directly launches [app] with [text] via `ACTION_PROCESS_TEXT` (read-only). */

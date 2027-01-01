@@ -6,7 +6,10 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,9 +54,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Languages
+import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Upload
@@ -61,6 +68,8 @@ import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
+import com.linleon.reader.core.ui.components.QuietPopupMenu
+import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
@@ -78,6 +87,7 @@ import com.linleon.reader.feature.reader.lookup.mdict.FreeDictionaryCatalog
 import com.linleon.reader.feature.reader.lookup.mdict.InstalledExternalDictionary
 import com.linleon.reader.model.DictionaryMatch
 import com.linleon.reader.model.DictionaryPackSummary
+import com.linleon.reader.model.ExternalDictionaryPlacement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -107,7 +117,9 @@ fun DictionarySettingsScreen(
     modifier: Modifier = Modifier,
     pinnedExternalAppIds: Set<String> = emptySet(),
     externalAppsConfigured: Boolean = false,
+    externalAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     onToggleExternalAppPinned: ((appId: String, enabled: Boolean, currentInstalledIds: Set<String>) -> Unit)? = null,
+    onSetExternalAppPlacement: ((appId: String, placement: ExternalDictionaryPlacement) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -419,14 +431,51 @@ fun DictionarySettingsScreen(
                                 modifier = Modifier.padding(vertical = 6.dp),
                             )
                         } else {
+                            val placementBothLabel = stringResource(UiR.string.dict_external_placement_both)
+                            val placementPopupLabel = stringResource(UiR.string.dict_external_placement_popup)
+                            val placementDefineLabel = stringResource(UiR.string.dict_external_placement_define)
                             installedProcessTextApps.forEachIndexed { index, app ->
                                 if (index > 0) QuietHairlineDivider(chrome)
                                 val isPinned = app.id in effectivePinnedAppIds
+                                val currentPlacement =
+                                    ExternalDictionaryApps.resolvePlacement(app, externalAppPlacements)
+                                val appIcon =
+                                    remember(app.id) {
+                                        ExternalDictionaryApps.loadAppIcon(context, app, sizePx = 96)
+                                    }
+                                var placementMenuExpanded by remember(app.id) { mutableStateOf(false) }
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    if (appIcon != null) {
+                                        Image(
+                                            bitmap = appIcon,
+                                            contentDescription = app.label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier =
+                                                Modifier
+                                                    .size(30.dp)
+                                                    .clip(RoundedCornerShape(8.dp)),
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .size(30.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (isPinned) chrome.accentSoft else chrome.groupBg),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Lucide.BookOpen,
+                                                contentDescription = null,
+                                                tint = if (isPinned) chrome.accent else chrome.inkMuted,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -464,6 +513,68 @@ fun DictionarySettingsScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                    }
+                                    if (isPinned && onSetExternalAppPlacement != null) {
+                                        val placementLabel =
+                                            when (currentPlacement) {
+                                                ExternalDictionaryPlacement.BOTH -> placementBothLabel
+                                                ExternalDictionaryPlacement.POPUP_ONLY -> placementPopupLabel
+                                                ExternalDictionaryPlacement.DEFINE_ONLY -> placementDefineLabel
+                                            }
+                                        Box {
+                                            Row(
+                                                modifier =
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(chrome.accentSoft.copy(alpha = 0.7f))
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = chrome.accent.copy(alpha = 0.28f),
+                                                            shape = RoundedCornerShape(8.dp),
+                                                        ).clickable { placementMenuExpanded = true }
+                                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Text(
+                                                    text = placementLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = chrome.accent,
+                                                    maxLines = 1,
+                                                )
+                                                Icon(
+                                                    imageVector = Lucide.ChevronDown,
+                                                    contentDescription = null,
+                                                    tint = chrome.accent,
+                                                    modifier = Modifier.size(12.dp),
+                                                )
+                                            }
+                                            QuietPopupMenu(
+                                                expanded = placementMenuExpanded,
+                                                onDismissRequest = { placementMenuExpanded = false },
+                                                chrome = chrome,
+                                                minWidth = 148.dp,
+                                            ) {
+                                                listOf(
+                                                    ExternalDictionaryPlacement.BOTH to placementBothLabel,
+                                                    ExternalDictionaryPlacement.POPUP_ONLY to placementPopupLabel,
+                                                    ExternalDictionaryPlacement.DEFINE_ONLY to placementDefineLabel,
+                                                ).forEach { (option, label) ->
+                                                    val selected = option == currentPlacement
+                                                    QuietPopupMenuItem(
+                                                        text = label,
+                                                        icon = if (selected) Lucide.Check else Lucide.LayoutGrid,
+                                                        iconTint = if (selected) chrome.accent else chrome.inkMuted,
+                                                        chrome = chrome,
+                                                        onClick = {
+                                                            placementMenuExpanded = false
+                                                            onSetExternalAppPlacement(app.id, option)
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                     QuietSoftSwitch(
                                         checked = isPinned,

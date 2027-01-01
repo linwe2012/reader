@@ -532,7 +532,15 @@ class DataStoreReaderSettingsRepository(
                 } ?: defaults.readerMenuOrder,
             readerHiddenControls =
                 prefs[KEY_READER_HIDDEN_CONTROLS]?.let { raw ->
-                    if (raw.isBlank()) emptySet() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                    if (raw.isBlank()) {
+                        emptySet()
+                    } else {
+                        raw
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .toSet()
+                    }
                 } ?: defaults.readerHiddenControls,
             ttsEngineType =
                 prefs[KEY_TTS_ENGINE_TYPE]
@@ -630,6 +638,10 @@ class DataStoreReaderSettingsRepository(
                     } ?: defaults.pinnedExternalDictionaryAppIds,
             externalDictionaryAppsConfigured =
                 prefs[KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED] ?: defaults.externalDictionaryAppsConfigured,
+            externalDictionaryAppPlacements =
+                com.linleon.reader.model.ExternalDictionaryPlacementCodec.decodeMap(
+                    prefs[KEY_EXTERNAL_DICTIONARY_APP_PLACEMENTS],
+                ),
             bookCoverStyles = BookCoverStyleCodec.decodeMap(prefs[KEY_BOOK_COVER_STYLES]),
             epubRenderEngineMode =
                 prefs[KEY_EPUB_RENDER_ENGINE_MODE]
@@ -927,6 +939,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_DISABLED_DICTIONARY_PACK_IDS] = settings.disabledDictionaryPackIds.joinToString(",")
         prefs[KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS] = settings.pinnedExternalDictionaryAppIds.joinToString(",")
         prefs[KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED] = settings.externalDictionaryAppsConfigured
+        prefs[KEY_EXTERNAL_DICTIONARY_APP_PLACEMENTS] =
+            com.linleon.reader.model.ExternalDictionaryPlacementCodec.encodeMap(settings.externalDictionaryAppPlacements)
         prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
         prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
         prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
@@ -1172,6 +1186,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_DISABLED_DICTIONARY_PACK_IDS = stringPreferencesKey("disabled_dictionary_pack_ids")
         private val KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS = stringPreferencesKey("pinned_external_dictionary_app_ids")
         private val KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED = booleanPreferencesKey("external_dictionary_apps_configured")
+        private val KEY_EXTERNAL_DICTIONARY_APP_PLACEMENTS = stringPreferencesKey("external_dictionary_app_placements")
         private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
         private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
         private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")

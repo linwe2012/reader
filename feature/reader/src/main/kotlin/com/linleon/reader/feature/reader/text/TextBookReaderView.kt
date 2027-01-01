@@ -1977,6 +1977,7 @@ fun TextBookReaderView(
                                             dismissSelection = dismissSelection,
                                             pinnedExternalAppIds = settings.pinnedExternalDictionaryAppIds,
                                             externalAppsConfigured = settings.externalDictionaryAppsConfigured,
+                                            externalAppPlacements = settings.externalDictionaryAppPlacements,
                                             isSelectionHighlighted = { selected ->
                                                 val line = resolveLineForSelection(selected, page.blocks)
                                                 hasMatchingAnnotation(selected, line, latestAnnotations) {
@@ -2652,6 +2653,7 @@ fun TextBookReaderView(
                             dismissSelection = dismissSelection,
                             pinnedExternalAppIds = settings.pinnedExternalDictionaryAppIds,
                             externalAppsConfigured = settings.externalDictionaryAppsConfigured,
+                            externalAppPlacements = settings.externalDictionaryAppPlacements,
                             isSelectionHighlighted = { selected ->
                                 val visibleBlocks =
                                     listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index - start) }

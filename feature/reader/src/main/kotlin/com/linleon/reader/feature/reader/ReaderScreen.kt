@@ -3381,6 +3381,7 @@ fun ReaderScreen(
                     },
                     pinnedExternalAppIds = state.settings.pinnedExternalDictionaryAppIds,
                     externalAppsConfigured = state.settings.externalDictionaryAppsConfigured,
+                    externalAppPlacements = state.settings.externalDictionaryAppPlacements,
                     onOpenDictionarySettings = {
                         callbacks.onDismissLookup()
                         callbacks.onOpenDictionarySettings()
@@ -3726,324 +3727,324 @@ private fun QuietReaderTopOverlayBar(
                 onClose = onCloseExtraDim,
             )
         } else if (searchExpanded) {
-                val focusRequester = remember { FocusRequester() }
-                val keyboardController = LocalSoftwareKeyboardController.current
-                var showSearchOptions by rememberSaveable { mutableStateOf(false) }
-                val hasActiveSearchOptions =
-                    searchRegexEnabled ||
-                        searchCaseSensitive ||
-                        searchWholeWord ||
-                        searchScopeMask != IrSearchScope.ALL_TEXT
-                LaunchedEffect(Unit) {
-                    runCatching { focusRequester.requestFocus() }
-                    keyboardController?.show()
+            val focusRequester = remember { FocusRequester() }
+            val keyboardController = LocalSoftwareKeyboardController.current
+            var showSearchOptions by rememberSaveable { mutableStateOf(false) }
+            val hasActiveSearchOptions =
+                searchRegexEnabled ||
+                    searchCaseSensitive ||
+                    searchWholeWord ||
+                    searchScopeMask != IrSearchScope.ALL_TEXT
+            LaunchedEffect(Unit) {
+                runCatching { focusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onCloseSearch) {
+                        Icon(
+                            Lucide.ArrowLeft,
+                            contentDescription = stringResource(UiR.string.search_back_cd),
+                            tint = chrome.ink,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(UiR.string.reader_search_placeholder),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = chrome.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = chrome.ink),
+                            cursorBrush = SolidColor(chrome.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions =
+                                KeyboardActions(
+                                    onSearch = {
+                                        if (searchMatches.isNotEmpty()) {
+                                            val targetIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
+                                            onSelectSearchMatch(targetIdx, searchMatches[targetIdx])
+                                        }
+                                        keyboardController?.hide()
+                                    },
+                                ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                        )
+                    }
+                    if (searchMatches.isNotEmpty()) {
+                        val clampedIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
+                        val countSuffix = if (searchHasMore) "+" else ""
+                        Text(
+                            text = "${clampedIdx + 1}/${searchMatches.size}$countSuffix",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        IconButton(onClick = { onStepSearch(-1) }, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Lucide.ChevronUp,
+                                contentDescription = stringResource(UiR.string.reader_search_prev),
+                                tint = chrome.ink,
+                            )
+                        }
+                        IconButton(onClick = { onStepSearch(1) }, modifier = Modifier.size(34.dp)) {
+                            Icon(
+                                Lucide.ChevronDown,
+                                contentDescription = stringResource(UiR.string.reader_search_next),
+                                tint = chrome.ink,
+                            )
+                        }
+                    }
+                    if (isUsingNativeIrEngine) {
+                        IconButton(
+                            onClick = { showSearchOptions = !showSearchOptions },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                Lucide.SlidersHorizontal,
+                                contentDescription = stringResource(UiR.string.reader_search_options_cd),
+                                tint = if (showSearchOptions || hasActiveSearchOptions) chrome.accent else chrome.inkMuted,
+                            )
+                        }
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                Lucide.X,
+                                contentDescription = stringResource(UiR.string.search_clear_all),
+                                tint = chrome.inkMuted,
+                            )
+                        }
+                    }
                 }
-                Column(modifier = Modifier.fillMaxWidth()) {
+                AnimatedVisibility(visible = isUsingNativeIrEngine && showSearchOptions) {
                     Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
-                                .padding(horizontal = 6.dp),
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onCloseSearch) {
-                            Icon(
-                                Lucide.ArrowLeft,
-                                contentDescription = stringResource(UiR.string.search_back_cd),
-                                tint = chrome.ink,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (searchQuery.isEmpty()) {
+                        SearchOptionPill(
+                            label = stringResource(UiR.string.reader_search_opt_regex),
+                            selected = searchRegexEnabled,
+                            chrome = chrome,
+                            onClick = onToggleSearchRegex,
+                        )
+                        SearchOptionPill(
+                            label = stringResource(UiR.string.reader_search_opt_case),
+                            selected = searchCaseSensitive,
+                            chrome = chrome,
+                            onClick = onToggleSearchCaseSensitive,
+                        )
+                        SearchOptionPill(
+                            label = stringResource(UiR.string.reader_search_opt_whole_word),
+                            selected = searchWholeWord,
+                            chrome = chrome,
+                            onClick = onToggleSearchWholeWord,
+                        )
+                        SearchOptionPill(
+                            label = stringResource(UiR.string.reader_search_scope_all_text),
+                            selected = searchScopeMask == IrSearchScope.ALL_TEXT,
+                            chrome = chrome,
+                            onClick = { onSetSearchScopeMask(IrSearchScope.ALL_TEXT) },
+                        )
+                        SearchOptionPill(
+                            label = stringResource(UiR.string.reader_search_scope_titles),
+                            selected = searchScopeMask == IrSearchScope.TITLES_ONLY,
+                            chrome = chrome,
+                            onClick = { onSetSearchScopeMask(IrSearchScope.TITLES_ONLY) },
+                        )
+                        SearchOptionPill(
+                            label = stringResource(UiR.string.reader_search_scope_all_captions),
+                            selected = searchScopeMask == IrSearchScope.ALL,
+                            chrome = chrome,
+                            onClick = { onSetSearchScopeMask(IrSearchScope.ALL) },
+                        )
+                    }
+                }
+                val queryReady =
+                    (searchRegexEnabled && searchQuery.trim().isNotEmpty()) ||
+                        ReaderTextSearch.isQueryReady(searchQuery)
+                if (queryReady) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (queryReady) {
+                            if (searchErrorMessage != null) {
                                 Text(
-                                    text = stringResource(UiR.string.reader_search_placeholder),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = chrome.inkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = searchErrorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                 )
-                            }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = onSearchQueryChange,
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = chrome.ink),
-                                cursorBrush = SolidColor(chrome.accent),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions =
-                                    KeyboardActions(
-                                        onSearch = {
-                                            if (searchMatches.isNotEmpty()) {
-                                                val targetIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
-                                                onSelectSearchMatch(targetIdx, searchMatches[targetIdx])
-                                            }
-                                            keyboardController?.hide()
-                                        },
-                                    ),
-                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                            )
-                        }
-                        if (searchMatches.isNotEmpty()) {
-                            val clampedIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
-                            val countSuffix = if (searchHasMore) "+" else ""
-                            Text(
-                                text = "${clampedIdx + 1}/${searchMatches.size}$countSuffix",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = chrome.inkMuted,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                            IconButton(onClick = { onStepSearch(-1) }, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    Lucide.ChevronUp,
-                                    contentDescription = stringResource(UiR.string.reader_search_prev),
-                                    tint = chrome.ink,
-                                )
-                            }
-                            IconButton(onClick = { onStepSearch(1) }, modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    Lucide.ChevronDown,
-                                    contentDescription = stringResource(UiR.string.reader_search_next),
-                                    tint = chrome.ink,
-                                )
-                            }
-                        }
-                        if (isUsingNativeIrEngine) {
-                            IconButton(
-                                onClick = { showSearchOptions = !showSearchOptions },
-                                modifier = Modifier.size(34.dp),
-                            ) {
-                                Icon(
-                                    Lucide.SlidersHorizontal,
-                                    contentDescription = stringResource(UiR.string.reader_search_options_cd),
-                                    tint = if (showSearchOptions || hasActiveSearchOptions) chrome.accent else chrome.inkMuted,
-                                )
-                            }
-                        }
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(
-                                    Lucide.X,
-                                    contentDescription = stringResource(UiR.string.search_clear_all),
-                                    tint = chrome.inkMuted,
-                                )
-                            }
-                        }
-                    }
-                    AnimatedVisibility(visible = isUsingNativeIrEngine && showSearchOptions) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SearchOptionPill(
-                                label = stringResource(UiR.string.reader_search_opt_regex),
-                                selected = searchRegexEnabled,
-                                chrome = chrome,
-                                onClick = onToggleSearchRegex,
-                            )
-                            SearchOptionPill(
-                                label = stringResource(UiR.string.reader_search_opt_case),
-                                selected = searchCaseSensitive,
-                                chrome = chrome,
-                                onClick = onToggleSearchCaseSensitive,
-                            )
-                            SearchOptionPill(
-                                label = stringResource(UiR.string.reader_search_opt_whole_word),
-                                selected = searchWholeWord,
-                                chrome = chrome,
-                                onClick = onToggleSearchWholeWord,
-                            )
-                            SearchOptionPill(
-                                label = stringResource(UiR.string.reader_search_scope_all_text),
-                                selected = searchScopeMask == IrSearchScope.ALL_TEXT,
-                                chrome = chrome,
-                                onClick = { onSetSearchScopeMask(IrSearchScope.ALL_TEXT) },
-                            )
-                            SearchOptionPill(
-                                label = stringResource(UiR.string.reader_search_scope_titles),
-                                selected = searchScopeMask == IrSearchScope.TITLES_ONLY,
-                                chrome = chrome,
-                                onClick = { onSetSearchScopeMask(IrSearchScope.TITLES_ONLY) },
-                            )
-                            SearchOptionPill(
-                                label = stringResource(UiR.string.reader_search_scope_all_captions),
-                                selected = searchScopeMask == IrSearchScope.ALL,
-                                chrome = chrome,
-                                onClick = { onSetSearchScopeMask(IrSearchScope.ALL) },
-                            )
-                        }
-                    }
-                    val queryReady =
-                        (searchRegexEnabled && searchQuery.trim().isNotEmpty()) ||
-                            ReaderTextSearch.isQueryReady(searchQuery)
-                    if (queryReady) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (queryReady) {
-                                if (searchErrorMessage != null) {
-                                    Text(
-                                        text = searchErrorMessage,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            } else if (isSearching && searchMatches.isEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    LinearProgressIndicator(
+                                        color = chrome.accent,
+                                        trackColor = chrome.groupBg,
+                                        modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
                                     )
-                                } else if (isSearching && searchMatches.isEmpty()) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        LinearProgressIndicator(
-                                            color = chrome.accent,
-                                            trackColor = chrome.groupBg,
-                                            modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
-                                        )
-                                        Text(
-                                            text = stringResource(UiR.string.reader_search_searching),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = chrome.inkMuted,
-                                        )
-                                    }
-                                } else if (searchMatches.isNotEmpty()) {
-                                    val searchListState = rememberLazyListState()
-                                    LaunchedEffect(searchListState, searchMatches.size, searchHasMore, searchIsLoadingMore) {
-                                        snapshotFlow {
-                                            searchListState.layoutInfo.visibleItemsInfo
-                                                .lastOrNull()
-                                                ?.index ?: -1
-                                        }.collect { lastVisible ->
-                                            if (searchHasMore &&
-                                                !searchIsLoadingMore &&
-                                                lastVisible >= searchMatches.lastIndex - 10
-                                            ) {
-                                                onLoadMoreSearchResults()
-                                            }
-                                        }
-                                    }
-                                    LazyColumn(
-                                        state = searchListState,
-                                        modifier = Modifier.fillMaxWidth().height(210.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        itemsIndexed(searchMatches) { idx, match ->
-                                            val selected = idx == activeSearchIdx
-                                            val pct = (match.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
-                                            val highlightedSnippet =
-                                                remember(
-                                                    match.snippet,
-                                                    match.matchStart,
-                                                    match.matchEnd,
-                                                    chrome.accent,
-                                                    chrome.accentSoft,
-                                                ) {
-                                                    buildAnnotatedString {
-                                                        append(match.snippet)
-                                                        if (match.matchStart in 0 until match.matchEnd &&
-                                                            match.matchEnd <= match.snippet.length
-                                                        ) {
-                                                            addStyle(
-                                                                SpanStyle(
-                                                                    color = chrome.accent,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    background = chrome.accentSoft,
-                                                                ),
-                                                                start = match.matchStart,
-                                                                end = match.matchEnd,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            Column(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(if (selected) chrome.accentSoft else chrome.groupBg)
-                                                        .clickable { onSelectSearchMatch(idx, match) }
-                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                            ) {
-                                                val locationLabel =
-                                                    com.linleon.reader.feature.reader.ir.formatSearchLocationTitle(
-                                                        chapterTitle = match.chapterTitle,
-                                                        sectionHeading = match.sectionHeading,
-                                                    )
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(
-                                                        text = locationLabel.ifBlank { "$pct%" },
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = chrome.accent,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                                    )
-                                                    if (locationLabel.isNotBlank()) {
-                                                        Text(
-                                                            text = "$pct%",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = chrome.inkMuted,
-                                                            maxLines = 1,
-                                                        )
-                                                    }
-                                                }
-                                                Text(
-                                                    text = highlightedSnippet,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = chrome.ink,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                        if (searchIsLoadingMore) {
-                                            item(key = "search_loading_more") {
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                ) {
-                                                    LinearProgressIndicator(
-                                                        color = chrome.accent,
-                                                        trackColor = chrome.groupBg,
-                                                        modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
-                                                    )
-                                                    Text(
-                                                        text = stringResource(UiR.string.reader_search_loading_more),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = chrome.inkMuted,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(UiR.string.reader_search_no_match),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = chrome.inkMuted,
-                                        )
-                                        TextButton(onClick = onLookupSearchQuery) {
-                                            Text(stringResource(UiR.string.reader_lookup_dictionary), color = chrome.accent)
+                                    Text(
+                                        text = stringResource(UiR.string.reader_search_searching),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = chrome.inkMuted,
+                                    )
+                                }
+                            } else if (searchMatches.isNotEmpty()) {
+                                val searchListState = rememberLazyListState()
+                                LaunchedEffect(searchListState, searchMatches.size, searchHasMore, searchIsLoadingMore) {
+                                    snapshotFlow {
+                                        searchListState.layoutInfo.visibleItemsInfo
+                                            .lastOrNull()
+                                            ?.index ?: -1
+                                    }.collect { lastVisible ->
+                                        if (searchHasMore &&
+                                            !searchIsLoadingMore &&
+                                            lastVisible >= searchMatches.lastIndex - 10
+                                        ) {
+                                            onLoadMoreSearchResults()
                                         }
                                     }
                                 }
+                                LazyColumn(
+                                    state = searchListState,
+                                    modifier = Modifier.fillMaxWidth().height(210.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    itemsIndexed(searchMatches) { idx, match ->
+                                        val selected = idx == activeSearchIdx
+                                        val pct = (match.progression * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                                        val highlightedSnippet =
+                                            remember(
+                                                match.snippet,
+                                                match.matchStart,
+                                                match.matchEnd,
+                                                chrome.accent,
+                                                chrome.accentSoft,
+                                            ) {
+                                                buildAnnotatedString {
+                                                    append(match.snippet)
+                                                    if (match.matchStart in 0 until match.matchEnd &&
+                                                        match.matchEnd <= match.snippet.length
+                                                    ) {
+                                                        addStyle(
+                                                            SpanStyle(
+                                                                color = chrome.accent,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                background = chrome.accentSoft,
+                                                            ),
+                                                            start = match.matchStart,
+                                                            end = match.matchEnd,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        Column(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (selected) chrome.accentSoft else chrome.groupBg)
+                                                    .clickable { onSelectSearchMatch(idx, match) }
+                                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            val locationLabel =
+                                                com.linleon.reader.feature.reader.ir.formatSearchLocationTitle(
+                                                    chapterTitle = match.chapterTitle,
+                                                    sectionHeading = match.sectionHeading,
+                                                )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = locationLabel.ifBlank { "$pct%" },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = chrome.accent,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                )
+                                                if (locationLabel.isNotBlank()) {
+                                                    Text(
+                                                        text = "$pct%",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = chrome.inkMuted,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = highlightedSnippet,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = chrome.ink,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (searchIsLoadingMore) {
+                                        item(key = "search_loading_more") {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                LinearProgressIndicator(
+                                                    color = chrome.accent,
+                                                    trackColor = chrome.groupBg,
+                                                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(CircleShape),
+                                                )
+                                                Text(
+                                                    text = stringResource(UiR.string.reader_search_loading_more),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = chrome.inkMuted,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(UiR.string.reader_search_no_match),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = chrome.inkMuted,
+                                    )
+                                    TextButton(onClick = onLookupSearchQuery) {
+                                        Text(stringResource(UiR.string.reader_lookup_dictionary), color = chrome.accent)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

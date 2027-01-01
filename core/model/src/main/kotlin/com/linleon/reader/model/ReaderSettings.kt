@@ -500,6 +500,7 @@ data class ReaderSettings(
     val disabledDictionaryPackIds: Set<String> = emptySet(),
     val pinnedExternalDictionaryAppIds: Set<String> = emptySet(),
     val externalDictionaryAppsConfigured: Boolean = false,
+    val externalDictionaryAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),
@@ -1248,5 +1249,45 @@ data class ReaderSettings(
             val candidate = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
             return if (hexRegex.matches(candidate)) candidate.uppercase() else fallback
         }
+    }
+}
+
+/** Where an enabled external `ACTION_PROCESS_TEXT` dictionary app should appear in the reader. */
+enum class ExternalDictionaryPlacement {
+    BOTH,
+    POPUP_ONLY,
+    DEFINE_ONLY,
+    ;
+
+    val showInPopup: Boolean
+        get() = this == BOTH || this == POPUP_ONLY
+
+    val showInDefine: Boolean
+        get() = this == BOTH || this == DEFINE_ONLY
+}
+
+object ExternalDictionaryPlacementCodec {
+    private const val RECORD_SEP = "\n"
+    private const val FIELD_SEP = "\t"
+
+    fun encodeMap(map: Map<String, ExternalDictionaryPlacement>): String =
+        map.entries
+            .filter { (k, _) -> k.isNotBlank() }
+            .joinToString(RECORD_SEP) { (appId, placement) ->
+                "${appId.replace(FIELD_SEP, "").replace(RECORD_SEP, "")}$FIELD_SEP${placement.name}"
+            }
+
+    fun decodeMap(raw: String?): Map<String, ExternalDictionaryPlacement> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val out = LinkedHashMap<String, ExternalDictionaryPlacement>()
+        for (line in raw.split(RECORD_SEP)) {
+            val parts = line.split(FIELD_SEP)
+            if (parts.size < 2) continue
+            val appId = parts[0].trim()
+            if (appId.isEmpty()) continue
+            val placement = runCatching { ExternalDictionaryPlacement.valueOf(parts[1].trim()) }.getOrNull() ?: continue
+            out[appId] = placement
+        }
+        return out
     }
 }

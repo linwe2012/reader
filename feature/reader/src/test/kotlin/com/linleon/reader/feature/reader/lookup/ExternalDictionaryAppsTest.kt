@@ -81,4 +81,48 @@ class ExternalDictionaryAppsTest {
         val ja = ExternalDictionaryApps.suggestCatalogDownloads("こんにちは", emptySet())
         assertEquals("catalog_jmdict_eng_common", ja.first().id)
     }
+
+    @Test
+    fun resolveVisibleAppsFiltersBySurfacePlacement() {
+        val installed = listOf(eudic, pleco, translate)
+        val pinned = setOf(eudic.id, pleco.id, translate.id)
+        val placements =
+            mapOf(
+                eudic.id to com.linleon.reader.model.ExternalDictionaryPlacement.BOTH,
+                pleco.id to com.linleon.reader.model.ExternalDictionaryPlacement.POPUP_ONLY,
+                translate.packageName to com.linleon.reader.model.ExternalDictionaryPlacement.DEFINE_ONLY,
+            )
+
+        val popupApps =
+            ExternalDictionaryApps.resolveVisibleApps(
+                installed = installed,
+                pinnedIds = pinned,
+                hasConfiguredPinned = true,
+                placements = placements,
+                surface = ExternalDictionarySurface.POPUP,
+            )
+        assertEquals(listOf(eudic, pleco), popupApps)
+
+        val defineApps =
+            ExternalDictionaryApps.resolveVisibleApps(
+                installed = installed,
+                pinnedIds = pinned,
+                hasConfiguredPinned = true,
+                placements = placements,
+                surface = ExternalDictionarySurface.DEFINE,
+            )
+        assertEquals(listOf(eudic, translate), defineApps)
+    }
+
+    @Test
+    fun externalDictionaryPlacementCodecRoundTrips() {
+        val original =
+            mapOf(
+                eudic.id to com.linleon.reader.model.ExternalDictionaryPlacement.POPUP_ONLY,
+                pleco.id to com.linleon.reader.model.ExternalDictionaryPlacement.DEFINE_ONLY,
+            )
+        val encoded = com.linleon.reader.model.ExternalDictionaryPlacementCodec.encodeMap(original)
+        val decoded = com.linleon.reader.model.ExternalDictionaryPlacementCodec.decodeMap(encoded)
+        assertEquals(original, decoded)
+    }
 }

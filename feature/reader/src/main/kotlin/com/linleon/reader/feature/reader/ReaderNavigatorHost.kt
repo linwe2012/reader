@@ -165,6 +165,7 @@ fun ReaderNavigatorHost(
     val latestBackgroundPreloadEnabled by rememberUpdatedState(settings.epubBackgroundPreloadEnabled)
     val latestPinnedExternalAppIds by rememberUpdatedState(settings.pinnedExternalDictionaryAppIds)
     val latestExternalAppsConfigured by rememberUpdatedState(settings.externalDictionaryAppsConfigured)
+    val latestExternalAppPlacements by rememberUpdatedState(settings.externalDictionaryAppPlacements)
     val latestOnFirstVisualPaint by rememberUpdatedState(onFirstVisualPaint)
     val latestAnimateTurns by rememberUpdatedState(
         settings.animatePageTurns && settings.readingMode != ReadingMode.CONTINUOUS_VERTICAL,
@@ -296,6 +297,8 @@ fun ReaderNavigatorHost(
                                                         installed = helper.queryInstalled(activity),
                                                         pinnedIds = latestPinnedExternalAppIds,
                                                         hasConfiguredPinned = latestExternalAppsConfigured,
+                                                        placements = latestExternalAppPlacements,
+                                                        surface = com.linleon.reader.feature.reader.lookup.ExternalDictionarySurface.POPUP,
                                                     )
                                                 },
                                             onHighlight =

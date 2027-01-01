@@ -76,8 +76,10 @@ import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
 import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryHit
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
+import androidx.compose.ui.graphics.ImageBitmap
 import com.linleon.reader.model.CustomDictionaryRegistry
 import com.linleon.reader.model.DictionaryMatch
+import com.linleon.reader.model.ExternalDictionaryPlacement
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiTranslationResult
 import kotlinx.coroutines.launch
@@ -126,6 +128,7 @@ fun TextLookupDialog(
     onOpenLocalAiSettings: (() -> Unit)? = null,
     pinnedExternalAppIds: Set<String> = emptySet(),
     externalAppsConfigured: Boolean = false,
+    externalAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     onOpenDictionarySettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -153,11 +156,13 @@ fun TextLookupDialog(
             ExternalDictionaryApps.queryInstalled(context)
         }
     val visibleExternalApps =
-        remember(installedExternalApps, pinnedExternalAppIds, externalAppsConfigured) {
+        remember(installedExternalApps, pinnedExternalAppIds, externalAppsConfigured, externalAppPlacements) {
             ExternalDictionaryApps.resolveVisibleApps(
                 installed = installedExternalApps,
                 pinnedIds = pinnedExternalAppIds,
                 hasConfiguredPinned = externalAppsConfigured,
+                placements = externalAppPlacements,
+                surface = ExternalDictionarySurface.DEFINE,
             )
         }
     val installedExternalDictIds =
@@ -464,9 +469,14 @@ fun TextLookupDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         visibleExternalApps.forEach { app ->
+                            val appIcon =
+                                remember(app.id) {
+                                    ExternalDictionaryApps.loadAppIcon(context, app, sizePx = 64)
+                                }
                             LookupActionTile(
                                 label = app.label,
                                 icon = Lucide.BookOpen,
+                                appIcon = appIcon,
                                 enabled = trimmedQuery.isNotEmpty(),
                                 bgColor = chrome.accentSoft,
                                 fgColor = chrome.accent,
@@ -1003,6 +1013,7 @@ private fun LookupActionTile(
     fgColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    appIcon: ImageBitmap? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -1016,12 +1027,22 @@ private fun LookupActionTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (enabled) fgColor else fgColor.copy(alpha = 0.4f),
-                modifier = Modifier.size(15.dp),
-            )
+            if (appIcon != null) {
+                Image(
+                    bitmap = appIcon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = if (enabled) 1f else 0.4f,
+                    modifier = Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)),
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (enabled) fgColor else fgColor.copy(alpha = 0.4f),
+                    modifier = Modifier.size(15.dp),
+                )
+            }
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label,

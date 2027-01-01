@@ -2327,6 +2327,7 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         pinnedExternalAppIds = appSettings.pinnedExternalDictionaryAppIds,
                                         externalAppsConfigured = appSettings.externalDictionaryAppsConfigured,
+                                        externalAppPlacements = appSettings.externalDictionaryAppPlacements,
                                         onToggleExternalAppPinned = { appId, enabled, currentEffectiveIds ->
                                             scope.launch {
                                                 settingsRepository.update { cur ->
@@ -2341,6 +2342,19 @@ class MainActivity : AppCompatActivity() {
                                                         pinnedExternalDictionaryAppIds = next,
                                                         externalDictionaryAppsConfigured = true,
                                                     )
+                                                }
+                                            }
+                                        },
+                                        onSetExternalAppPlacement = { appId, placement ->
+                                            scope.launch {
+                                                settingsRepository.update { cur ->
+                                                    val nextPlacements =
+                                                        if (placement == com.linleon.reader.model.ExternalDictionaryPlacement.BOTH) {
+                                                            cur.externalDictionaryAppPlacements - appId
+                                                        } else {
+                                                            cur.externalDictionaryAppPlacements + (appId to placement)
+                                                        }
+                                                    cur.copy(externalDictionaryAppPlacements = nextPlacements)
                                                 }
                                             }
                                         },

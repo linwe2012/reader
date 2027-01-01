@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
@@ -81,7 +81,6 @@ import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Underline
-import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
 import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
@@ -91,10 +90,17 @@ import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.components.quietLiquidGlassActiveLens
 import com.linleon.reader.core.ui.components.quietLiquidGlassLensBackdropPanel
 import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
+import com.linleon.reader.feature.reader.lookup.ExternalDictionarySurface
+import com.linleon.reader.model.ExternalDictionaryPlacement
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
+import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -127,6 +133,7 @@ internal fun ReaderSelectionHost(
     isSelectionUnderlined: (String) -> Boolean = { false },
     pinnedExternalAppIds: Set<String> = emptySet(),
     externalAppsConfigured: Boolean = false,
+    externalAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     content: @Composable () -> Unit,
 ) {
     if (!enabled) {
@@ -154,11 +161,13 @@ internal fun ReaderSelectionHost(
             ExternalDictionaryApps.queryInstalled(context)
         }
     val visibleExternalApps =
-        remember(installedExternalApps, pinnedExternalAppIds, externalAppsConfigured) {
+        remember(installedExternalApps, pinnedExternalAppIds, externalAppsConfigured, externalAppPlacements) {
             ExternalDictionaryApps.resolveVisibleApps(
                 installed = installedExternalApps,
                 pinnedIds = pinnedExternalAppIds,
                 hasConfiguredPinned = externalAppsConfigured,
+                placements = externalAppPlacements,
+                surface = ExternalDictionarySurface.POPUP,
             )
         }
     var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -461,8 +470,13 @@ internal fun ReaderSelectionHost(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         visibleExternalApps.forEach { app ->
+                            val appIcon =
+                                remember(app.id) {
+                                    ExternalDictionaryApps.loadAppIcon(context, app, sizePx = 64)
+                                }
                             SelectionActionPill(
                                 icon = Lucide.BookOpen,
+                                appIcon = appIcon,
                                 label = app.label,
                                 tint = accentColor,
                                 isDark = isDark,
@@ -639,6 +653,7 @@ private fun SelectionActionPill(
     isDark: Boolean,
     isLiquid: Boolean,
     onClick: () -> Unit,
+    appIcon: ImageBitmap? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -657,12 +672,21 @@ private fun SelectionActionPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(14.dp),
-        )
+        if (appIcon != null) {
+            Image(
+                bitmap = appIcon,
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)),
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(14.dp),
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
