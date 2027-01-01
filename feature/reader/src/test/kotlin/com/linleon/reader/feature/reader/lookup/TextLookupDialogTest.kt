@@ -488,4 +488,32 @@ class TextLookupDialogTest {
         composeRule.onAllNodesWithText("打吃 · Atari")[0].assertIsDisplayed()
         assertEquals(listOf("builtin-go" to "zh"), savedChoices)
     }
+
+    @Test
+    fun sourceAutoSelectorLivesInSecondaryPanelsNotLocalDict() {
+        composeRule.setContent {
+            MaterialTheme {
+                TextLookupDialog(
+                    initialText = "atari",
+                    onDismiss = {},
+                    sourceLanguage = "en",
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Local Dict tab keeps target language pills ("+ Lang") next to the local dictionary,
+        // without cluttering the top chrome with the "EN (Auto)" source dropdown.
+        composeRule.onNodeWithText("EN (Auto)").assertDoesNotExist()
+        composeRule.onNodeWithText("+ Lang").assertIsDisplayed()
+
+        // Secondary panels (AI Translate and Web Search) expose the source language selector.
+        composeRule.onNodeWithText("AI Translate").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("EN (Auto)").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Web Search").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("EN (Auto)").assertIsDisplayed()
+    }
 }

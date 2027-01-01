@@ -117,12 +117,12 @@ fun DictionaryEntryCard(
                 if (entry.category.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
                         Text(
                             text = match.pack.resolveCategory(entry.category, languageTag),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
@@ -143,10 +143,20 @@ fun DictionaryEntryCard(
                             shape = RoundedCornerShape(50),
                             color =
                                 if (selected) {
-                                    MaterialTheme.colorScheme.primaryContainer
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                    Color.Transparent
                                 },
+                            border =
+                                BorderStroke(
+                                    width = 1.dp,
+                                    color =
+                                        if (selected) {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                        },
+                                ),
                             modifier =
                                 Modifier
                                     .clip(RoundedCornerShape(50))
@@ -158,7 +168,7 @@ fun DictionaryEntryCard(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 color =
                                     if (selected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                        MaterialTheme.colorScheme.onSurface
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
@@ -317,7 +327,7 @@ private fun GoPlaybackControls(
                     Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             ) {
                 Icon(
                     imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
@@ -327,7 +337,7 @@ private fun GoPlaybackControls(
                         } else {
                             stringResource(UiR.string.dictionary_play_animation)
                         },
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -366,10 +376,11 @@ private fun GoPlaybackControls(
                 shape = RoundedCornerShape(6.dp),
                 color =
                     if (showMoveNumbers) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
                         MaterialTheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
                     },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier =
                     Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -381,7 +392,7 @@ private fun GoPlaybackControls(
                     fontWeight = FontWeight.Bold,
                     color =
                         if (showMoveNumbers) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            MaterialTheme.colorScheme.onSurface
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -588,7 +599,7 @@ private fun SvgPlaybackControls(
                     Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             ) {
                 Icon(
                     imageVector = if (isPlaying) Lucide.Pause else Lucide.Play,
@@ -598,7 +609,7 @@ private fun SvgPlaybackControls(
                         } else {
                             stringResource(UiR.string.dictionary_play_animation)
                         },
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(16.dp),
                 )
             }

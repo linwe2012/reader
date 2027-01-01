@@ -821,8 +821,6 @@ private fun TabbedLookupSheetContent(
     chrome: QuietChromeTokens,
 ) {
     val context = LocalContext.current
-    var sourceMenuExpanded by remember { mutableStateOf(false) }
-    var addLangMenuExpanded by remember { mutableStateOf(false) }
 
     val primaryHit = externalHits.firstOrNull()
     val primaryBundled = dictionaryMatches.firstOrNull()
@@ -893,14 +891,15 @@ private fun TabbedLookupSheetContent(
                     Surface(
                         onClick = onSpeak,
                         shape = RoundedCornerShape(9.dp),
-                        color = chrome.accentSoft,
+                        color = chrome.groupBg,
+                        border = BorderStroke(1.dp, chrome.borderSubtle),
                         modifier = Modifier.size(30.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Lucide.Volume2,
                                 contentDescription = stringResource(UiR.string.lookup_pronounce),
-                                tint = chrome.accent,
+                                tint = chrome.inkMuted,
                                 modifier = Modifier.size(15.dp),
                             )
                         }
@@ -925,7 +924,7 @@ private fun TabbedLookupSheetContent(
                 Icon(
                     imageVector = Lucide.Search,
                     contentDescription = stringResource(UiR.string.lookup_search_placeholder),
-                    tint = if (isEditingQuery) chrome.accent else chrome.inkMuted,
+                    tint = if (isEditingQuery) chrome.ink else chrome.inkMuted,
                     modifier = Modifier.size(17.dp),
                 )
             }
@@ -966,201 +965,7 @@ private fun TabbedLookupSheetContent(
             )
         }
 
-        // 2. Language row: Source (Auto) -> Target pills + [+ Lang]
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box {
-                val sourceLabel =
-                    if (selectedSourceLang == null) {
-                        "${effectiveSourceLangCode.uppercase(Locale.ROOT)} (${stringResource(UiR.string.lookup_lang_auto)})"
-                    } else {
-                        selectedSourceLang.shortBadge
-                    }
-                Surface(
-                    onClick = { sourceMenuExpanded = true },
-                    shape = RoundedCornerShape(8.dp),
-                    color = chrome.groupBg,
-                    border = BorderStroke(1.dp, chrome.borderSubtle),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Text(
-                            text = sourceLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = chrome.ink,
-                            maxLines = 1,
-                        )
-                        Icon(
-                            imageVector = Lucide.ChevronDown,
-                            contentDescription = null,
-                            tint = chrome.inkMuted,
-                            modifier = Modifier.size(13.dp),
-                        )
-                    }
-                }
-                QuietPopupMenu(
-                    expanded = sourceMenuExpanded,
-                    onDismissRequest = { sourceMenuExpanded = false },
-                    chrome = chrome,
-                ) {
-                    QuietPopupMenuItem(
-                        text = "${effectiveSourceLangCode.uppercase(Locale.ROOT)} (${stringResource(UiR.string.lookup_lang_auto)})",
-                        icon = Lucide.Languages,
-                        chrome = chrome,
-                        trailingContent =
-                            if (selectedSourceLang == null) {
-                                {
-                                    Icon(
-                                        imageVector = Lucide.Check,
-                                        contentDescription = null,
-                                        tint = chrome.accent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        onClick = {
-                            sourceMenuExpanded = false
-                            onSelectSourceLang(null)
-                        },
-                    )
-                    QuietPopupMenuDivider(chrome)
-                    for (lang in LookupTargetLanguage.entries) {
-                        QuietPopupMenuItem(
-                            text = "${lang.shortBadge} · ${lang.label}",
-                            icon = Lucide.Languages,
-                            chrome = chrome,
-                            trailingContent =
-                                if (selectedSourceLang == lang) {
-                                    {
-                                        Icon(
-                                            imageVector = Lucide.Check,
-                                            contentDescription = null,
-                                            tint = chrome.accent,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                            onClick = {
-                                sourceMenuExpanded = false
-                                onSelectSourceLang(lang)
-                            },
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = "→",
-                style = MaterialTheme.typography.bodyMedium,
-                color = chrome.inkMuted,
-            )
-
-            Row(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (lang in activeTargetLanguages) {
-                    val isPrimary = lang == primaryTargetLanguage
-                    Surface(
-                        onClick = { onTapTargetLanguage(lang) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isPrimary) chrome.accentSoft else chrome.accentSoft.copy(alpha = 0.55f),
-                        border =
-                            BorderStroke(
-                                width = 1.dp,
-                                color =
-                                    if (isPrimary) {
-                                        chrome.accent.copy(alpha = 0.55f)
-                                    } else {
-                                        chrome.accent.copy(alpha = 0.25f)
-                                    },
-                            ),
-                    ) {
-                        Text(
-                            text = lang.shortBadge,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium,
-                            color = chrome.accent,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-
-                Box {
-                    Box(
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .dashedRoundedBorder(
-                                    color = chrome.borderSubtle,
-                                    cornerRadius = 8.dp,
-                                    strokeWidth = 1.dp,
-                                ).clickable { addLangMenuExpanded = true }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = stringResource(UiR.string.lookup_add_lang),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = chrome.inkMuted,
-                            maxLines = 1,
-                        )
-                    }
-                    QuietPopupMenu(
-                        expanded = addLangMenuExpanded,
-                        onDismissRequest = { addLangMenuExpanded = false },
-                        chrome = chrome,
-                    ) {
-                        for (lang in LookupTargetLanguage.entries) {
-                            val selected = lang in activeTargetLanguages
-                            QuietPopupMenuItem(
-                                text = "${lang.shortBadge} · ${lang.label}",
-                                icon = Lucide.Languages,
-                                chrome = chrome,
-                                trailingContent =
-                                    if (selected) {
-                                        {
-                                            Icon(
-                                                imageVector = Lucide.Check,
-                                                contentDescription = null,
-                                                tint = chrome.accent,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                onClick = {
-                                    addLangMenuExpanded = false
-                                    onToggleTargetLanguage(lang)
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Segmented Tab Bar: Local Dict | AI Translate | Web Search
+        // 2. Segmented Tab Bar: Local Dict | AI Translate | Web Search
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = chrome.groupBg,
@@ -1202,7 +1007,7 @@ private fun TabbedLookupSheetContent(
             }
         }
 
-        // 4. Scrollable Tab Body
+        // 3. Scrollable Tab Body
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier =
@@ -1216,6 +1021,10 @@ private fun TabbedLookupSheetContent(
                 LookupTab.LOCAL_DICT -> {
                     LocalDictTabContent(
                         trimmedQuery = trimmedQuery,
+                        activeTargetLanguages = activeTargetLanguages,
+                        primaryTargetLanguage = primaryTargetLanguage,
+                        onTapTargetLanguage = onTapTargetLanguage,
+                        onToggleTargetLanguage = onToggleTargetLanguage,
                         dictionaryMatches = dictionaryMatches,
                         externalHits = externalHits,
                         hasAnyDirectMatch = hasAnyDirectMatch,
@@ -1241,7 +1050,13 @@ private fun TabbedLookupSheetContent(
                 LookupTab.AI_TRANSLATE -> {
                     AiTranslateTabContent(
                         trimmedQuery = trimmedQuery,
+                        selectedSourceLang = selectedSourceLang,
+                        effectiveSourceLangCode = effectiveSourceLangCode,
+                        onSelectSourceLang = onSelectSourceLang,
+                        activeTargetLanguages = activeTargetLanguages,
                         targetLanguage = primaryTargetLanguage,
+                        onTapTargetLanguage = onTapTargetLanguage,
+                        onToggleTargetLanguage = onToggleTargetLanguage,
                         aiAvailability = aiAvailability,
                         isAiTranslating = isAiTranslating,
                         aiTranslationResult = aiTranslationResult,
@@ -1254,7 +1069,13 @@ private fun TabbedLookupSheetContent(
                 LookupTab.WEB_SEARCH -> {
                     WebSearchTabContent(
                         trimmedQuery = trimmedQuery,
+                        selectedSourceLang = selectedSourceLang,
+                        effectiveSourceLangCode = effectiveSourceLangCode,
+                        onSelectSourceLang = onSelectSourceLang,
+                        activeTargetLanguages = activeTargetLanguages,
                         targetLanguage = primaryTargetLanguage,
+                        onTapTargetLanguage = onTapTargetLanguage,
+                        onToggleTargetLanguage = onToggleTargetLanguage,
                         onlineConsent = onlineConsent,
                         onOnlineConsentChange = onOnlineConsentChange,
                         onOpenOnlineTranslation = onOpenOnlineTranslation,
@@ -1269,7 +1090,7 @@ private fun TabbedLookupSheetContent(
                 Text(
                     text = resultMessage,
                     style = MaterialTheme.typography.bodySmall,
-                    color = chrome.accent,
+                    color = chrome.inkMuted,
                     modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                 )
             }
@@ -1394,7 +1215,7 @@ private fun LookupSegmentedTab(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) chrome.accent else chrome.inkMuted,
+                tint = if (selected) chrome.ink else chrome.inkMuted,
                 modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(5.dp))
@@ -1410,10 +1231,236 @@ private fun LookupSegmentedTab(
     }
 }
 
+@Composable
+private fun LookupTargetLanguageRow(
+    activeTargetLanguages: List<LookupTargetLanguage>,
+    primaryTargetLanguage: LookupTargetLanguage,
+    onTapTargetLanguage: (LookupTargetLanguage) -> Unit,
+    onToggleTargetLanguage: (LookupTargetLanguage) -> Unit,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    var addLangMenuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (lang in activeTargetLanguages) {
+            val isPrimary = lang == primaryTargetLanguage
+            Surface(
+                onClick = { onTapTargetLanguage(lang) },
+                shape = RoundedCornerShape(8.dp),
+                color = if (isPrimary) chrome.card else chrome.groupBg,
+                border =
+                    BorderStroke(
+                        width = 1.dp,
+                        color =
+                            if (isPrimary) {
+                                chrome.borderSubtle
+                            } else {
+                                chrome.borderSubtle.copy(alpha = 0.6f)
+                            },
+                    ),
+            ) {
+                Text(
+                    text = lang.shortBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isPrimary) chrome.ink else chrome.inkMuted,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+            }
+        }
+
+        Box {
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .dashedRoundedBorder(
+                            color = chrome.borderSubtle,
+                            cornerRadius = 8.dp,
+                            strokeWidth = 1.dp,
+                        ).clickable { addLangMenuExpanded = true }
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.lookup_add_lang),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = chrome.inkMuted,
+                    maxLines = 1,
+                )
+            }
+            QuietPopupMenu(
+                expanded = addLangMenuExpanded,
+                onDismissRequest = { addLangMenuExpanded = false },
+                chrome = chrome,
+            ) {
+                for (lang in LookupTargetLanguage.entries) {
+                    val selected = lang in activeTargetLanguages
+                    QuietPopupMenuItem(
+                        text = "${lang.shortBadge} · ${lang.label}",
+                        icon = Lucide.Languages,
+                        chrome = chrome,
+                        trailingContent =
+                            if (selected) {
+                                {
+                                    Icon(
+                                        imageVector = Lucide.Check,
+                                        contentDescription = null,
+                                        tint = chrome.ink,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            addLangMenuExpanded = false
+                            onToggleTargetLanguage(lang)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LookupTranslationLanguageRow(
+    selectedSourceLang: LookupTargetLanguage?,
+    effectiveSourceLangCode: String,
+    onSelectSourceLang: (LookupTargetLanguage?) -> Unit,
+    activeTargetLanguages: List<LookupTargetLanguage>,
+    primaryTargetLanguage: LookupTargetLanguage,
+    onTapTargetLanguage: (LookupTargetLanguage) -> Unit,
+    onToggleTargetLanguage: (LookupTargetLanguage) -> Unit,
+    chrome: QuietChromeTokens,
+) {
+    var sourceMenuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box {
+            val sourceLabel =
+                if (selectedSourceLang == null) {
+                    "${effectiveSourceLangCode.uppercase(Locale.ROOT)} (${stringResource(UiR.string.lookup_lang_auto)})"
+                } else {
+                    selectedSourceLang.shortBadge
+                }
+            Surface(
+                onClick = { sourceMenuExpanded = true },
+                shape = RoundedCornerShape(8.dp),
+                color = chrome.groupBg,
+                border = BorderStroke(1.dp, chrome.borderSubtle),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.ink,
+                        maxLines = 1,
+                    )
+                    Icon(
+                        imageVector = Lucide.ChevronDown,
+                        contentDescription = null,
+                        tint = chrome.inkMuted,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+            QuietPopupMenu(
+                expanded = sourceMenuExpanded,
+                onDismissRequest = { sourceMenuExpanded = false },
+                chrome = chrome,
+            ) {
+                QuietPopupMenuItem(
+                    text = "${effectiveSourceLangCode.uppercase(Locale.ROOT)} (${stringResource(UiR.string.lookup_lang_auto)})",
+                    icon = Lucide.Languages,
+                    chrome = chrome,
+                    trailingContent =
+                        if (selectedSourceLang == null) {
+                            {
+                                Icon(
+                                    imageVector = Lucide.Check,
+                                    contentDescription = null,
+                                    tint = chrome.ink,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        sourceMenuExpanded = false
+                        onSelectSourceLang(null)
+                    },
+                )
+                QuietPopupMenuDivider(chrome)
+                for (lang in LookupTargetLanguage.entries) {
+                    QuietPopupMenuItem(
+                        text = "${lang.shortBadge} · ${lang.label}",
+                        icon = Lucide.Languages,
+                        chrome = chrome,
+                        trailingContent =
+                            if (selectedSourceLang == lang) {
+                                {
+                                    Icon(
+                                        imageVector = Lucide.Check,
+                                        contentDescription = null,
+                                        tint = chrome.ink,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            sourceMenuExpanded = false
+                            onSelectSourceLang(lang)
+                        },
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "→",
+            style = MaterialTheme.typography.bodySmall,
+            color = chrome.inkMuted,
+        )
+
+        LookupTargetLanguageRow(
+            activeTargetLanguages = activeTargetLanguages,
+            primaryTargetLanguage = primaryTargetLanguage,
+            onTapTargetLanguage = onTapTargetLanguage,
+            onToggleTargetLanguage = onToggleTargetLanguage,
+            chrome = chrome,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LocalDictTabContent(
     trimmedQuery: String,
+    activeTargetLanguages: List<LookupTargetLanguage>,
+    primaryTargetLanguage: LookupTargetLanguage,
+    onTapTargetLanguage: (LookupTargetLanguage) -> Unit,
+    onToggleTargetLanguage: (LookupTargetLanguage) -> Unit,
     dictionaryMatches: List<DictionaryMatch>,
     externalHits: List<ExternalDictionaryHit>,
     hasAnyDirectMatch: Boolean,
@@ -1435,6 +1482,16 @@ private fun LocalDictTabContent(
     onOpenDictionarySettings: (() -> Unit)?,
     chrome: QuietChromeTokens,
 ) {
+    // Quiet target-language pills placed directly alongside the local/internal dictionary cards.
+    LookupTargetLanguageRow(
+        activeTargetLanguages = activeTargetLanguages,
+        primaryTargetLanguage = primaryTargetLanguage,
+        onTapTargetLanguage = onTapTargetLanguage,
+        onToggleTargetLanguage = onToggleTargetLanguage,
+        chrome = chrome,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
     // Full inline special/bundled dictionary cards (including animated Go board) in the chosen language.
     dictionaryMatches.forEach { match ->
         val cardLangCode = resolvePackLang(match)
@@ -1467,13 +1524,14 @@ private fun LocalDictTabContent(
                             Surface(
                                 onClick = { onQueryChange(suggested.matchedAlias) },
                                 shape = RoundedCornerShape(999.dp),
-                                color = chrome.accentSoft,
+                                color = chrome.groupBg,
+                                border = BorderStroke(1.dp, chrome.borderSubtle),
                             ) {
                                 Text(
                                     text = stringResource(UiR.string.lookup_go_term_suggestion, suggestedLabel),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium,
-                                    color = chrome.accent,
+                                    color = chrome.ink,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                 )
                             }
@@ -1545,7 +1603,7 @@ private fun LocalDictTabContent(
                     .clip(RoundedCornerShape(14.dp))
                     .background(chrome.groupBg.copy(alpha = 0.55f))
                     .dashedRoundedBorder(
-                        color = chrome.accent.copy(alpha = 0.35f),
+                        color = chrome.borderSubtle,
                         cornerRadius = 14.dp,
                         strokeWidth = 1.dp,
                     ).padding(12.dp),
@@ -1562,7 +1620,7 @@ private fun LocalDictTabContent(
                     Icon(
                         imageVector = Lucide.Download,
                         contentDescription = null,
-                        tint = chrome.accent,
+                        tint = chrome.inkMuted,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
@@ -1570,7 +1628,7 @@ private fun LocalDictTabContent(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.7.sp,
-                        color = chrome.accent,
+                        color = chrome.inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -1580,7 +1638,7 @@ private fun LocalDictTabContent(
                             text = stringResource(UiR.string.lookup_manage_all),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
-                            color = chrome.accent,
+                            color = chrome.ink.copy(alpha = 0.80f),
                             modifier =
                                 Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -1623,8 +1681,8 @@ private fun LocalDictTabContent(
                                     Text(
                                         text = item.languagePair,
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = chrome.accent,
+                                        fontWeight = FontWeight.Medium,
+                                        color = chrome.inkMuted,
                                         maxLines = 1,
                                     )
                                     Text(
@@ -1675,7 +1733,7 @@ private fun LocalDictTabContent(
                 Icon(
                     imageVector = Lucide.Download,
                     contentDescription = null,
-                    tint = chrome.accent,
+                    tint = chrome.inkMuted,
                     modifier = Modifier.size(18.dp),
                 )
                 Column(
@@ -1697,7 +1755,7 @@ private fun LocalDictTabContent(
                 TextButton(onClick = onOpenDictionarySettings) {
                     Text(
                         text = stringResource(UiR.string.lookup_manage_dictionaries),
-                        color = chrome.accent,
+                        color = chrome.ink,
                     )
                 }
             }
@@ -1708,7 +1766,13 @@ private fun LocalDictTabContent(
 @Composable
 private fun AiTranslateTabContent(
     trimmedQuery: String,
+    selectedSourceLang: LookupTargetLanguage?,
+    effectiveSourceLangCode: String,
+    onSelectSourceLang: (LookupTargetLanguage?) -> Unit,
+    activeTargetLanguages: List<LookupTargetLanguage>,
     targetLanguage: LookupTargetLanguage,
+    onTapTargetLanguage: (LookupTargetLanguage) -> Unit,
+    onToggleTargetLanguage: (LookupTargetLanguage) -> Unit,
     aiAvailability: LocalAiAvailability?,
     isAiTranslating: Boolean,
     aiTranslationResult: LocalAiTranslationResult?,
@@ -1717,6 +1781,17 @@ private fun AiTranslateTabContent(
     onOpenLocalAiSettings: (() -> Unit)?,
     chrome: QuietChromeTokens,
 ) {
+    LookupTranslationLanguageRow(
+        selectedSourceLang = selectedSourceLang,
+        effectiveSourceLangCode = effectiveSourceLangCode,
+        onSelectSourceLang = onSelectSourceLang,
+        activeTargetLanguages = activeTargetLanguages,
+        primaryTargetLanguage = targetLanguage,
+        onTapTargetLanguage = onTapTargetLanguage,
+        onToggleTargetLanguage = onToggleTargetLanguage,
+        chrome = chrome,
+    )
+
     val aiReady = aiAvailability?.isAvailable == true
     if (aiReady && onTranslateWithLocalAi != null) {
         LookupActionTile(
@@ -1728,15 +1803,16 @@ private fun AiTranslateTabContent(
                 },
             icon = Lucide.Sparkles,
             enabled = trimmedQuery.isNotEmpty() && !isAiTranslating,
-            bgColor = chrome.accentSoft,
-            fgColor = chrome.accent,
+            bgColor = chrome.card,
+            fgColor = chrome.ink,
+            borderColor = chrome.borderSubtle,
             onClick = onTranslateWithLocalAi,
             modifier = Modifier.fillMaxWidth(),
         )
 
         if (isAiTranslating) {
             LinearProgressIndicator(
-                color = chrome.accent,
+                color = chrome.inkMuted,
                 trackColor = chrome.groupBg,
                 modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
             )
@@ -1765,7 +1841,7 @@ private fun AiTranslateTabContent(
                 Icon(
                     imageVector = Lucide.Sparkles,
                     contentDescription = null,
-                    tint = chrome.accent,
+                    tint = chrome.inkMuted,
                     modifier = Modifier.size(18.dp),
                 )
                 Column(
@@ -1789,7 +1865,7 @@ private fun AiTranslateTabContent(
                     TextButton(onClick = setupAction) {
                         Text(
                             text = stringResource(UiR.string.lookup_ai_setup_action),
-                            color = chrome.accent,
+                            color = chrome.ink,
                         )
                     }
                 }
@@ -1801,7 +1877,13 @@ private fun AiTranslateTabContent(
 @Composable
 private fun WebSearchTabContent(
     trimmedQuery: String,
+    selectedSourceLang: LookupTargetLanguage?,
+    effectiveSourceLangCode: String,
+    onSelectSourceLang: (LookupTargetLanguage?) -> Unit,
+    activeTargetLanguages: List<LookupTargetLanguage>,
     targetLanguage: LookupTargetLanguage,
+    onTapTargetLanguage: (LookupTargetLanguage) -> Unit,
+    onToggleTargetLanguage: (LookupTargetLanguage) -> Unit,
     onlineConsent: Boolean,
     onOnlineConsentChange: (Boolean) -> Unit,
     onOpenOnlineTranslation: () -> Unit,
@@ -1809,6 +1891,17 @@ private fun WebSearchTabContent(
     onOpenOfflineTranslator: () -> Unit,
     chrome: QuietChromeTokens,
 ) {
+    LookupTranslationLanguageRow(
+        selectedSourceLang = selectedSourceLang,
+        effectiveSourceLangCode = effectiveSourceLangCode,
+        onSelectSourceLang = onSelectSourceLang,
+        activeTargetLanguages = activeTargetLanguages,
+        primaryTargetLanguage = targetLanguage,
+        onTapTargetLanguage = onTapTargetLanguage,
+        onToggleTargetLanguage = onToggleTargetLanguage,
+        chrome = chrome,
+    )
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = chrome.groupBg,
@@ -1847,8 +1940,9 @@ private fun WebSearchTabContent(
                 label = stringResource(UiR.string.lookup_translate_online, targetLanguage.label),
                 icon = Lucide.Globe,
                 enabled = onlineConsent && trimmedQuery.isNotEmpty(),
-                bgColor = chrome.accentSoft,
-                fgColor = chrome.accent,
+                bgColor = chrome.card,
+                fgColor = chrome.ink,
+                borderColor = chrome.borderSubtle,
                 onClick = onOpenOnlineTranslation,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1863,6 +1957,7 @@ private fun WebSearchTabContent(
                     enabled = onlineConsent && trimmedQuery.isNotEmpty(),
                     bgColor = chrome.card,
                     fgColor = chrome.ink,
+                    borderColor = chrome.borderSubtle,
                     onClick = { onOpenWebSearch("Wiktionary $trimmedQuery") },
                     modifier = Modifier.weight(1f),
                 )
@@ -1872,6 +1967,7 @@ private fun WebSearchTabContent(
                     enabled = onlineConsent && trimmedQuery.isNotEmpty(),
                     bgColor = chrome.card,
                     fgColor = chrome.ink,
+                    borderColor = chrome.borderSubtle,
                     onClick = { onOpenWebSearch("DeepL translate $trimmedQuery") },
                     modifier = Modifier.weight(1f),
                 )
@@ -1883,6 +1979,7 @@ private fun WebSearchTabContent(
                 enabled = trimmedQuery.isNotEmpty(),
                 bgColor = chrome.card,
                 fgColor = chrome.ink,
+                borderColor = chrome.borderSubtle,
                 onClick = onOpenOfflineTranslator,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1961,7 +2058,7 @@ private fun LocalAiTranslationResultCard(
                 Icon(
                     imageVector = Lucide.Sparkles,
                     contentDescription = null,
-                    tint = if (result.success) chrome.accent else MaterialTheme.colorScheme.error,
+                    tint = if (result.success) chrome.inkMuted else MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
@@ -2026,13 +2123,13 @@ private fun LocalAiTranslationResultCard(
                         Icon(
                             imageVector = Lucide.Settings,
                             contentDescription = null,
-                            tint = chrome.accent,
+                            tint = chrome.inkMuted,
                             modifier = Modifier.size(14.dp),
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
                             text = stringResource(UiR.string.lookup_local_ai_open_settings),
-                            color = chrome.accent,
+                            color = chrome.ink,
                         )
                     }
                 }
@@ -2049,10 +2146,6 @@ private fun ExternalDictionaryHitCard(
     onSelectCrossRef: (String) -> Unit,
 ) {
     val parsed = remember(hit.definitionText) { parseDefinitionForCard(hit.definitionText) }
-    val isChinese = hit.definitionLanguage.equals("zh", ignoreCase = true)
-    val badgeBg = if (isChinese) Color(0xFF10B981).copy(alpha = 0.16f) else chrome.accentSoft
-    val badgeFg = if (isChinese) Color(0xFF10B981) else chrome.accent
-    val dotColor = if (isChinese) Color(0xFF10B981) else chrome.accent
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -2070,19 +2163,18 @@ private fun ExternalDictionaryHitCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(badgeBg)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = chrome.card,
+                    border = BorderStroke(1.dp, chrome.borderSubtle),
                 ) {
                     Text(
                         text = languageBadgeLabel(hit.definitionLanguage),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = badgeFg,
+                        fontWeight = FontWeight.Medium,
+                        color = chrome.inkMuted,
                         maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
                 if (hit.partOfSpeech.isNotBlank()) {
@@ -2103,9 +2195,9 @@ private fun ExternalDictionaryHitCard(
                     Box(
                         modifier =
                             Modifier
-                                .size(6.dp)
+                                .size(5.dp)
                                 .clip(CircleShape)
-                                .background(dotColor),
+                                .background(chrome.inkMuted.copy(alpha = 0.45f)),
                     )
                     Text(
                         text = hit.dictionaryTitle,
@@ -2186,12 +2278,13 @@ private fun ExternalDictionaryHitCard(
                             Surface(
                                 onClick = { onSelectCrossRef(ref) },
                                 shape = CircleShape,
-                                color = chrome.accentSoft,
+                                color = chrome.card,
+                                border = BorderStroke(1.dp, chrome.borderSubtle),
                             ) {
                                 Text(
                                     text = ref,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.accent,
+                                    color = chrome.ink,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                 )
                             }
@@ -2231,6 +2324,7 @@ private fun LookupActionTile(
     fgColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    borderColor: Color? = null,
     appIcon: ImageBitmap? = null,
 ) {
     Surface(
@@ -2238,6 +2332,7 @@ private fun LookupActionTile(
         enabled = enabled,
         shape = RoundedCornerShape(12.dp),
         color = if (enabled) bgColor else bgColor.copy(alpha = 0.45f),
+        border = borderColor?.let { BorderStroke(1.dp, if (enabled) it else it.copy(alpha = 0.45f)) },
         modifier = modifier.defaultMinSize(minHeight = 40.dp),
     ) {
         Row(
