@@ -720,7 +720,12 @@ class PageTurnEngineTest {
         )
 
         // Default ReaderSettings page-turn style should be Palm push.
-        assertEquals(PageTurnStyle.PALM_PUSH, com.linleon.reader.model.ReaderSettings().pageTurnStyle)
+        assertEquals(
+            PageTurnStyle.PALM_PUSH,
+            com.linleon.reader.model
+                .ReaderSettings()
+                .pageTurnStyle,
+        )
 
         fun countDragReleaseFrames(speed: Float): Int {
             val controller =

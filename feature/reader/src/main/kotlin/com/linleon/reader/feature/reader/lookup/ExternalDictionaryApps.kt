@@ -92,8 +92,7 @@ object ExternalDictionaryApps {
     fun resolvePlacement(
         app: ExternalDictionaryApp,
         placements: Map<String, ExternalDictionaryPlacement>,
-    ): ExternalDictionaryPlacement =
-        placements[app.id] ?: placements[app.packageName] ?: ExternalDictionaryPlacement.BOTH
+    ): ExternalDictionaryPlacement = placements[app.id] ?: placements[app.packageName] ?: ExternalDictionaryPlacement.BOTH
 
     /**
      * Resolves which external dictionary apps should appear as direct-launch buttons.

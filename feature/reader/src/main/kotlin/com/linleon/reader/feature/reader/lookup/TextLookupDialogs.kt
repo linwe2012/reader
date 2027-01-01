@@ -877,7 +877,6 @@ private fun ExpandedLookupSheetContent(
                         )
                     }
                 }
-
             }
 
             val showCatalogSuggestions =

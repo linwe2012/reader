@@ -15,9 +15,9 @@ import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
 import com.linleon.reader.feature.reader.ir.NativeBookIrSession
 import com.linleon.reader.feature.reader.ir.NativeIrOpenOutcome
 import com.linleon.reader.feature.reader.pagination.BackgroundChapterPaginator
-import com.linleon.reader.feature.reader.pagination.extractForegroundChapterSummaries
 import com.linleon.reader.feature.reader.pagination.ChapterPageIndexCache
 import com.linleon.reader.feature.reader.pagination.PaginationGeometry
+import com.linleon.reader.feature.reader.pagination.extractForegroundChapterSummaries
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
@@ -33,8 +33,6 @@ import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookMetadataOverride
 import com.linleon.reader.model.BookPageIndexState
 import com.linleon.reader.model.BookRenderEngineMode
-import com.linleon.reader.model.PaginationLayoutKey
-import com.linleon.reader.model.PaginationLiveProgress
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkRepository
@@ -61,6 +59,8 @@ import com.linleon.reader.model.LocalAiTranslationResult
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.LocatorCodec
 import com.linleon.reader.model.LocatorData
+import com.linleon.reader.model.PaginationLayoutKey
+import com.linleon.reader.model.PaginationLiveProgress
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderSettingsRepository
 import com.linleon.reader.model.ReaderThemePreset
@@ -320,7 +320,9 @@ class ReaderViewModel(
     private val pageIndexCache: ChapterPageIndexCache? by lazy {
         appContext?.cacheDir?.let { ChapterPageIndexCache(java.io.File(it, "page_index")) }
     }
-    private val paginationYieldFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val paginationYieldFlag =
+        java.util.concurrent.atomic
+            .AtomicBoolean(false)
     private var chapterPaginator: BackgroundChapterPaginator? = null
 
     @Volatile
@@ -328,6 +330,7 @@ class ReaderViewModel(
     private var pageIndexCollectJob: Job? = null
     private var pageIndexRunningJob: Job? = null
     private var pageIndexLiveJob: Job? = null
+
     @Volatile
     private var latestPaginationGeometry: PaginationGeometry? = null
 
@@ -1309,7 +1312,10 @@ class ReaderViewModel(
                         val latest = _uiState.value.textWindow
                         if (latest != null &&
                             ((qDir > 0 && latest.hasMoreAfter) || (qDir < 0 && latest.hasMoreBefore)) &&
-                            (latest.startChunk != current.startChunk || latest.endChunkInclusive != current.endChunkInclusive || qDir != direction)
+                            (
+                                latest.startChunk != current.startChunk || latest.endChunkInclusive != current.endChunkInclusive ||
+                                    qDir != direction
+                            )
                         ) {
                             viewModelScope.launch { requestTextWindowShift(qDir, qAnchor) }
                         }

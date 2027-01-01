@@ -117,13 +117,14 @@ data class DictionaryPack(
     /** Returns the distinct BCP-47 language codes populated across this pack's metadata and entries. */
     fun supportedLanguages(): List<String> {
         val langs = LinkedHashSet<String>()
-        val texts = buildList {
-            add(name)
-            entries.forEach {
-                add(it.title)
-                add(it.summary)
+        val texts =
+            buildList {
+                add(name)
+                entries.forEach {
+                    add(it.title)
+                    add(it.summary)
+                }
             }
-        }
         if (texts.any { it.en.isNotBlank() }) langs.add("en")
         if (texts.any { it.zh.isNotBlank() && it.zh != it.en }) langs.add("zh")
         if (texts.any { it.ja.isNotBlank() && it.ja != it.en && it.ja != it.zh }) langs.add("ja")

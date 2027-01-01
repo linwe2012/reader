@@ -81,6 +81,7 @@ class BackgroundChapterPaginator(
         onLog = onLog,
         onIdleOrComplete = onIdleOrComplete,
     )
+
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val generation = AtomicInteger(0)
 

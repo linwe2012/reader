@@ -300,7 +300,11 @@ object MeasuredPagePacker {
         val firstLineH =
             when (next.kind) {
                 MeasuredBlockKind.FIGURE -> next.totalIndivisibleHeightPx
-                else -> next.lines.firstOrNull()?.let { it.bottomPx - it.topPx }?.coerceAtLeast(0f) ?: 0f
+                else ->
+                    next.lines
+                        .firstOrNull()
+                        ?.let { it.bottomPx - it.topPx }
+                        ?.coerceAtLeast(0f) ?: 0f
             }
         return if (firstLineH > 0f) space + firstLineH else 0f
     }

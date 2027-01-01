@@ -6,6 +6,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.linleon.reader.core.network.crypto.CredentialVault
 import com.linleon.reader.model.CastCharacterProfile
 import com.linleon.reader.model.CastEvidenceCandidate
 import com.linleon.reader.model.CastProfileResult
@@ -18,7 +19,6 @@ import com.linleon.reader.model.DialogueQuoteAttribution
 import com.linleon.reader.model.DialogueTone
 import com.linleon.reader.model.DialogueVoiceTimbre
 import com.linleon.reader.model.LlmSuggestionResult
-import com.linleon.reader.core.network.crypto.CredentialVault
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiCatalog
@@ -34,12 +34,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -1088,6 +1088,7 @@ class CompositeLocalLlmAdvisor(
                 errorObj?.optString("message", "")?.trim()?.takeIf { it.isNotEmpty() }
                     ?: root.optString("message", "").trim().takeIf { it.isNotEmpty() }
             }.getOrNull()
+
         private const val TRANSLATION_TOP_K = 20
         private const val TRANSLATION_TOP_P = 0.9
         private const val TRANSLATION_TEMPERATURE = 0.2

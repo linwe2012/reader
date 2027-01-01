@@ -91,7 +91,11 @@ class TextLookupDialogTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Download dictionary").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Set up AI").performScrollTo().assertIsDisplayed().performClick()
+        composeRule
+            .onNodeWithText("Set up AI")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
         assertTrue(openedAiSettings)
     }
 

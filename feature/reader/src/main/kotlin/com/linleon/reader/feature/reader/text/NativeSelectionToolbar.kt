@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader.text
 
 import android.content.ClipData
 import android.util.Log
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,12 +45,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -90,17 +94,13 @@ import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.components.quietLiquidGlassActiveLens
 import com.linleon.reader.core.ui.components.quietLiquidGlassLensBackdropPanel
 import com.linleon.reader.core.ui.components.quietLiquidPopupBorder
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import com.linleon.reader.core.ui.components.quietLiquidPopupSheen
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
-import com.linleon.reader.feature.reader.lookup.ExternalDictionarySurface
-import com.linleon.reader.model.ExternalDictionaryPlacement
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
+import com.linleon.reader.feature.reader.lookup.ExternalDictionarySurface
+import com.linleon.reader.model.ExternalDictionaryPlacement
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume

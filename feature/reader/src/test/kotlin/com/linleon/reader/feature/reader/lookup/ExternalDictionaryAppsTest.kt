@@ -172,8 +172,12 @@ class ExternalDictionaryAppsTest {
                 eudic.id to com.linleon.reader.model.ExternalDictionaryPlacement.POPUP_ONLY,
                 pleco.id to com.linleon.reader.model.ExternalDictionaryPlacement.DEFINE_ONLY,
             )
-        val encoded = com.linleon.reader.model.ExternalDictionaryPlacementCodec.encodeMap(original)
-        val decoded = com.linleon.reader.model.ExternalDictionaryPlacementCodec.decodeMap(encoded)
+        val encoded =
+            com.linleon.reader.model.ExternalDictionaryPlacementCodec
+                .encodeMap(original)
+        val decoded =
+            com.linleon.reader.model.ExternalDictionaryPlacementCodec
+                .decodeMap(encoded)
         assertEquals(original, decoded)
     }
 }

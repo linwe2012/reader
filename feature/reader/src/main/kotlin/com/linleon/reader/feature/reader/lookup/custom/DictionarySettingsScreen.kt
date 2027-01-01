@@ -414,76 +414,75 @@ fun DictionarySettingsScreen(
                     }
                 }
                 if (showInternalTab) {
-                // Summary + Import action
-                QuietGroupCard(chrome = chrome) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(chrome.accentSoft),
-                            contentAlignment = Alignment.Center,
+                    // Summary + Import action
+                    QuietGroupCard(chrome = chrome) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(
-                                Lucide.Languages,
-                                contentDescription = null,
-                                tint = chrome.accent,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(chrome.accentSoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Lucide.Languages,
+                                    contentDescription = null,
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                val total = registryState.packs.size + externalState.installed.size
+                                val active =
+                                    registryState.packs.count { it.packId !in disabledPackIds } +
+                                        externalState.installed.count { it.id !in disabledPackIds }
+                                val totalEntries =
+                                    registryState.entryCount +
+                                        externalState.installed
+                                            .filterNot { it.id in disabledPackIds }
+                                            .sumOf { it.entryCount }
+                                Text(
+                                    text = stringResource(UiR.string.dict_active_summary, active, total),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chrome.ink,
+                                )
+                                Text(
+                                    text =
+                                        stringResource(
+                                            UiR.string.dict_entries_aliases_summary,
+                                            totalEntries,
+                                            registryState.aliasCount,
+                                        ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                )
+                            }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            val total = registryState.packs.size + externalState.installed.size
-                            val active =
-                                registryState.packs.count { it.packId !in disabledPackIds } +
-                                    externalState.installed.count { it.id !in disabledPackIds }
-                            val totalEntries =
-                                registryState.entryCount +
-                                    externalState.installed
-                                        .filterNot { it.id in disabledPackIds }
-                                        .sumOf { it.entryCount }
-                            Text(
-                                text = stringResource(UiR.string.dict_active_summary, active, total),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = chrome.ink,
-                            )
-                            Text(
-                                text =
-                                    stringResource(
-                                        UiR.string.dict_entries_aliases_summary,
-                                        totalEntries,
-                                        registryState.aliasCount,
-                                    ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = chrome.inkMuted,
-                            )
+                        Button(
+                            onClick = {
+                                importLauncher.launch(
+                                    arrayOf("application/json", "application/gzip", "application/octet-stream", "*/*"),
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = chrome.accent,
+                                    contentColor = Color.White,
+                                ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Lucide.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(UiR.string.dict_import_action))
                         }
                     }
-                    Button(
-                        onClick = {
-                            importLauncher.launch(
-                                arrayOf("application/json", "application/gzip", "application/octet-stream", "*/*"),
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors =
-                            ButtonDefaults.buttonColors(
-                                containerColor = chrome.accent,
-                                contentColor = Color.White,
-                            ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Lucide.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(UiR.string.dict_import_action))
-                    }
-                }
-
                 }
 
                 // External dictionary apps (PROCESS_TEXT direct-launch toggles)
@@ -663,290 +662,290 @@ fun DictionarySettingsScreen(
                 }
 
                 if (showInternalTab) {
-                // Installed dictionaries (bundled/imported JSON + MDict + downloaded catalog)
-                Text(
-                    text = stringResource(UiR.string.dict_installed_section),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = chrome.inkMuted,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-
-                QuietGroupCard(chrome = chrome) {
-                    val hasAny = registryState.packs.isNotEmpty() || externalState.installed.isNotEmpty()
-                    if (!hasAny) {
-                        Text(
-                            text = stringResource(UiR.string.dict_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = chrome.inkMuted,
-                            modifier = Modifier.padding(vertical = 8.dp),
-                        )
-                    } else {
-                        var renderedRows = 0
-                        registryState.packs.forEach { pack ->
-                            if (renderedRows > 0) QuietHairlineDivider(chrome)
-                            renderedRows += 1
-                            val isEnabled = pack.packId !in disabledPackIds
-                            val displayTitle = pack.name.resolve(languageTag)
-                            InstalledDictionaryRow(
-                                title = displayTitle,
-                                badgeLabel =
-                                    stringResource(
-                                        if (pack.isBundled) {
-                                            UiR.string.dict_badge_bundled
-                                        } else {
-                                            UiR.string.dict_badge_imported
-                                        },
-                                    ),
-                                badgeAccent = pack.isBundled,
-                                languageBadge = formatSupportedLanguagesBadge(pack.supportedLanguages),
-                                metaLine = stringResource(UiR.string.dict_pack_meta, pack.domain, pack.entryCount),
-                                isEnabled = isEnabled,
-                                canDelete = !pack.isBundled,
-                                chrome = chrome,
-                                onOpenEntries = {
-                                    browsingTarget = DictionaryBrowseTarget.CustomPack(pack, displayTitle)
-                                },
-                                onDelete = { pendingDelete = PendingDictionaryDelete.CustomPack(pack) },
-                                onToggle = { checked -> onTogglePackEnabled(pack.packId, checked) },
-                            )
-                        }
-                        externalState.installed.forEach { dict ->
-                            if (renderedRows > 0) QuietHairlineDivider(chrome)
-                            renderedRows += 1
-                            val isEnabled = dict.id !in disabledPackIds
-                            val badgeLabel =
-                                when (dict.format) {
-                                    ExternalDictionaryFormat.MDICT ->
-                                        stringResource(
-                                            if (dict.hasMdd) {
-                                                UiR.string.dict_badge_mdict_mdd
-                                            } else {
-                                                UiR.string.dict_badge_mdict
-                                            },
-                                        )
-                                    ExternalDictionaryFormat.CATALOG_SQLITE ->
-                                        stringResource(UiR.string.dict_badge_catalog)
-                                }
-                            InstalledDictionaryRow(
-                                title = dict.title,
-                                badgeLabel = badgeLabel,
-                                badgeAccent = dict.format == ExternalDictionaryFormat.MDICT,
-                                languageBadge = dict.languagePair.takeIf { it.isNotBlank() },
-                                metaLine = stringResource(UiR.string.dict_pack_meta, formatSizeMb(dict.fileSizeBytes), dict.entryCount),
-                                isEnabled = isEnabled,
-                                canDelete = true,
-                                chrome = chrome,
-                                onOpenEntries = {
-                                    browsingTarget = DictionaryBrowseTarget.ExternalDict(dict)
-                                },
-                                onDelete = { pendingDelete = PendingDictionaryDelete.ExternalDict(dict) },
-                                onToggle = { checked -> onTogglePackEnabled(dict.id, checked) },
-                            )
-                        }
-                    }
-                }
-
-                // Free Dictionary Catalog
-                Text(
-                    text = stringResource(UiR.string.dict_catalog_section),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = chrome.inkMuted,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-
-                QuietGroupCard(chrome = chrome) {
+                    // Installed dictionaries (bundled/imported JSON + MDict + downloaded catalog)
                     Text(
-                        text = stringResource(UiR.string.dict_catalog_sub),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = stringResource(UiR.string.dict_installed_section),
+                        style = MaterialTheme.typography.labelMedium,
                         color = chrome.inkMuted,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val allLabel = stringResource(UiR.string.label_all)
-                        QuietChoicePill(
-                            label = "$allLabel (${FreeDictionaryCatalog.items.size})",
-                            selected = selectedCatalogLanguage == null,
-                            onClick = { selectedCatalogLanguage = null },
-                            chrome = chrome,
-                        )
-                        FreeDictionaryCatalog.availableLanguages.forEach { code ->
-                            val count =
-                                remember(code) {
-                                    FreeDictionaryCatalog.filterByLanguage(code).size
-                                }
-                            val langName =
-                                remember(code, displayLocale) {
-                                    Locale
-                                        .forLanguageTag(code)
-                                        .getDisplayLanguage(displayLocale)
-                                        .replaceFirstChar {
-                                            if (it.isLowerCase()) it.titlecase(displayLocale) else it.toString()
-                                        }.ifBlank { code.uppercase(Locale.ROOT) }
-                                }
-                            QuietChoicePill(
-                                label = "$langName ($count)",
-                                selected = selectedCatalogLanguage == code,
-                                onClick = {
-                                    selectedCatalogLanguage = if (selectedCatalogLanguage == code) null else code
-                                },
-                                chrome = chrome,
+
+                    QuietGroupCard(chrome = chrome) {
+                        val hasAny = registryState.packs.isNotEmpty() || externalState.installed.isNotEmpty()
+                        if (!hasAny) {
+                            Text(
+                                text = stringResource(UiR.string.dict_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(vertical = 8.dp),
                             )
+                        } else {
+                            var renderedRows = 0
+                            registryState.packs.forEach { pack ->
+                                if (renderedRows > 0) QuietHairlineDivider(chrome)
+                                renderedRows += 1
+                                val isEnabled = pack.packId !in disabledPackIds
+                                val displayTitle = pack.name.resolve(languageTag)
+                                InstalledDictionaryRow(
+                                    title = displayTitle,
+                                    badgeLabel =
+                                        stringResource(
+                                            if (pack.isBundled) {
+                                                UiR.string.dict_badge_bundled
+                                            } else {
+                                                UiR.string.dict_badge_imported
+                                            },
+                                        ),
+                                    badgeAccent = pack.isBundled,
+                                    languageBadge = formatSupportedLanguagesBadge(pack.supportedLanguages),
+                                    metaLine = stringResource(UiR.string.dict_pack_meta, pack.domain, pack.entryCount),
+                                    isEnabled = isEnabled,
+                                    canDelete = !pack.isBundled,
+                                    chrome = chrome,
+                                    onOpenEntries = {
+                                        browsingTarget = DictionaryBrowseTarget.CustomPack(pack, displayTitle)
+                                    },
+                                    onDelete = { pendingDelete = PendingDictionaryDelete.CustomPack(pack) },
+                                    onToggle = { checked -> onTogglePackEnabled(pack.packId, checked) },
+                                )
+                            }
+                            externalState.installed.forEach { dict ->
+                                if (renderedRows > 0) QuietHairlineDivider(chrome)
+                                renderedRows += 1
+                                val isEnabled = dict.id !in disabledPackIds
+                                val badgeLabel =
+                                    when (dict.format) {
+                                        ExternalDictionaryFormat.MDICT ->
+                                            stringResource(
+                                                if (dict.hasMdd) {
+                                                    UiR.string.dict_badge_mdict_mdd
+                                                } else {
+                                                    UiR.string.dict_badge_mdict
+                                                },
+                                            )
+                                        ExternalDictionaryFormat.CATALOG_SQLITE ->
+                                            stringResource(UiR.string.dict_badge_catalog)
+                                    }
+                                InstalledDictionaryRow(
+                                    title = dict.title,
+                                    badgeLabel = badgeLabel,
+                                    badgeAccent = dict.format == ExternalDictionaryFormat.MDICT,
+                                    languageBadge = dict.languagePair.takeIf { it.isNotBlank() },
+                                    metaLine = stringResource(UiR.string.dict_pack_meta, formatSizeMb(dict.fileSizeBytes), dict.entryCount),
+                                    isEnabled = isEnabled,
+                                    canDelete = true,
+                                    chrome = chrome,
+                                    onOpenEntries = {
+                                        browsingTarget = DictionaryBrowseTarget.ExternalDict(dict)
+                                    },
+                                    onDelete = { pendingDelete = PendingDictionaryDelete.ExternalDict(dict) },
+                                    onToggle = { checked -> onTogglePackEnabled(dict.id, checked) },
+                                )
+                            }
                         }
                     }
-                    filteredCatalogItems.forEachIndexed { index, item ->
-                        if (index > 0) QuietHairlineDivider(chrome)
-                        val isInstalled = item.id in installedExternalIds
-                        val progress = externalState.activeDownloads[item.id]
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+
+                    // Free Dictionary Catalog
+                    Text(
+                        text = stringResource(UiR.string.dict_catalog_section),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = chrome.inkMuted,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+
+                    QuietGroupCard(chrome = chrome) {
+                        Text(
+                            text = stringResource(UiR.string.dict_catalog_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            val allLabel = stringResource(UiR.string.label_all)
+                            QuietChoicePill(
+                                label = "$allLabel (${FreeDictionaryCatalog.items.size})",
+                                selected = selectedCatalogLanguage == null,
+                                onClick = { selectedCatalogLanguage = null },
+                                chrome = chrome,
+                            )
+                            FreeDictionaryCatalog.availableLanguages.forEach { code ->
+                                val count =
+                                    remember(code) {
+                                        FreeDictionaryCatalog.filterByLanguage(code).size
+                                    }
+                                val langName =
+                                    remember(code, displayLocale) {
+                                        Locale
+                                            .forLanguageTag(code)
+                                            .getDisplayLanguage(displayLocale)
+                                            .replaceFirstChar {
+                                                if (it.isLowerCase()) it.titlecase(displayLocale) else it.toString()
+                                            }.ifBlank { code.uppercase(Locale.ROOT) }
+                                    }
+                                QuietChoicePill(
+                                    label = "$langName ($count)",
+                                    selected = selectedCatalogLanguage == code,
+                                    onClick = {
+                                        selectedCatalogLanguage = if (selectedCatalogLanguage == code) null else code
+                                    },
+                                    chrome = chrome,
+                                )
+                            }
+                        }
+                        filteredCatalogItems.forEachIndexed { index, item ->
+                            if (index > 0) QuietHairlineDivider(chrome)
+                            val isInstalled = item.id in installedExternalIds
+                            val progress = externalState.activeDownloads[item.id]
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = chrome.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .clip(CircleShape)
+                                                        .background(chrome.accentSoft)
+                                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                            ) {
+                                                Text(
+                                                    text = item.languagePair,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = chrome.accent,
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = chrome.ink,
-                                            maxLines = 1,
+                                            text = item.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.inkMuted,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
                                         )
+                                        Text(
+                                            text = "${item.approximateEntriesLabel} · ${item.approximateSizeLabel} · ${item.license}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = chrome.inkMuted.copy(alpha = 0.85f),
+                                        )
+                                    }
+
+                                    if (isInstalled) {
                                         Box(
                                             modifier =
                                                 Modifier
                                                     .clip(CircleShape)
                                                     .background(chrome.accentSoft)
-                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
                                         ) {
-                                            Text(
-                                                text = item.languagePair,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = chrome.accent,
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Icon(
+                                                    Lucide.Check,
+                                                    contentDescription = null,
+                                                    tint = chrome.accent,
+                                                    modifier = Modifier.size(13.dp),
+                                                )
+                                                Text(
+                                                    text = stringResource(UiR.string.dict_catalog_installed),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = chrome.accent,
+                                                )
+                                            }
                                         }
-                                    }
-                                    Text(
-                                        text = item.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = chrome.inkMuted,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${item.approximateEntriesLabel} · ${item.approximateSizeLabel} · ${item.license}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = chrome.inkMuted.copy(alpha = 0.85f),
-                                    )
-                                }
-
-                                if (isInstalled) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .clip(CircleShape)
-                                                .background(chrome.accentSoft)
-                                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(
-                                                Lucide.Check,
-                                                contentDescription = null,
-                                                tint = chrome.accent,
-                                                modifier = Modifier.size(13.dp),
-                                            )
-                                            Text(
-                                                text = stringResource(UiR.string.dict_catalog_installed),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Medium,
-                                                color = chrome.accent,
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    val isIndexing = progress?.phase == CatalogDownloadPhase.INDEXING
-                                    QuietDownloadButton(
-                                        isDownloading = progress != null,
-                                        progress =
-                                            if (progress == null || isIndexing) {
-                                                null
-                                            } else {
-                                                progress.fraction.coerceIn(0f, 1f)
-                                            },
-                                        indeterminate = isIndexing || (progress?.fraction ?: 0f) <= 0f,
-                                        statusLabel =
-                                            if (isIndexing) {
-                                                stringResource(UiR.string.dict_catalog_indexing, "").trim()
-                                            } else {
-                                                null
-                                            },
-                                        chrome = chrome,
-                                        onClick = {
-                                            ExternalDictionaryStore.downloadCatalogDictionary(
-                                                context = context,
-                                                item = item,
-                                                onComplete = { result ->
-                                                    scope.launch {
-                                                        result
-                                                            .onSuccess { dict ->
-                                                                snackbarHostState.showSnackbar(
-                                                                    downloadSuccessTemplate.format(
-                                                                        dict.title,
-                                                                        dict.entryCount,
-                                                                    ),
-                                                                )
-                                                            }.onFailure { err ->
-                                                                snackbarHostState.showSnackbar(
-                                                                    downloadErrorTemplate.format(
-                                                                        err.message ?: err::class.simpleName.orEmpty(),
-                                                                    ),
-                                                                )
-                                                            }
-                                                    }
+                                    } else {
+                                        val isIndexing = progress?.phase == CatalogDownloadPhase.INDEXING
+                                        QuietDownloadButton(
+                                            isDownloading = progress != null,
+                                            progress =
+                                                if (progress == null || isIndexing) {
+                                                    null
+                                                } else {
+                                                    progress.fraction.coerceIn(0f, 1f)
                                                 },
-                                            )
-                                        },
-                                        onCancel = { ExternalDictionaryStore.cancelDownload(item.id) },
-                                    )
+                                            indeterminate = isIndexing || (progress?.fraction ?: 0f) <= 0f,
+                                            statusLabel =
+                                                if (isIndexing) {
+                                                    stringResource(UiR.string.dict_catalog_indexing, "").trim()
+                                                } else {
+                                                    null
+                                                },
+                                            chrome = chrome,
+                                            onClick = {
+                                                ExternalDictionaryStore.downloadCatalogDictionary(
+                                                    context = context,
+                                                    item = item,
+                                                    onComplete = { result ->
+                                                        scope.launch {
+                                                            result
+                                                                .onSuccess { dict ->
+                                                                    snackbarHostState.showSnackbar(
+                                                                        downloadSuccessTemplate.format(
+                                                                            dict.title,
+                                                                            dict.entryCount,
+                                                                        ),
+                                                                    )
+                                                                }.onFailure { err ->
+                                                                    snackbarHostState.showSnackbar(
+                                                                        downloadErrorTemplate.format(
+                                                                            err.message ?: err::class.simpleName.orEmpty(),
+                                                                        ),
+                                                                    )
+                                                                }
+                                                        }
+                                                    },
+                                                )
+                                            },
+                                            onCancel = { ExternalDictionaryStore.cancelDownload(item.id) },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // Format hint
-                QuietGroupCard(chrome = chrome) {
-                    Text(
-                        text = stringResource(UiR.string.dict_format_hint_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = chrome.ink,
-                    )
-                    Text(
-                        text = stringResource(UiR.string.dict_format_hint_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                    )
-                }
+                    // Format hint
+                    QuietGroupCard(chrome = chrome) {
+                        Text(
+                            text = stringResource(UiR.string.dict_format_hint_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.dict_format_hint_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(spacing.md))
             }

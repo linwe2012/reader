@@ -2852,7 +2852,7 @@ internal fun FooterStatusBarBuilder(
     val traySlots = slots.filterNot { it.active }
     val hasRightMetrics =
         settings.showFooterPageNumber ||
-        settings.showFooterChapterPageNumber ||
+            settings.showFooterChapterPageNumber ||
             settings.showFooterProgress ||
             settings.showFooterChapterProgress ||
             settings.showFooterBattery ||

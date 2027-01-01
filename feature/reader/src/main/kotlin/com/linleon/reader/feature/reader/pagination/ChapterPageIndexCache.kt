@@ -29,8 +29,9 @@ class ChapterPageIndexCache(
         val file = fileFor(layoutKey)
         synchronized(lock) {
             if (!file.isFile) return BookPageIndexState.empty(layoutKey, totalChapters)
-            val lines = runCatching { file.readLines(Charsets.UTF_8) }.getOrNull()
-                ?: return BookPageIndexState.empty(layoutKey, totalChapters)
+            val lines =
+                runCatching { file.readLines(Charsets.UTF_8) }.getOrNull()
+                    ?: return BookPageIndexState.empty(layoutKey, totalChapters)
             if (lines.size < 2 || lines[0] != MAGIC_HEADER) {
                 runCatching { file.delete() }
                 return BookPageIndexState.empty(layoutKey, totalChapters)

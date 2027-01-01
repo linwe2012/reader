@@ -899,6 +899,7 @@ fun QuietGlassSurface(
         CompositionLocalProvider(LocalGlassDarkTheme provides chrome.isDark) {
             val glassState = rememberGlassEffectState()
             val cornerShape = shape as? CornerBasedShape ?: RoundedCornerShape(0.dp)
+
             fun tierDim(t: QuietGlassTier): Float =
                 when (t) {
                     QuietGlassTier.POPUP -> styleConfig.liquidPopupDimLevel

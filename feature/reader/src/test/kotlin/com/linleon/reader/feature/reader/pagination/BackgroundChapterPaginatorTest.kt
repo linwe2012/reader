@@ -207,13 +207,13 @@ class BackgroundChapterPaginatorTest {
         val starts = intArrayOf(0, 100, 220, 350)
         val pageStarts =
             listOf(
-                50 to 0,   // partial chapter 0 (window starts at 40)
-                100 to 0,  // chapter 1 page 1
+                50 to 0, // partial chapter 0 (window starts at 40)
+                100 to 0, // chapter 1 page 1
                 145 to 12, // chapter 1 page 2
-                220 to 0,  // chapter 2 page 1
-                260 to 0,  // chapter 2 page 2
-                310 to 4,  // chapter 2 page 3
-                350 to 0,  // partial chapter 3 (window ends at 380, totalLines = 500)
+                220 to 0, // chapter 2 page 1
+                260 to 0, // chapter 2 page 2
+                310 to 4, // chapter 2 page 3
+                350 to 0, // partial chapter 3 (window ends at 380, totalLines = 500)
             )
         val summaries =
             extractForegroundChapterSummaries(

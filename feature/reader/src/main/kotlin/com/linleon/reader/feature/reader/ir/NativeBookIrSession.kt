@@ -96,7 +96,9 @@ class NativeBookIrSession private constructor(
 
     private val chapterCache = LruCache<Int, BookIrChapter>(CHAPTER_MEMORY_CACHE_COUNT)
     private val imageDimensionsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
-    private val foregroundWaitingCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val foregroundWaitingCount =
+        java.util.concurrent.atomic
+            .AtomicInteger(0)
     private val foregroundGate = Object()
     private val paginationLock = Any()
 
@@ -1287,9 +1289,14 @@ class NativeBookIrSession private constructor(
 
         private val SVG_TAG_REGEX = Regex("""<svg\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val SVG_VIEWBOX_REGEX =
-            Regex("""\bviewBox\s*=\s*["']\s*[-+]?\d*\.?\d+[\s,]+[-+]?\d*\.?\d+[\s,]+(\d*\.?\d+)[\s,]+(\d*\.?\d+)\s*["']""", RegexOption.IGNORE_CASE)
-        private val SVG_WIDTH_REGEX = Regex("""\bwidth\s*=\s*["']\s*(\d*\.?\d+)\s*(px|pt|pc|in|cm|mm|em|rem)?\s*["']""", RegexOption.IGNORE_CASE)
-        private val SVG_HEIGHT_REGEX = Regex("""\bheight\s*=\s*["']\s*(\d*\.?\d+)\s*(px|pt|pc|in|cm|mm|em|rem)?\s*["']""", RegexOption.IGNORE_CASE)
+            Regex(
+                """\bviewBox\s*=\s*["']\s*[-+]?\d*\.?\d+[\s,]+[-+]?\d*\.?\d+[\s,]+(\d*\.?\d+)[\s,]+(\d*\.?\d+)\s*["']""",
+                RegexOption.IGNORE_CASE,
+            )
+        private val SVG_WIDTH_REGEX =
+            Regex("""\bwidth\s*=\s*["']\s*(\d*\.?\d+)\s*(px|pt|pc|in|cm|mm|em|rem)?\s*["']""", RegexOption.IGNORE_CASE)
+        private val SVG_HEIGHT_REGEX =
+            Regex("""\bheight\s*=\s*["']\s*(\d*\.?\d+)\s*(px|pt|pc|in|cm|mm|em|rem)?\s*["']""", RegexOption.IGNORE_CASE)
 
         /**
          * Resolves effective image dimensions preserving aspect ratio when the publisher declares

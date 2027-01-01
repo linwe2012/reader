@@ -1,7 +1,5 @@
 package com.linleon.reader.feature.reader.gaze
 
-import com.linleon.reader.core.ui.components.QuietAlertDialog
-
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -74,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalSheet
 import com.linleon.reader.core.ui.components.QuietSurface
@@ -551,7 +550,7 @@ internal fun GazeControlSheet(
                     for (fpsOption in listOf(10, 15, 20, 30)) {
                         GazeChipOption(
                             chrome = chrome,
-                            label = "$fpsOption Hz",
+                            label = "$fpsOption Hz", // i18n-ignore
                             selected = config.sanitizedTargetAnalysisFps == fpsOption,
                             onClick = { onUpdateConfig(config.copy(targetAnalysisFps = fpsOption)) },
                             modifier = Modifier.weight(1f),
