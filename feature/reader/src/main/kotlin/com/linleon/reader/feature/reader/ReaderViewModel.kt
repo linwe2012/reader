@@ -139,6 +139,7 @@ data class ReaderUiState(
     val analyzedTextBook: AnalyzedTextBook? = null,
     val textWindow: TextBookWindow? = null,
     val pageIndexState: BookPageIndexState? = null,
+    val isBackgroundPaginationRunning: Boolean = false,
     val currentChapterIndex: Int = 0,
     val currentChapterStartLine: Int = -1,
     val comicArchivePath: String? = null,
@@ -317,6 +318,7 @@ class ReaderViewModel(
     private val paginationYieldFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     private var chapterPaginator: BackgroundChapterPaginator? = null
     private var pageIndexCollectJob: Job? = null
+    private var pageIndexRunningJob: Job? = null
     @Volatile
     private var latestPaginationGeometry: PaginationGeometry? = null
 
@@ -2249,6 +2251,8 @@ class ReaderViewModel(
     private fun stopBackgroundPaginator() {
         pageIndexCollectJob?.cancel()
         pageIndexCollectJob = null
+        pageIndexRunningJob?.cancel()
+        pageIndexRunningJob = null
         chapterPaginator?.close()
         chapterPaginator = null
     }
@@ -2325,6 +2329,7 @@ class ReaderViewModel(
                             paginateChapterForIndex(chIdx, blocks, activeMetrics)
                         },
                         isYieldRequested = { paginationYieldFlag.get() },
+                        onLog = { msg -> android.util.Log.i("BgPagination", msg) },
                     )
                 chapterPaginator = created
                 pageIndexCollectJob?.cancel()
@@ -2334,6 +2339,21 @@ class ReaderViewModel(
                             if (chapterPaginator === created) {
                                 _uiState.update { cur ->
                                     if (cur.pageIndexState == idxState) cur else cur.copy(pageIndexState = idxState)
+                                }
+                            }
+                        }
+                    }
+                pageIndexRunningJob?.cancel()
+                pageIndexRunningJob =
+                    viewModelScope.launch {
+                        created.isRunning.collect { running ->
+                            if (chapterPaginator === created) {
+                                _uiState.update { cur ->
+                                    if (cur.isBackgroundPaginationRunning == running) {
+                                        cur
+                                    } else {
+                                        cur.copy(isBackgroundPaginationRunning = running)
+                                    }
                                 }
                             }
                         }

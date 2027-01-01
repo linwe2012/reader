@@ -2006,6 +2006,7 @@ fun ReaderScreen(
                                         callbacks.onSetBackgroundPaginationYield(active || isGhostingLayout)
                                     },
                                     pageIndexState = state.pageIndexState,
+                                    isBackgroundPaginationRunning = state.isBackgroundPaginationRunning,
                                     currentChapterIndex = state.currentChapterIndex,
                                     currentChapterStartLine = state.currentChapterStartLine,
                                     onBackgroundPaginationGeometryChanged = callbacks.onBackgroundPaginationGeometryChanged,

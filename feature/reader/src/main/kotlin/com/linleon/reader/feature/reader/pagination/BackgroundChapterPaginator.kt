@@ -53,6 +53,7 @@ class BackgroundChapterPaginator(
     private val isYieldRequested: () -> Boolean = { false },
     private val persistEveryNChapters: Int = DEFAULT_PERSIST_BATCH_SIZE,
     private val yieldPollMs: Long = DEFAULT_YIELD_POLL_MS,
+    private val onLog: ((String) -> Unit)? = null,
 ) : Closeable {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val generation = AtomicInteger(0)
@@ -65,6 +66,9 @@ class BackgroundChapterPaginator(
 
     private val _state = MutableStateFlow(BookPageIndexState.empty("", 0))
     val state: StateFlow<BookPageIndexState> = _state.asStateFlow()
+
+    private val _isRunning = MutableStateFlow(false)
+    val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
 
     /**
      * Starts or switches indexing to [layoutKey] across [totalChapters], immediately restoring
@@ -93,8 +97,13 @@ class BackgroundChapterPaginator(
                 BookPageIndexState.empty(layoutKey, totalChapters)
             }
         _state.value = restored
+        onLog?.invoke(
+            "configure chapters=$totalChapters cached=${restored.completedChapters}/$totalChapters priority=$currentChapter keyHash=${layoutKey.hashCode()}",
+        )
         if (!restored.isComplete && restored.totalChapters > 0 && restored.layoutKey.isNotBlank()) {
             launchWorker(nextGen)
+        } else {
+            _isRunning.value = false
         }
     }
 
@@ -124,6 +133,7 @@ class BackgroundChapterPaginator(
         generation.incrementAndGet()
         activeJob?.cancel()
         activeJob = null
+        _isRunning.value = false
         val cur = _state.value
         if (cur.completedChapters > 0 && cur.layoutKey.isNotBlank()) {
             cache?.save(cur)
@@ -131,8 +141,10 @@ class BackgroundChapterPaginator(
     }
 
     private fun launchWorker(expectedGen: Int) {
+        _isRunning.value = true
         activeJob =
             scope.launch {
+                val skipped = HashSet<Int>()
                 var dirtyCount = 0
                 try {
                     while (currentCoroutineContext().isActive && generation.get() == expectedGen) {
@@ -142,31 +154,47 @@ class BackgroundChapterPaginator(
                         }
                         val snapshot = _state.value
                         if (snapshot.isComplete || generation.get() != expectedGen) break
-                        val nextChapter = snapshot.nextChapterToIndex(currentChapter) ?: break
+                        val nextChapter = snapshot.nextChapterToIndex(currentChapter, skipped) ?: break
+                        val startMs = System.currentTimeMillis()
                         val summary =
                             try {
                                 paginateChapter(nextChapter)
                             } catch (ce: CancellationException) {
                                 throw ce
-                            } catch (_: Throwable) {
+                            } catch (t: Throwable) {
+                                onLog?.invoke("error ch=$nextChapter: ${t::class.simpleName}: ${t.message}")
                                 null
                             }
+                        val elapsedMs = System.currentTimeMillis() - startMs
                         if (generation.get() != expectedGen) break
                         if (summary == null || !summary.isValid(snapshot.totalChapters)) {
-                            // Avoid busy-looping if a chapter temporarily cannot be decoded.
-                            break
+                            skipped += nextChapter
+                            onLog?.invoke("skip ch=$nextChapter ms=$elapsedMs skipped=${skipped.size}")
+                            continue
                         }
                         val updated = _state.value.withChapter(summary)
                         if (updated !== _state.value) {
                             _state.value = updated
                             dirtyCount += 1
+                            onLog?.invoke(
+                                "done ch=$nextChapter pages=${summary.pageCount} ms=$elapsedMs progress=${updated.completedChapters}/${updated.totalChapters}",
+                            )
                             if (dirtyCount >= persistEveryNChapters || updated.isComplete) {
                                 cache?.save(updated)
                                 dirtyCount = 0
                             }
                         }
                     }
+                    if (generation.get() == expectedGen) {
+                        val done = _state.value
+                        onLog?.invoke(
+                            "finished completed=${done.completedChapters}/${done.totalChapters} skipped=${skipped.size} complete=${done.isComplete}",
+                        )
+                    }
                 } finally {
+                    if (generation.get() == expectedGen) {
+                        _isRunning.value = false
+                    }
                     if (dirtyCount > 0 && generation.get() == expectedGen) {
                         val cur = _state.value
                         if (cur.completedChapters > 0 && cur.layoutKey.isNotBlank()) {

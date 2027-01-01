@@ -171,19 +171,22 @@ data class BookPageIndexState(
      * 2. Earlier missing chapters (`0 until currentChapter`) to unlock exact global page numbers
      * 3. Remaining later chapters (`(currentChapter + 2) until totalChapters`)
      */
-    fun nextChapterToIndex(currentChapter: Int): Int? {
+    fun nextChapterToIndex(
+        currentChapter: Int,
+        excludedChapters: Set<Int> = emptySet(),
+    ): Int? {
         if (totalChapters <= 0 || isComplete) return null
         val safeCurrent = currentChapter.coerceIn(0, totalChapters - 1)
-        if (safeCurrent !in chapters) return safeCurrent
+        if (safeCurrent !in chapters && safeCurrent !in excludedChapters) return safeCurrent
         val next = safeCurrent + 1
-        if (next < totalChapters && next !in chapters) return next
+        if (next < totalChapters && next !in chapters && next !in excludedChapters) return next
         val prev = safeCurrent - 1
-        if (prev >= 0 && prev !in chapters) return prev
+        if (prev >= 0 && prev !in chapters && prev !in excludedChapters) return prev
         for (idx in 0 until safeCurrent) {
-            if (idx !in chapters) return idx
+            if (idx !in chapters && idx !in excludedChapters) return idx
         }
         for (idx in (safeCurrent + 2) until totalChapters) {
-            if (idx !in chapters) return idx
+            if (idx !in chapters && idx !in excludedChapters) return idx
         }
         return null
     }

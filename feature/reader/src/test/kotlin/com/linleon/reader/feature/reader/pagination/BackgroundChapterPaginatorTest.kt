@@ -146,4 +146,28 @@ class BackgroundChapterPaginatorTest {
                 dir.deleteRecursively()
             }
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun skippedChapterDoesNotStallRemainingChapters() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val paginator =
+                BackgroundChapterPaginator(
+                    cache = null,
+                    paginateChapter = { ch ->
+                        if (ch == 1) null else ChapterPageSummary(ch, pageCount = 2)
+                    },
+                    dispatcher = dispatcher,
+                )
+            paginator.configure(sampleKey, totalChapters = 3, priorityChapter = 0)
+            advanceUntilIdle()
+
+            assertEquals(2, paginator.state.value.completedChapters)
+            assertFalse(paginator.isRunning.value)
+            assertFalse(paginator.state.value.isComplete)
+            assertEquals(2, paginator.state.value.chapterPageCount(0))
+            assertEquals(2, paginator.state.value.chapterPageCount(2))
+            paginator.close()
+        }
 }
