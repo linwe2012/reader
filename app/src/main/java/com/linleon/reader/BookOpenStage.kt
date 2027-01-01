@@ -1112,14 +1112,22 @@ private fun GridOrListBook3DOverlay(
                     .graphicsLayer {
                         val u = openProgress()
                         val f = motionFrame.at(u)
-                        val bounds = computeInsetPageBounds(f.leftPx, f.topPx, f.currW, f.currH, u, isSheet = sheet)
-                        val sx = (bounds.widthPx / stageWidthPx).coerceAtLeast(0.01f)
-                        val sy = (bounds.heightPx / stageHeightPx).coerceAtLeast(0.01f)
+                        val pt =
+                            computeUniformPageTransform(
+                                f.leftPx,
+                                f.topPx,
+                                f.currW,
+                                f.currH,
+                                stageWidthPx,
+                                stageHeightPx,
+                                u,
+                                isSheet = sheet,
+                            )
                         transformOrigin = TransformOrigin(0f, 0f)
-                        translationX = bounds.leftPx
-                        translationY = bounds.topPx
-                        scaleX = sx
-                        scaleY = sy
+                        translationX = pt.leftPx
+                        translationY = pt.topPx
+                        scaleX = pt.scale
+                        scaleY = pt.scale
                         clip = false
                     }.then(
                         if (atRest || sheet) {
@@ -1133,19 +1141,35 @@ private fun GridOrListBook3DOverlay(
                                 cornerRadii = {
                                     val u = openProgress()
                                     val f = motionFrame.at(u)
-                                    val bounds = computeInsetPageBounds(f.leftPx, f.topPx, f.currW, f.currH, u, isSheet = false)
-                                    val sx = (bounds.widthPx / stageWidthPx).coerceAtLeast(0.01f)
-                                    val sy = (bounds.heightPx / stageHeightPx).coerceAtLeast(0.01f)
+                                    val pt =
+                                        computeUniformPageTransform(
+                                            f.leftPx,
+                                            f.topPx,
+                                            f.currW,
+                                            f.currH,
+                                            stageWidthPx,
+                                            stageHeightPx,
+                                            u,
+                                            isSheet = false,
+                                        )
                                     val cornerPx = f.cornerDp * densityScale
-                                    CornerRadius(cornerPx / sx, cornerPx / sy)
+                                    CornerRadius(cornerPx / pt.scale, cornerPx / pt.scale)
                                 },
                                 boardOverhangPx = {
                                     val u = openProgress()
                                     val f = motionFrame.at(u)
-                                    val bounds = computeInsetPageBounds(f.leftPx, f.topPx, f.currW, f.currH, u, isSheet = false)
-                                    val sx = (bounds.widthPx / stageWidthPx).coerceAtLeast(0.01f)
-                                    val sy = (bounds.heightPx / stageHeightPx).coerceAtLeast(0.01f)
-                                    Offset(bounds.rightInsetPx / sx, bounds.vertInsetPx / sy)
+                                    val pt =
+                                        computeUniformPageTransform(
+                                            f.leftPx,
+                                            f.topPx,
+                                            f.currW,
+                                            f.currH,
+                                            stageWidthPx,
+                                            stageHeightPx,
+                                            u,
+                                            isSheet = false,
+                                        )
+                                    Offset(pt.rightGapLocalPx, pt.vertGapLocalPx)
                                 },
                                 lightConfigProvider = openLightProvider,
                             )
@@ -1159,9 +1183,19 @@ private fun GridOrListBook3DOverlay(
                         .graphicsLayer {
                             val u = openProgress()
                             val f = motionFrame.at(u)
-                            val bounds = computeInsetPageBounds(f.leftPx, f.topPx, f.currW, f.currH, u, isSheet = sheet)
-                            val sx = (bounds.widthPx / stageWidthPx).coerceAtLeast(0.01f)
-                            val sy = (bounds.heightPx / stageHeightPx).coerceAtLeast(0.01f)
+                            val pt =
+                                computeUniformPageTransform(
+                                    f.leftPx,
+                                    f.topPx,
+                                    f.currW,
+                                    f.currH,
+                                    stageWidthPx,
+                                    stageHeightPx,
+                                    u,
+                                    isSheet = sheet,
+                                )
+                            val sx = pt.scale
+                            val sy = pt.scale
                             val cornerPx = f.cornerDp * densityScale
                             val spineCornerFactor =
                                 if (sheet) 1f else (1f - abs(f.coverAngle) / SPINE_CORNER_FLATTEN_DEGREES).coerceIn(0f, 1f)
@@ -1606,15 +1640,24 @@ private fun SpineBook3DOverlay(
                             alpha = 0f
                             return@graphicsLayer
                         }
-                        val bounds = computeInsetPageBounds(f.hingeX, f.topY, f.currW, f.currH, u, isSheet = sheet)
-                        val sx = ((bounds.widthPx / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
-                        val sy = ((bounds.heightPx / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
+                        val pt =
+                            computeUniformPageTransform(
+                                f.hingeX,
+                                f.topY,
+                                f.currW,
+                                f.currH,
+                                stageWidthPx,
+                                stageHeightPx,
+                                u,
+                                isSheet = sheet,
+                            )
+                        val uniform = (pt.scale * f.pullScale).coerceAtLeast(0.01f)
                         cameraDistance = camDist
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        translationX = bounds.leftPx
+                        translationX = pt.leftPx
                         translationY = (f.topY + f.currH * 0.5f) - stageHeightPx * 0.5f
-                        scaleX = sx
-                        scaleY = sy
+                        scaleX = uniform
+                        scaleY = uniform
                         rotationY = f.rotY
                         alpha = ((90f - f.rotY) / EDGE_FADE_DEGREES).coerceIn(0f, 1f)
                         clip = false
@@ -1630,19 +1673,36 @@ private fun SpineBook3DOverlay(
                                 cornerRadii = {
                                     val u = openProgress()
                                     val f = motionFrame.at(u)
-                                    val bounds = computeInsetPageBounds(f.hingeX, f.topY, f.currW, f.currH, u, isSheet = false)
-                                    val sx = ((bounds.widthPx / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
-                                    val sy = ((bounds.heightPx / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
+                                    val pt =
+                                        computeUniformPageTransform(
+                                            f.hingeX,
+                                            f.topY,
+                                            f.currW,
+                                            f.currH,
+                                            stageWidthPx,
+                                            stageHeightPx,
+                                            u,
+                                            isSheet = false,
+                                        )
+                                    val uniform = (pt.scale * f.pullScale).coerceAtLeast(0.01f)
                                     val cornerPx = f.cornerDp * densityScale
-                                    CornerRadius(cornerPx / sx, cornerPx / sy)
+                                    CornerRadius(cornerPx / uniform, cornerPx / uniform)
                                 },
                                 boardOverhangPx = {
                                     val u = openProgress()
                                     val f = motionFrame.at(u)
-                                    val bounds = computeInsetPageBounds(f.hingeX, f.topY, f.currW, f.currH, u, isSheet = false)
-                                    val sx = ((bounds.widthPx / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
-                                    val sy = ((bounds.heightPx / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
-                                    Offset((bounds.rightInsetPx * f.pullScale) / sx, (bounds.vertInsetPx * f.pullScale) / sy)
+                                    val pt =
+                                        computeUniformPageTransform(
+                                            f.hingeX,
+                                            f.topY,
+                                            f.currW,
+                                            f.currH,
+                                            stageWidthPx,
+                                            stageHeightPx,
+                                            u,
+                                            isSheet = false,
+                                        )
+                                    Offset(pt.rightGapLocalPx, pt.vertGapLocalPx)
                                 },
                                 lightConfigProvider = openLightProvider,
                             )
@@ -1656,9 +1716,20 @@ private fun SpineBook3DOverlay(
                         .graphicsLayer {
                             val u = openProgress()
                             val f = motionFrame.at(u)
-                            val bounds = computeInsetPageBounds(f.hingeX, f.topY, f.currW, f.currH, u, isSheet = sheet)
-                            val sx = ((bounds.widthPx / stageWidthPx) * f.pullScale).coerceAtLeast(0.01f)
-                            val sy = ((bounds.heightPx / stageHeightPx) * f.pullScale).coerceAtLeast(0.01f)
+                            val pt =
+                                computeUniformPageTransform(
+                                    f.hingeX,
+                                    f.topY,
+                                    f.currW,
+                                    f.currH,
+                                    stageWidthPx,
+                                    stageHeightPx,
+                                    u,
+                                    isSheet = sheet,
+                                )
+                            val uniform = (pt.scale * f.pullScale).coerceAtLeast(0.01f)
+                            val sx = uniform
+                            val sy = uniform
                             val cornerPx = f.cornerDp * densityScale
                             val spineCornerFactor =
                                 if (sheet) 1f else (1f - abs(f.coverAngle) / SPINE_CORNER_FLATTEN_DEGREES).coerceIn(0f, 1f)
@@ -2102,20 +2173,15 @@ private fun Modifier.volumeUnderlay(
             val slide = smoothUnit(rawSlide)
 
             val d = this.density
-            val remaining = (1f - progress).coerceIn(0f, 1f)
             val overhang = boardOverhangPx()
             val boardLip = 7.5f * d * boardReveal
-            val maxStackRight = (24f + 18f * remaining) * d
-            val maxStackVert = (6.5f + 5.5f * remaining) * d
-            val stackRight = maxStackRight * slide
-            val stackVert = maxStackVert * slide
-
-            // Start aligned with the closed front-cover footprint (`overhang`) as the cover lifts,
-            // then let the 3-4 stepped page leaves fan outward (`stackRight` / `stackVert`) inside
-            // the hardcover squares (`boardLip`) as the book opens, preserving layered detail and
-            // compensating for the tall screen aspect ratio.
-            val rightBoardExtent = maxOf(stackRight + boardLip, overhang.x * boardReveal)
-            val vertBoardExtent = maxOf(stackVert + boardLip, overhang.y * boardReveal)
+            // Size the stepped page stack directly from the geometric aspect-ratio compensation
+            // between the un-squeezed reading page and the outer book cover footprint, ignoring
+            // reading progress so the page content never stretches or squeezes.
+            val stackRight = overhang.x * boardReveal
+            val stackVert = overhang.y * boardReveal
+            val rightBoardExtent = stackRight + boardLip
+            val vertBoardExtent = stackVert + boardLip
 
             // 1. Hardcover Back Board ("squares") — flush with the left spine hinge (x = 0) with
             // flattened spine corners once the cover lifts and rounded fore-edge corners matching the cover.
@@ -2222,8 +2288,8 @@ private fun Modifier.volumeUnderlay(
                     }
                 }
 
-                // 3. 3–4 Distinct Stepped Leaves with directional 3D normal shading & micro-AO grooves.
-                val leafCount = if (progress > 0.78f) 3 else 4
+                // 3. Fixed count of stepped leaves fanned across the aspect-ratio compensation gap.
+                val leafCount = 8
 
                 fun leafShear(index: Int): Float = (index.toFloat() / leafCount.toFloat()).pow(0.92f)
 
@@ -3347,6 +3413,49 @@ internal fun computeInsetPageBounds(
         rightInsetPx = lipPx,
         vertInsetPx = lipPx,
         insetWeight = insetWeight,
+    )
+}
+
+internal data class UniformPageTransform(
+    val scale: Float,
+    val leftPx: Float,
+    val topPx: Float,
+    val rightGapLocalPx: Float,
+    val vertGapLocalPx: Float,
+)
+
+/**
+ * Computes a uniform (`sx == sy`) transform for the live reading page inside the animated book
+ * footprint so text is never stretched or squeezed. Any leftover width/height between the page
+ * and the cover's outer edge is returned in local unscaled coordinates so [volumeUnderlay] can
+ * fill the difference with stepped page leaves.
+ */
+internal fun computeUniformPageTransform(
+    outerLeftPx: Float,
+    outerTopPx: Float,
+    currW: Float,
+    currH: Float,
+    stageWidthPx: Float,
+    stageHeightPx: Float,
+    openProgress: Float,
+    isSheet: Boolean,
+): UniformPageTransform {
+    val bounds = computeInsetPageBounds(outerLeftPx, outerTopPx, currW, currH, openProgress, isSheet)
+    val safeStageW = stageWidthPx.coerceAtLeast(1f)
+    val safeStageH = stageHeightPx.coerceAtLeast(1f)
+    val sx = (bounds.widthPx / safeStageW).coerceAtLeast(0.01f)
+    val sy = (bounds.heightPx / safeStageH).coerceAtLeast(0.01f)
+    val uniform = minOf(sx, sy)
+    val renderedW = safeStageW * uniform
+    val renderedH = safeStageH * uniform
+    val extraRightScreenPx = (currW - renderedW).coerceAtLeast(0f)
+    val extraVertScreenPx = ((currH - renderedH) * 0.5f).coerceAtLeast(0f)
+    return UniformPageTransform(
+        scale = uniform,
+        leftPx = bounds.leftPx,
+        topPx = outerTopPx + extraVertScreenPx,
+        rightGapLocalPx = extraRightScreenPx / uniform,
+        vertGapLocalPx = extraVertScreenPx / uniform,
     )
 }
 

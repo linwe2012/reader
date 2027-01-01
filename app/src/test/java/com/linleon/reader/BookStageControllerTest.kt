@@ -310,6 +310,38 @@ class BookStageControllerTest {
     }
 
     @Test
+    fun computeUniformPageTransformPreventsSqueezeAndCompensatesWithPageStack() {
+        val mid =
+            computeUniformPageTransform(
+                outerLeftPx = 100f,
+                outerTopPx = 200f,
+                currW = 710f,
+                currH = 1000f,
+                stageWidthPx = 1080f,
+                stageHeightPx = 2400f,
+                openProgress = 0.2f,
+                isSheet = false,
+            )
+        assertTrue("Expected positive right page-stack gap to compensate aspect ratio", mid.rightGapLocalPx > 100f)
+        assertTrue("Expected page width to remain un-squeezed inside book", 1080f * mid.scale < 710f)
+
+        val open =
+            computeUniformPageTransform(
+                outerLeftPx = 0f,
+                outerTopPx = 0f,
+                currW = 1080f,
+                currH = 2400f,
+                stageWidthPx = 1080f,
+                stageHeightPx = 2400f,
+                openProgress = 1f,
+                isSheet = false,
+            )
+        assertEquals(1f, open.scale, 0.0001f)
+        assertEquals(0f, open.rightGapLocalPx, 0.01f)
+        assertEquals(0f, open.vertGapLocalPx, 0.01f)
+    }
+
+    @Test
     fun computeStackEdgeShadingDarkensBottomEdgeUnderTopDownLight() {
         val defaultShading = computeStackEdgeShading(CoverLightConfig.DEFAULT)
         assertTrue(
