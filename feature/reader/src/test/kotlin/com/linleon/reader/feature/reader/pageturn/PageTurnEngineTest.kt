@@ -1041,4 +1041,39 @@ class PageTurnEngineTest {
         assertEquals(1f, computePalmPushShadingGain(PalmPushRenderer.SHADING_RAMP_END), 1e-6f)
         assertEquals(1f, computePalmPushShadingGain(0.8f), 1e-6f)
     }
+<<<<<<< Updated upstream
+=======
+
+    @Test
+    fun palmPushSeparationLineJoinsFlatTailWithSoftZeroSlopeTangent() {
+        val width = 1080f
+        val contactU = 0.68f
+        val xOut = FloatArray(PalmPushRenderer.TOTAL_COLS + 1)
+        val zOut = FloatArray(PalmPushRenderer.TOTAL_COLS + 1)
+        computePalmPushRowProfile(
+            width = width,
+            contactU = contactU,
+            rowAlpha = PalmPushRenderer.MAX_ALPHA,
+            buckleCols = PalmPushRenderer.BUCKLE_COLS,
+            tailCols = PalmPushRenderer.TAIL_COLS,
+            xOut = xOut,
+            zOut = zOut,
+        )
+        val bc = PalmPushRenderer.BUCKLE_COLS
+        val dxLast = xOut[bc] - xOut[bc - 1]
+        val dzLast = zOut[bc] - zOut[bc - 1]
+        // Soft C2 transition: final buckle segment enters the flat desk nearly horizontally (< 3 deg).
+        assertTrue("Expected positive dx entering flat tail, got $dxLast", dxLast > 0f)
+        assertTrue(
+            "Expected soft tangent (|dz/dx| < 0.05) at separation line, got ${abs(dzLast / dxLast)}",
+            abs(dzLast / dxLast) < 0.05f,
+        )
+        // Exact arc-length conservation across the buckled arch.
+        var buckleArc = 0f
+        for (i in 0 until bc) {
+            buckleArc += hypot(xOut[i + 1] - xOut[i], zOut[i + 1] - zOut[i])
+        }
+        assertEquals(width * contactU, buckleArc, 1e-2f)
+    }
+>>>>>>> Stashed changes
 }

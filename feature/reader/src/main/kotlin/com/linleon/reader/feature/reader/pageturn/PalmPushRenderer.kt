@@ -97,9 +97,11 @@ internal fun computePalmPushQuadNormal(
  * Computes one row's inextensible 2D Palm Push profile `(xOut[c], zOut[c])` across
  * `TOTAL_COLS + 1` vertices:
  * - Columns `0..BUCKLE_COLS` span `[0, contactU * width]` and buckle upward as an exact
- *   arc-length-preserving elastica arch ahead of the pressed palm patch.
+ *   arc-length-preserving clamped elastica arch (`theta(u) = alpha * CLAMPED_ELASTICA_NORM *
+ *   sin(2*pi*u) * sin(pi*u)`), so both slope and curvature vanish smoothly at the separation
+ *   line (`u = 1`) instead of forming a sharp folded crease.
  * - Columns `BUCKLE_COLS..TOTAL_COLS` span `[contactU * width, width]` and slide flat on the
- *   desk (`z = 0`) behind the palm patch, seamlessly joined to the buckled arch's contact crease.
+ *   desk (`z = 0`) behind the palm patch, seamlessly joined to the buckled arch with C2 continuity.
  */
 internal fun computePalmPushRowProfile(
     width: Float,
@@ -112,7 +114,23 @@ internal fun computePalmPushRowProfile(
 ) {
     val buckleSpan = width * contactU
     val tailSpan = width * (1f - contactU)
-    computeElasticaProfile(buckleSpan, rowAlpha, buckleCols, xOut, zOut)
+    val ds = buckleSpan / buckleCols.toFloat()
+    var x = 0f
+    var z = 0f
+    xOut[0] = 0f
+    zOut[0] = 0f
+    for (i in 0 until buckleCols) {
+        val uMid = (i + 0.5f) / buckleCols.toFloat()
+        val theta =
+            rowAlpha *
+                PalmPushRenderer.CLAMPED_ELASTICA_NORM *
+                sin(2.0 * PI * uMid).toFloat() *
+                sin(PI * uMid).toFloat()
+        x += ds * cos(theta)
+        z += ds * sin(theta)
+        xOut[i + 1] = x
+        zOut[i + 1] = z
+    }
     val creaseX = xOut[buckleCols]
     val tailStep = tailSpan / tailCols.toFloat()
     for (t in 1..tailCols) {
@@ -677,7 +695,12 @@ class PalmPushRenderer : PageTurnRenderer {
         const val TOTAL_COLS = BUCKLE_COLS + TAIL_COLS
         const val ROWS = 14
         const val TIP_THRESHOLD = 0.54f
+<<<<<<< Updated upstream
         const val MAX_ALPHA = 2.04f
+=======
+        const val MAX_ALPHA = 2.08f
+        const val CLAMPED_ELASTICA_NORM = 1.2990381f
+>>>>>>> Stashed changes
         const val DEFAULT_CONTACT_U = 0.68f
         const val PALM_SIGMA_V = 0.34f
         const val ROW_MIN_WEIGHT = 0.56f
@@ -689,6 +712,10 @@ class PalmPushRenderer : PageTurnRenderer {
         private const val SIGMA2 = 0.88f * 0.88f
         private const val OREN_NAYAR_A = 1f - 0.5f * (SIGMA2 / (SIGMA2 + 0.33f))
         private const val OREN_NAYAR_B = 0.45f * (SIGMA2 / (SIGMA2 + 0.09f))
+<<<<<<< Updated upstream
+=======
+
+>>>>>>> Stashed changes
         // Exact Oren-Nayar diffuse value for a flat sheet N = (0, 0, 1), V = (0, 0, 1)
         // where maxDot = 1.0 -> tanBeta = 0, so diff = LIGHT_Z * OREN_NAYAR_A.
         private const val FLAT_OREN_NAYAR_REF = LIGHT_Z * OREN_NAYAR_A
