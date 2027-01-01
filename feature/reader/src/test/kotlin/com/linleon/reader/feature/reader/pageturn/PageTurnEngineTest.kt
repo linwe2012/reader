@@ -1023,4 +1023,22 @@ class PageTurnEngineTest {
         assertTrue(controller.progress >= PageTurnController.RIDGE_TIP_DETENT_PROGRESS)
         assertEquals(1, detentCount)
     }
+
+    @Test
+    fun palmPushFlatQuadNormalFacesViewerAndShadingRampsSmoothlyFromZero() {
+        val (nx, ny, nz) = computePalmPushQuadNormal(ux = 30f, uy = 0f, uz = 0f, vx = 0f, vy = 100f, vz = 0f)
+        assertEquals(0f, nx, 1e-5f)
+        assertEquals(0f, ny, 1e-5f)
+        assertEquals(1f, nz, 1e-5f)
+
+        // Rising left-to-right arch (uz > 0) tilts normal leftward (nx < 0) while still facing viewer (nz > 0).
+        val (archNx, _, archNz) = computePalmPushQuadNormal(ux = 20f, uy = 0f, uz = 12f, vx = 0f, vy = 100f, vz = 0f)
+        assertTrue("Expected leftward normal tilt on rising arch, got $archNx", archNx < -0.3f)
+        assertTrue("Expected viewer-facing Z component, got $archNz", archNz > 0.5f)
+
+        assertEquals(0f, computePalmPushShadingGain(0f), 1e-6f)
+        assertTrue(computePalmPushShadingGain(0.05f) in 0.1f..0.6f)
+        assertEquals(1f, computePalmPushShadingGain(PalmPushRenderer.SHADING_RAMP_END), 1e-6f)
+        assertEquals(1f, computePalmPushShadingGain(0.8f), 1e-6f)
+    }
 }
