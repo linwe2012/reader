@@ -34,6 +34,7 @@ import com.linleon.reader.model.LibraryCoverRatio
 import com.linleon.reader.model.LibraryProgressStyle
 import com.linleon.reader.model.LibrarySpineWidth
 import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.PageTurnStyle
 import com.linleon.reader.model.PublisherColorMode
 import com.linleon.reader.model.ReaderGestureCodec
@@ -597,14 +598,7 @@ class DataStoreReaderSettingsRepository(
                 },
             showFooterChapterProgress =
                 prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS] ?: defaults.showFooterChapterProgress,
-            showFooterPageNumber =
-                if (prefs[KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER] == true) {
-                    false
-                } else {
-                    prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber
-                },
-            showFooterChapterPageNumber =
-                prefs[KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER] ?: defaults.showFooterChapterPageNumber,
+            showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
             showFooterProgressBar =
                 if (prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR] == true) {
                     false
@@ -624,6 +618,8 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { LocalAiBackend.valueOf(it) }.getOrNull() }
                     ?: defaults.localAiBackend,
             selectedLocalAiModelId = prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID]?.takeIf { it.isNotBlank() },
+            aiApiBaseUrl = prefs[KEY_AI_API_BASE_URL]?.takeIf { it.isNotBlank() } ?: defaults.aiApiBaseUrl,
+            aiApiModel = prefs[KEY_AI_API_MODEL]?.takeIf { it.isNotBlank() } ?: defaults.aiApiModel,
             disabledDictionaryPackIds =
                 prefs[KEY_DISABLED_DICTIONARY_PACK_IDS]
                     ?.let { raw ->
@@ -946,8 +942,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress && !settings.showFooterChapterProgress
         prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS] = settings.showFooterChapterProgress
-        prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber && !settings.showFooterChapterPageNumber
-        prefs[KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER] = settings.showFooterChapterPageNumber
+        prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
         prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] = settings.showFooterProgressBar && !settings.showFooterChapterProgressBar
         prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR] = settings.showFooterChapterProgressBar
         prefs[KEY_SHOW_FOOTER_BATTERY] = settings.showFooterBattery
@@ -955,6 +950,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_SEPARATOR] = settings.showFooterSeparator
         prefs[KEY_LOCAL_AI_BACKEND] = settings.localAiBackend.name
         prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID] = settings.selectedLocalAiModelId.orEmpty()
+        prefs[KEY_AI_API_BASE_URL] = settings.aiApiBaseUrl.trim().ifBlank { LocalAiCatalog.DEFAULT_AI_API_BASE_URL }
+        prefs[KEY_AI_API_MODEL] = settings.aiApiModel.trim().ifBlank { LocalAiCatalog.DEFAULT_AI_API_MODEL }
         prefs[KEY_DISABLED_DICTIONARY_PACK_IDS] = settings.disabledDictionaryPackIds.joinToString(",")
         prefs[KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS] = settings.pinnedExternalDictionaryAppIds.joinToString(",")
         prefs[KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED] = settings.externalDictionaryAppsConfigured
@@ -1199,7 +1196,6 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
         private val KEY_SHOW_FOOTER_CHAPTER_PROGRESS = booleanPreferencesKey("show_footer_chapter_progress")
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
-        private val KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_chapter_page_number")
         private val KEY_SHOW_FOOTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_progress_bar")
         private val KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_chapter_progress_bar")
         private val KEY_SHOW_FOOTER_BATTERY = booleanPreferencesKey("show_footer_battery")
@@ -1207,6 +1203,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_SEPARATOR = booleanPreferencesKey("show_footer_separator")
         private val KEY_LOCAL_AI_BACKEND = stringPreferencesKey("local_ai_backend")
         private val KEY_SELECTED_LOCAL_AI_MODEL_ID = stringPreferencesKey("selected_local_ai_model_id")
+        private val KEY_AI_API_BASE_URL = stringPreferencesKey("ai_api_base_url")
+        private val KEY_AI_API_MODEL = stringPreferencesKey("ai_api_model")
         private val KEY_DISABLED_DICTIONARY_PACK_IDS = stringPreferencesKey("disabled_dictionary_pack_ids")
         private val KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS = stringPreferencesKey("pinned_external_dictionary_app_ids")
         private val KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED = booleanPreferencesKey("external_dictionary_apps_configured")

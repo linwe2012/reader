@@ -610,7 +610,6 @@ class RoomAppDataBackupManager(
             .put("showFooterProgress", s.showFooterProgress)
             .put("showFooterChapterProgress", s.showFooterChapterProgress)
             .put("showFooterPageNumber", s.showFooterPageNumber)
-            .put("showFooterChapterPageNumber", s.showFooterChapterPageNumber)
             .put("showFooterProgressBar", s.showFooterProgressBar)
             .put("showFooterChapterProgressBar", s.showFooterChapterProgressBar)
             .put("showFooterBattery", s.showFooterBattery)
@@ -618,6 +617,9 @@ class RoomAppDataBackupManager(
             .put("showFooterSeparator", s.showFooterSeparator)
             .put("localAiBackend", s.localAiBackend.name)
             .put("selectedLocalAiModelId", s.selectedLocalAiModelId ?: JSONObject.NULL)
+            // Cloud AI non-secret endpoint settings only; API keys stay in KeystoreCredentialVault.
+            .put("aiApiBaseUrl", s.aiApiBaseUrl)
+            .put("aiApiModel", s.aiApiModel)
             .put("disabledDictionaryPackIds", JSONArray(s.disabledDictionaryPackIds.toList()))
             .put("pinnedExternalDictionaryAppIds", JSONArray(s.pinnedExternalDictionaryAppIds.toList()))
             .put("externalDictionaryAppsConfigured", s.externalDictionaryAppsConfigured)
@@ -1087,14 +1089,7 @@ class RoomAppDataBackupManager(
                 },
             showFooterChapterProgress =
                 o.optBoolean("showFooterChapterProgress", base.showFooterChapterProgress),
-            showFooterPageNumber =
-                if (o.optBoolean("showFooterChapterPageNumber", base.showFooterChapterPageNumber)) {
-                    false
-                } else {
-                    o.optBoolean("showFooterPageNumber", base.showFooterPageNumber)
-                },
-            showFooterChapterPageNumber =
-                o.optBoolean("showFooterChapterPageNumber", base.showFooterChapterPageNumber),
+            showFooterPageNumber = o.optBoolean("showFooterPageNumber", base.showFooterPageNumber),
             showFooterProgressBar =
                 if (o.optBoolean("showFooterChapterProgressBar", base.showFooterChapterProgressBar)) {
                     false
@@ -1108,6 +1103,8 @@ class RoomAppDataBackupManager(
             showFooterSeparator = o.optBoolean("showFooterSeparator", base.showFooterSeparator),
             localAiBackend = o.optEnum("localAiBackend", base.localAiBackend),
             selectedLocalAiModelId = o.optStringOrNull("selectedLocalAiModelId"),
+            aiApiBaseUrl = o.optString("aiApiBaseUrl", base.aiApiBaseUrl),
+            aiApiModel = o.optString("aiApiModel", base.aiApiModel),
             disabledDictionaryPackIds =
                 o.optStringList("disabledDictionaryPackIds")?.toSet() ?: base.disabledDictionaryPackIds,
             pinnedExternalDictionaryAppIds =

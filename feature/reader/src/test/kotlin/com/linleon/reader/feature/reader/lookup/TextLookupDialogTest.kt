@@ -2,9 +2,9 @@ package com.linleon.reader.feature.reader.lookup
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -15,8 +15,12 @@ import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryFormat
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryHit
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
 import com.linleon.reader.feature.reader.lookup.mdict.InstalledExternalDictionary
+import com.linleon.reader.model.LocalAiAvailability
+import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.LocalAiTranslationResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -56,16 +60,58 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("More").assertIsDisplayed()
         composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
         composeRule.onNodeWithText("Translate online (English)").assertDoesNotExist()
-        composeRule.onNodeWithText("Define offline").assertDoesNotExist()
+        composeRule.onNodeWithText("External dictionaries").assertDoesNotExist()
 
-        // Expanding via More reveals full card, external fallback, and translation controls.
+        // Expanding via More reveals full card, External dictionaries bar, and ... overflow menu.
         composeRule.onNodeWithText("More").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Atari · 打吃").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionary").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Translate offline").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("More options").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Translate offline").assertDoesNotExist()
         composeRule.onNodeWithText("Translate online (English)").assertDoesNotExist()
+    }
+
+    @Test
+    fun unavailableAiShowsSetupPromptAndAvailableAiShowsTranslateButton() {
+        var openedAiSettings = false
+        composeRule.setContent {
+            MaterialTheme {
+                TextLookupDialog(
+                    initialText = "unmatched phrase",
+                    onDismiss = {},
+                    aiAvailability = LocalAiAvailability(isAvailable = false, activeBackend = LocalAiBackend.OFF),
+                    onTranslateWithLocalAi = { _, _, _ -> LocalAiTranslationResult(success = true, translatedText = "ok") },
+                    onOpenLocalAiSettings = { openedAiSettings = true },
+                    onOpenDictionarySettings = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Download dictionary").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Set up AI").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(openedAiSettings)
+    }
+
+    @Test
+    fun availableAiShowsTranslateActionInsteadOfSetupPrompt() {
+        composeRule.setContent {
+            MaterialTheme {
+                TextLookupDialog(
+                    initialText = "unmatched phrase",
+                    onDismiss = {},
+                    aiAvailability = LocalAiAvailability(isAvailable = true, activeBackend = LocalAiBackend.CLOUD_API),
+                    onTranslateWithLocalAi = { _, _, _ -> LocalAiTranslationResult(success = true, translatedText = "ok") },
+                    onOpenLocalAiSettings = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Set up AI").assertDoesNotExist()
+        composeRule.onNodeWithText("Translate with Local AI (English)").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -82,10 +128,15 @@ class TextLookupDialogTest {
 
         // Does not auto-open the card or replace the sentence before the user taps the chip.
         composeRule.onNodeWithText("Atari · 打吃").assertDoesNotExist()
-        composeRule.onNodeWithText("Define offline").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Go term: Atari").performScrollTo().assertIsDisplayed()
 
-        // Enable online translation consent, then tap the suggestion chip; consent must reset.
+        // Open ... overflow menu, tap Translate online, enable consent, then tap suggestion chip; consent must reset.
+        composeRule.onNodeWithContentDescription("More options").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Translate online (English)").performClick()
+        composeRule.waitForIdle()
+
         val consentRow =
             composeRule.onNodeWithText("Allow sending only this selected text to an online translator")
         consentRow.performScrollTo().performClick()
@@ -96,8 +147,7 @@ class TextLookupDialogTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Atari · 打吃").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionary").performScrollTo().assertIsDisplayed()
-        consentRow.performScrollTo().assertIsOff()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Translate online (English)").assertDoesNotExist()
     }
 
@@ -114,14 +164,14 @@ class TextLookupDialogTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Capture · 提子").assertDoesNotExist()
-        composeRule.onNodeWithText("Define offline").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Go term: Capture").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("Go term: Capture").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Capture · 提子").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionary").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -138,15 +188,14 @@ class TextLookupDialogTest {
 
         composeRule.onNodeWithText("Go term: Ko").assertDoesNotExist()
         composeRule.onNodeWithText("Ko · 劫").assertDoesNotExist()
-        composeRule.onNodeWithText("Define offline").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
 
         composeRule.onNode(hasSetTextAction()).performTextReplacement("天气很好")
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Liberty · 气").assertDoesNotExist()
         composeRule.onNodeWithText("Go term: Liberty").assertDoesNotExist()
-        composeRule.onNodeWithText("Define offline").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionary").assertDoesNotExist()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
 
         composeRule.onNode(hasSetTextAction()).performTextReplacement("the ladder of success")
         composeRule.waitForIdle()
@@ -158,7 +207,7 @@ class TextLookupDialogTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Liberty · 气").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("External dictionary").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("日本語").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -181,7 +230,7 @@ class TextLookupDialogTest {
         composeRule.onNodeWithText("Clamp · 夹").assertIsDisplayed()
         composeRule.onNodeWithText("More").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("External dictionary").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External dictionaries").performScrollTo().assertIsDisplayed()
 
         composeRule.onNode(hasSetTextAction()).performTextReplacement("二间高夹")
         composeRule.waitForIdle()

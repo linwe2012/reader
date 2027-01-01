@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,14 +19,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +45,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
@@ -45,8 +54,11 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.CircleAlert
+import com.composables.icons.lucide.Eye
+import com.composables.icons.lucide.EyeOff
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Trash2
@@ -69,9 +81,10 @@ import com.linleon.reader.model.LocalAiModelState
 import com.linleon.reader.core.ui.R as UiR
 
 /**
- * Quiet Reader settings screen for managing on-device AI backends (System AI / AICore
- * and downloadable or imported LiteRT-LM models stored in app storage).
+ * Quiet Reader settings screen for managing on-device AI backends (System AI / AICore,
+ * downloadable or imported LiteRT-LM models) and OpenAI-compatible Cloud API endpoints.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocalAiSettingsScreen(
     selectedBackend: LocalAiBackend,
@@ -87,6 +100,12 @@ fun LocalAiSettingsScreen(
     onDeleteModel: (String) -> Unit,
     onImportModelFile: () -> Unit,
     modifier: Modifier = Modifier,
+    aiApiBaseUrl: String = LocalAiCatalog.DEFAULT_AI_API_BASE_URL,
+    aiApiModel: String = LocalAiCatalog.DEFAULT_AI_API_MODEL,
+    aiCloudApiKey: String = "",
+    onSaveAiApiKey: (String) -> Unit = {},
+    onChangeAiApiBaseUrl: (String) -> Unit = {},
+    onChangeAiApiModel: (String) -> Unit = {},
 ) {
     val spacing = LocalReaderSpacing.current
     val chrome =
@@ -95,7 +114,14 @@ fun LocalAiSettingsScreen(
             ink = MaterialTheme.colorScheme.onBackground,
             accent = MaterialTheme.colorScheme.primary,
         )
-    val backends = listOf(LocalAiBackend.AUTO, LocalAiBackend.AICORE, LocalAiBackend.LITERT_LM, LocalAiBackend.OFF)
+    val backends =
+        listOf(
+            LocalAiBackend.AUTO,
+            LocalAiBackend.AICORE,
+            LocalAiBackend.LITERT_LM,
+            LocalAiBackend.CLOUD_API,
+            LocalAiBackend.OFF,
+        )
     val showSystemAiError =
         selectedBackend == LocalAiBackend.AICORE &&
             !availability.isChecking &&
@@ -105,7 +131,8 @@ fun LocalAiSettingsScreen(
             !availability.isAvailable &&
             availability.installedModelCount == 0 &&
             !showSystemAiError &&
-            selectedBackend != LocalAiBackend.OFF
+            selectedBackend != LocalAiBackend.OFF &&
+            selectedBackend != LocalAiBackend.CLOUD_API
     val localizedAicoreStatus = localizeAicoreStatus(availability.aicoreStatus)
     val selectedInstalledName =
         remember(selectedModelId, modelStates, importedModels) {
@@ -122,8 +149,11 @@ fun LocalAiSettingsScreen(
             availability = availability,
             localizedAicoreStatus = localizedAicoreStatus,
             selectedInstalledName = selectedInstalledName,
+            hasCloudApiKey = aiCloudApiKey.isNotBlank(),
+            cloudApiModel = aiApiModel.ifBlank { LocalAiCatalog.DEFAULT_AI_API_MODEL },
         )
     var showEngineInfo by remember { mutableStateOf(false) }
+    var filterTranslationCapable by remember { mutableStateOf(true) }
 
     Scaffold(
         modifier = modifier,
@@ -237,6 +267,17 @@ fun LocalAiSettingsScreen(
                 NoModelWarningBanner()
             }
 
+            SectionHeader(stringResource(UiR.string.ai_cloud_api_section), chrome)
+            CloudApiConfigCard(
+                aiApiBaseUrl = aiApiBaseUrl,
+                aiApiModel = aiApiModel,
+                aiCloudApiKey = aiCloudApiKey,
+                chrome = chrome,
+                onSaveAiApiKey = onSaveAiApiKey,
+                onChangeAiApiBaseUrl = onChangeAiApiBaseUrl,
+                onChangeAiApiModel = onChangeAiApiModel,
+            )
+
             SectionHeader(stringResource(UiR.string.ai_downloadable_models), chrome)
             val context = LocalContext.current
             val totalRamGb =
@@ -246,7 +287,14 @@ fun LocalAiSettingsScreen(
                     am?.getMemoryInfo(info)
                     ((info.totalMem + 512L * 1024L * 1024L) / (1024L * 1024L * 1024L)).toInt().coerceAtLeast(1)
                 }
-            val recommendedId = remember(totalRamGb) { LocalAiCatalog.recommendedModelId(totalRamGb) }
+            val visibleCatalogModels =
+                remember(filterTranslationCapable) {
+                    if (filterTranslationCapable) LocalAiCatalog.translationCapableModels else LocalAiCatalog.models
+                }
+            val recommendedId =
+                remember(totalRamGb, filterTranslationCapable) {
+                    LocalAiCatalog.recommendedModelId(totalRamGb, requireTranslation = filterTranslationCapable)
+                }
             val recommendedName =
                 remember(recommendedId) {
                     LocalAiCatalog.models
@@ -254,6 +302,16 @@ fun LocalAiSettingsScreen(
                         ?.displayName
                         .orEmpty()
                 }
+            QuietSegmentedControl(
+                items =
+                    listOf(
+                        stringResource(UiR.string.ai_filter_translation_all_tasks),
+                        stringResource(UiR.string.ai_filter_all_models),
+                    ),
+                selectedIndex = if (filterTranslationCapable) 0 else 1,
+                onSelect = { idx -> filterTranslationCapable = idx == 0 },
+                chrome = chrome,
+            )
             Text(
                 text = stringResource(UiR.string.ai_device_ram_recommended, totalRamGb, recommendedName),
                 style = MaterialTheme.typography.bodySmall,
@@ -261,7 +319,7 @@ fun LocalAiSettingsScreen(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
             QuietGroupCard(chrome = chrome) {
-                LocalAiCatalog.models.forEachIndexed { index, spec ->
+                visibleCatalogModels.forEachIndexed { index, spec ->
                     if (index > 0) QuietHairlineDivider(chrome)
                     ModelRow(
                         spec = spec,
@@ -325,6 +383,163 @@ fun LocalAiSettingsScreen(
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
             Spacer(Modifier.height(spacing.lg))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CloudApiConfigCard(
+    aiApiBaseUrl: String,
+    aiApiModel: String,
+    aiCloudApiKey: String,
+    chrome: QuietChromeTokens,
+    onSaveAiApiKey: (String) -> Unit,
+    onChangeAiApiBaseUrl: (String) -> Unit,
+    onChangeAiApiModel: (String) -> Unit,
+) {
+    var keyDraft by remember(aiCloudApiKey) { mutableStateOf(aiCloudApiKey) }
+    var baseUrlDraft by remember(aiApiBaseUrl) { mutableStateOf(aiApiBaseUrl) }
+    var modelDraft by remember(aiApiModel) { mutableStateOf(aiApiModel) }
+    var revealKey by remember { mutableStateOf(false) }
+
+    QuietGroupCard(chrome = chrome) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Lucide.KeyRound,
+                    contentDescription = null,
+                    tint = if (aiCloudApiKey.isNotBlank()) chrome.accent else chrome.inkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(UiR.string.ai_cloud_api_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = chrome.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                if (aiCloudApiKey.isNotBlank()) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .background(chrome.accentSoft)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.ai_cloud_api_key_saved),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = chrome.accent,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = stringResource(UiR.string.ai_cloud_api_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.inkMuted,
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                LocalAiCatalog.API_PRESETS.forEach { preset ->
+                    val isSelected =
+                        baseUrlDraft.trim().trimEnd('/').equals(preset.baseUrl.trimEnd('/'), ignoreCase = true)
+                    Surface(
+                        onClick = {
+                            baseUrlDraft = preset.baseUrl
+                            modelDraft = preset.defaultModel
+                            onChangeAiApiBaseUrl(preset.baseUrl)
+                            onChangeAiApiModel(preset.defaultModel)
+                        },
+                        shape = CircleShape,
+                        color = if (isSelected) chrome.accentSoft else chrome.card,
+                    ) {
+                        Text(
+                            text = preset.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) chrome.accent else chrome.ink,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = keyDraft,
+                onValueChange = { keyDraft = it },
+                label = { Text(stringResource(UiR.string.ai_cloud_api_key_label)) },
+                placeholder = { Text("sk-...") },
+                singleLine = true,
+                visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { revealKey = !revealKey }) {
+                        Icon(
+                            imageVector = if (revealKey) Lucide.EyeOff else Lucide.Eye,
+                            contentDescription = null,
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (aiCloudApiKey.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            keyDraft = ""
+                            onSaveAiApiKey("")
+                        },
+                    ) {
+                        Text(stringResource(UiR.string.action_clear))
+                    }
+                }
+                Button(
+                    onClick = { onSaveAiApiKey(keyDraft.trim()) },
+                    enabled = keyDraft.trim() != aiCloudApiKey.trim(),
+                ) {
+                    Text(stringResource(UiR.string.ai_cloud_api_save_key))
+                }
+            }
+
+            OutlinedTextField(
+                value = baseUrlDraft,
+                onValueChange = {
+                    baseUrlDraft = it
+                    onChangeAiApiBaseUrl(it)
+                },
+                label = { Text(stringResource(UiR.string.ai_cloud_api_base_url_label)) },
+                placeholder = { Text(LocalAiCatalog.DEFAULT_AI_API_BASE_URL) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = modelDraft,
+                onValueChange = {
+                    modelDraft = it
+                    onChangeAiApiModel(it)
+                },
+                label = { Text(stringResource(UiR.string.ai_cloud_api_model_label)) },
+                placeholder = { Text(LocalAiCatalog.DEFAULT_AI_API_MODEL) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -395,6 +610,18 @@ private fun EngineInfoAccordion(
                     style = MaterialTheme.typography.bodySmall,
                     color = chrome.inkMuted,
                 )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(UiR.string.ai_cloud_api_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(UiR.string.ai_cloud_api_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
             }
         }
     }
@@ -431,7 +658,10 @@ private fun ModelRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -448,19 +678,42 @@ private fun ModelRow(
                         color = chrome.inkMuted,
                     )
                 }
-                if (isRecommended) {
-                    Text(
-                        text = stringResource(UiR.string.ai_recommended_device),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = chrome.accent,
-                        fontWeight = FontWeight.Medium,
-                    )
-                } else if (exceedsDeviceRam) {
-                    Text(
-                        text = stringResource(UiR.string.ai_best_on_ram, spec.minRamGb),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = chrome.inkMuted,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (spec.supportsTranslation) chrome.accentSoft else chrome.card)
+                                .padding(horizontal = 7.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text =
+                                if (spec.supportsTranslation) {
+                                    stringResource(UiR.string.ai_capability_all_tasks)
+                                } else {
+                                    stringResource(UiR.string.ai_capability_scans_only)
+                                },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (spec.supportsTranslation) chrome.accent else chrome.inkMuted,
+                        )
+                    }
+                    if (isRecommended) {
+                        Text(
+                            text = stringResource(UiR.string.ai_recommended_device),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.accent,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    } else if (exceedsDeviceRam) {
+                        Text(
+                            text = stringResource(UiR.string.ai_best_on_ram, spec.minRamGb),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
                 }
                 Text(
                     text = spec.localizedDescription(),
@@ -614,6 +867,8 @@ private fun localizeAiStatus(
     availability: LocalAiAvailability,
     localizedAicoreStatus: String,
     selectedInstalledName: String?,
+    hasCloudApiKey: Boolean,
+    cloudApiModel: String,
 ): Pair<String, String> =
     when (selectedBackend) {
         LocalAiBackend.OFF -> {
@@ -649,6 +904,15 @@ private fun localizeAiStatus(
                     stringResource(UiR.string.ai_status_no_model_installed_detail)
             }
         }
+        LocalAiBackend.CLOUD_API -> {
+            if (hasCloudApiKey) {
+                stringResource(UiR.string.ai_status_cloud_api_ready, cloudApiModel) to
+                    stringResource(UiR.string.ai_status_cloud_api_ready_detail)
+            } else {
+                stringResource(UiR.string.ai_status_cloud_api_missing) to
+                    stringResource(UiR.string.ai_status_cloud_api_missing_detail)
+            }
+        }
         LocalAiBackend.AUTO -> {
             when {
                 availability.isSystemAiSupported -> {
@@ -658,6 +922,10 @@ private fun localizeAiStatus(
                 selectedInstalledName != null -> {
                     stringResource(UiR.string.ai_status_auto_litert_model, selectedInstalledName) to
                         stringResource(UiR.string.ai_status_litert_active_detail)
+                }
+                hasCloudApiKey -> {
+                    stringResource(UiR.string.ai_status_auto_cloud_api, cloudApiModel) to
+                        stringResource(UiR.string.ai_status_cloud_api_ready_detail)
                 }
                 else -> {
                     stringResource(UiR.string.ai_status_auto_heuristics) to

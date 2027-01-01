@@ -66,6 +66,9 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Copy
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Ellipsis
+import com.composables.icons.lucide.Globe
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Settings
@@ -73,6 +76,9 @@ import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
+import com.linleon.reader.core.ui.components.QuietPopupMenu
+import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
+import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -158,13 +164,16 @@ internal fun extractCompactSenses(
 }
 
 /**
- * Quiet Reader compact dictionary popup with expandable detail & translation sheet.
+ * Quiet Reader compact dictionary popup with expandable detail & AI translation sheet.
  *
  * - On a direct dictionary hit, opens in a compact, read-only definition view (headword,
  *   pronunciation if available, up to two short senses, source badge, and More).
- * - Expanding via More reveals full articles, interactive Go boards, alternative sources,
- *   query editing, external Define apps, and explicit-consent translation.
- * - Back unwinds cross-reference history, collapses the expanded view, then dismisses.
+ * - Expanding via More reveals:
+ *   1. Local dictionary entries (or a Download dictionary prompt when none are installed).
+ *   2. AI Translate (on-device model or configured Cloud API), or an inline setup prompt
+ *      directing the user to install a capable model or add an API key.
+ *   3. Bottom action bar with pinned external dictionary apps (or an External dictionaries
+ *      button) plus a three-dots overflow menu for extra lookup and translation options.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -629,6 +638,9 @@ private fun ExpandedLookupSheetContent(
     chrome: QuietChromeTokens,
 ) {
     val context = LocalContext.current
+    var overflowExpanded by remember { mutableStateOf(false) }
+    var showOnlineConsentRow by remember(trimmedQuery) { mutableStateOf(false) }
+
     Column(
         modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -704,7 +716,7 @@ private fun ExpandedLookupSheetContent(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
         ) {
-            // Bundled custom dictionary cards (retaining colliding senses across packs)
+            // 1. Local dictionary hits (bundled + offline MDict / Free Catalog)
             dictionaryMatches.forEach { match ->
                 DictionaryEntryCard(
                     match = match,
@@ -712,7 +724,6 @@ private fun ExpandedLookupSheetContent(
                 )
             }
 
-            // Installed MDict & Free Catalog offline dictionary hits (primary + alternative sources)
             if (externalHits.isNotEmpty()) {
                 ExternalDictionaryHitCard(
                     hit = externalHits.first(),
@@ -737,7 +748,7 @@ private fun ExpandedLookupSheetContent(
                 }
             }
 
-            // Suggestions, segmentation chips, loading, or quiet miss hint when no direct hit
+            // Otherwise: suggestions, word chips, loading, or download-dictionary prompt
             if (!hasAnyDirectMatch) {
                 when {
                     suggestedMatches.isNotEmpty() || wordChips.isNotEmpty() -> {
@@ -816,120 +827,135 @@ private fun ExpandedLookupSheetContent(
                     }
                 }
 
-                // Single settings link when no offline external dictionary is installed (no inline store)
                 if (!hasInstalledExternalDicts && externalLoaded && onOpenDictionarySettings != null) {
-                    Row(
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = chrome.groupBg,
+                        border = BorderStroke(1.dp, chrome.borderSubtle),
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = stringResource(UiR.string.lookup_no_dict_for_pair),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = chrome.inkMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = onOpenDictionarySettings) {
-                            Text(
-                                text = stringResource(UiR.string.lookup_manage_dictionaries),
-                                color = chrome.accent,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Download,
+                                contentDescription = null,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(18.dp),
                             )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.lookup_download_dictionary),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chrome.ink,
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.lookup_no_dict_for_pair),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                )
+                            }
+                            TextButton(onClick = onOpenDictionarySettings) {
+                                Text(
+                                    text = stringResource(UiR.string.lookup_manage_dictionaries),
+                                    color = chrome.accent,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // Direct-launch pinned external dictionary apps assigned to Define
-            if (visibleExternalApps.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    visibleExternalApps.forEach { app ->
-                        val appIcon =
-                            remember(app.id) {
-                                ExternalDictionaryApps.loadAppIcon(context, app, sizePx = 64)
-                            }
-                        LookupActionTile(
-                            label = app.label,
-                            icon = Lucide.BookOpen,
-                            appIcon = appIcon,
-                            enabled = trimmedQuery.isNotEmpty(),
-                            bgColor = chrome.accentSoft,
-                            fgColor = chrome.accent,
-                            onClick = { onLaunchExternalApp(app) },
+            // 2. AI Translate section (local AI model or OpenAI-compatible Cloud API)
+            if (onTranslateWithLocalAi != null || onOpenLocalAiSettings != null) {
+                val aiReady = aiAvailability?.isAvailable == true
+                if (aiReady && onTranslateWithLocalAi != null) {
+                    LookupActionTile(
+                        label =
+                            if (isAiTranslating) {
+                                stringResource(UiR.string.lookup_translating_local_ai)
+                            } else {
+                                stringResource(UiR.string.lookup_translate_local_ai, targetLanguage.label)
+                            },
+                        icon = Lucide.Sparkles,
+                        enabled = trimmedQuery.isNotEmpty() && !isAiTranslating,
+                        bgColor = chrome.accentSoft,
+                        fgColor = chrome.accent,
+                        onClick = onTranslateWithLocalAi,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (isAiTranslating) {
+                        LinearProgressIndicator(
+                            color = chrome.accent,
+                            trackColor = chrome.groupBg,
+                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
                         )
+                    }
+
+                    aiTranslationResult?.let { aiRes ->
+                        LocalAiTranslationResultCard(
+                            result = aiRes,
+                            chrome = chrome,
+                            onCopy = onCopyTranslation,
+                            onOpenLocalAiSettings = onOpenLocalAiSettings,
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = chrome.groupBg,
+                        border = BorderStroke(1.dp, chrome.borderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Sparkles,
+                                contentDescription = null,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.lookup_ai_setup_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chrome.ink,
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.lookup_ai_setup_body),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = chrome.inkMuted,
+                                )
+                            }
+                            val setupAction = onOpenLocalAiSettings ?: onTranslateWithLocalAi
+                            if (setupAction != null) {
+                                TextButton(onClick = setupAction) {
+                                    Text(
+                                        text = stringResource(UiR.string.lookup_ai_setup_action),
+                                        color = chrome.accent,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // Explicit Translate section
-            if (onTranslateWithLocalAi != null) {
-                val aiReady = aiAvailability?.isAvailable == true
-                LookupActionTile(
-                    label =
-                        if (isAiTranslating) {
-                            stringResource(UiR.string.lookup_translating_local_ai)
-                        } else {
-                            stringResource(UiR.string.lookup_translate_local_ai, targetLanguage.label)
-                        },
-                    icon = Lucide.Sparkles,
-                    enabled = trimmedQuery.isNotEmpty() && !isAiTranslating,
-                    bgColor = if (aiReady) chrome.accentSoft else chrome.groupBg,
-                    fgColor = if (aiReady) chrome.accent else chrome.ink,
-                    onClick = onTranslateWithLocalAi,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                if (isAiTranslating) {
-                    LinearProgressIndicator(
-                        color = chrome.accent,
-                        trackColor = chrome.groupBg,
-                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    )
-                }
-
-                aiTranslationResult?.let { aiRes ->
-                    LocalAiTranslationResultCard(
-                        result = aiRes,
-                        chrome = chrome,
-                        onCopy = onCopyTranslation,
-                        onOpenLocalAiSettings = onOpenLocalAiSettings,
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                LookupActionTile(
-                    label =
-                        if (hasAnyDirectMatch) {
-                            stringResource(UiR.string.lookup_external_dictionary)
-                        } else {
-                            stringResource(UiR.string.lookup_define_offline)
-                        },
-                    icon = Lucide.BookOpen,
-                    enabled = trimmedQuery.isNotEmpty(),
-                    bgColor = chrome.groupBg,
-                    fgColor = chrome.ink,
-                    onClick = onOpenOfflineDictionary,
-                    modifier = Modifier.weight(1f),
-                )
-                LookupActionTile(
-                    label = stringResource(UiR.string.lookup_translate_offline),
-                    icon = Lucide.Languages,
-                    enabled = trimmedQuery.isNotEmpty(),
-                    bgColor = chrome.groupBg,
-                    fgColor = chrome.ink,
-                    onClick = onOpenOfflineTranslator,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Target language selector for translation
+            // Target language selector for AI translation & definition language override
             Text(
                 text = stringResource(UiR.string.lookup_target_language),
                 style = MaterialTheme.typography.labelSmall,
@@ -978,41 +1004,173 @@ private fun ExpandedLookupSheetContent(
 
             HorizontalDivider(thickness = 1.dp, color = chrome.borderSubtle)
 
-            // Online consent fallback
+            // 3. Bottom bar: pinned external dictionary apps (or External dictionaries button) + ... overflow
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .toggleable(
-                            value = onlineConsent,
-                            role = Role.Checkbox,
-                            onValueChange = onOnlineConsentChange,
-                        ).padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Checkbox(
-                    checked = onlineConsent,
-                    onCheckedChange = null,
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = stringResource(UiR.string.lookup_online_consent),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = chrome.inkMuted,
-                )
-            }
-            if (onlineConsent) {
-                TextButton(
-                    onClick = onOpenOnlineTranslation,
-                    enabled = trimmedQuery.isNotEmpty(),
-                ) {
-                    Text(
-                        text = stringResource(UiR.string.lookup_translate_online, targetLanguage.label),
-                        color = chrome.accent,
-                    )
+                Box(modifier = Modifier.weight(1f)) {
+                    if (visibleExternalApps.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            visibleExternalApps.forEach { app ->
+                                val appIcon =
+                                    remember(app.id) {
+                                        ExternalDictionaryApps.loadAppIcon(context, app, sizePx = 64)
+                                    }
+                                LookupActionTile(
+                                    label = app.label,
+                                    icon = Lucide.BookOpen,
+                                    appIcon = appIcon,
+                                    enabled = trimmedQuery.isNotEmpty(),
+                                    bgColor = chrome.accentSoft,
+                                    fgColor = chrome.accent,
+                                    onClick = { onLaunchExternalApp(app) },
+                                )
+                            }
+                        }
+                    } else {
+                        LookupActionTile(
+                            label = stringResource(UiR.string.lookup_external_dictionaries),
+                            icon = Lucide.BookOpen,
+                            enabled = trimmedQuery.isNotEmpty(),
+                            bgColor = chrome.groupBg,
+                            fgColor = chrome.ink,
+                            onClick = onOpenOfflineDictionary,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                Box {
+                    Surface(
+                        onClick = { overflowExpanded = true },
+                        shape = RoundedCornerShape(12.dp),
+                        color = chrome.groupBg,
+                        modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 40.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Ellipsis,
+                                contentDescription = stringResource(UiR.string.lookup_more_options),
+                                tint = chrome.ink,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    QuietPopupMenu(
+                        expanded = overflowExpanded,
+                        onDismissRequest = { overflowExpanded = false },
+                        chrome = chrome,
+                    ) {
+                        if (visibleExternalApps.isNotEmpty()) {
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.lookup_external_dictionaries),
+                                icon = Lucide.BookOpen,
+                                chrome = chrome,
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenOfflineDictionary()
+                                },
+                            )
+                        }
+                        QuietPopupMenuItem(
+                            text = stringResource(UiR.string.lookup_external_translator_app),
+                            icon = Lucide.Languages,
+                            chrome = chrome,
+                            onClick = {
+                                overflowExpanded = false
+                                onOpenOfflineTranslator()
+                            },
+                        )
+                        QuietPopupMenuItem(
+                            text = stringResource(UiR.string.lookup_translate_online, targetLanguage.label),
+                            icon = Lucide.Globe,
+                            chrome = chrome,
+                            onClick = {
+                                overflowExpanded = false
+                                if (onlineConsent) {
+                                    onOpenOnlineTranslation()
+                                } else {
+                                    showOnlineConsentRow = true
+                                }
+                            },
+                        )
+                        if (onOpenDictionarySettings != null || onOpenLocalAiSettings != null) {
+                            QuietPopupMenuDivider(chrome)
+                        }
+                        if (onOpenDictionarySettings != null) {
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.dict_manage_title),
+                                icon = Lucide.Settings,
+                                chrome = chrome,
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenDictionarySettings()
+                                },
+                            )
+                        }
+                        if (onOpenLocalAiSettings != null) {
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.settings_local_ai),
+                                icon = Lucide.Sparkles,
+                                chrome = chrome,
+                                onClick = {
+                                    overflowExpanded = false
+                                    onOpenLocalAiSettings()
+                                },
+                            )
+                        }
+                    }
                 }
             }
+
+            // Explicit online consent row shown when requested from overflow menu
+            if (showOnlineConsentRow || onlineConsent) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .toggleable(
+                                value = onlineConsent,
+                                role = Role.Checkbox,
+                                onValueChange = onOnlineConsentChange,
+                            ).padding(vertical = 2.dp),
+                ) {
+                    Checkbox(
+                        checked = onlineConsent,
+                        onCheckedChange = null,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(UiR.string.lookup_online_consent),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = chrome.inkMuted,
+                    )
+                }
+                if (onlineConsent) {
+                    TextButton(
+                        onClick = onOpenOnlineTranslation,
+                        enabled = trimmedQuery.isNotEmpty(),
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.lookup_translate_online, targetLanguage.label),
+                            color = chrome.accent,
+                        )
+                    }
+                }
+            }
+
             resultMessage?.let { msg ->
                 Text(
                     text = msg,

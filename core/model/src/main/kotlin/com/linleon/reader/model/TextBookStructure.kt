@@ -40,15 +40,24 @@ enum class HeadingDetectionMode(
     OFF("Off", "Do not detect chapter headings automatically"),
 }
 
-/** On-device AI backend preference configured in Local AI settings. */
+/** On-device or OpenAI-compatible cloud AI backend preference configured in AI settings. */
 enum class LocalAiBackend(
     val label: String,
 ) {
     AUTO("Auto"),
     AICORE("System AI"),
     LITERT_LM("LiteRT-LM"),
+    CLOUD_API("Cloud API"),
     OFF("Off"),
 }
+
+/** Quick-fill provider preset for OpenAI-compatible chat completions endpoints. */
+data class AiApiPreset(
+    val id: String,
+    val label: String,
+    val baseUrl: String,
+    val defaultModel: String,
+)
 
 /** Downloadable or imported LiteRT-LM model metadata (weights always live outside the APK). */
 data class LocalAiModelSpec(
@@ -61,6 +70,7 @@ data class LocalAiModelSpec(
     val recommendedFor: String,
     val minRamGb: Int = 4,
     val isImported: Boolean = false,
+    val supportsTranslation: Boolean = true,
 )
 
 /** Runtime download / installation state for a single local AI model. */
@@ -75,7 +85,7 @@ data class LocalAiModelState(
     val filePath: String? = null,
 )
 
-/** Curated downloadable LiteRT-LM models stored in app filesDir. */
+/** Curated downloadable LiteRT-LM models stored in app filesDir and OpenAI-compatible API defaults. */
 object LocalAiCatalog {
     const val GEMMA3_1B_ID = "gemma-3-1b-it"
     const val QWEN3_0_6B_ID = "qwen3-0.6b"
@@ -86,6 +96,37 @@ object LocalAiCatalog {
     const val GEMMA4_E4B_ID = "gemma-4-e4b-it"
     const val DEFAULT_AI_SAMPLE_CHARS = 16_000
     val SAMPLE_CHAR_OPTIONS: List<Int> = listOf(8_000, 16_000, 32_000, 64_000)
+
+    const val DEFAULT_AI_API_BASE_URL = "https://api.openai.com/v1"
+    const val DEFAULT_AI_API_MODEL = "gpt-4o-mini"
+
+    val API_PRESETS: List<AiApiPreset> =
+        listOf(
+            AiApiPreset(
+                id = "openai",
+                label = "OpenAI",
+                baseUrl = "https://api.openai.com/v1",
+                defaultModel = "gpt-4o-mini",
+            ),
+            AiApiPreset(
+                id = "deepseek",
+                label = "DeepSeek",
+                baseUrl = "https://api.deepseek.com/v1",
+                defaultModel = "deepseek-chat",
+            ),
+            AiApiPreset(
+                id = "openrouter",
+                label = "OpenRouter",
+                baseUrl = "https://openrouter.ai/api/v1",
+                defaultModel = "openai/gpt-4o-mini",
+            ),
+            AiApiPreset(
+                id = "gemini",
+                label = "Gemini",
+                baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+                defaultModel = "gemini-2.5-flash",
+            ),
+        )
 
     val models: List<LocalAiModelSpec> =
         listOf(
@@ -100,6 +141,7 @@ object LocalAiCatalog {
                 description = "Ultra-light Q4 model for older phones and fast English scans.",
                 recommendedFor = "4 GB+ RAM · ~0.58 GB",
                 minRamGb = 4,
+                supportsTranslation = false,
             ),
             LocalAiModelSpec(
                 id = QWEN3_0_6B_ID,
@@ -110,6 +152,7 @@ object LocalAiCatalog {
                 description = "Compact multilingual model for quick pattern discovery and scans.",
                 recommendedFor = "4 GB+ RAM · ~0.61 GB",
                 minRamGb = 4,
+                supportsTranslation = false,
             ),
             LocalAiModelSpec(
                 id = QWEN3_5_0_8B_ID,
@@ -120,6 +163,7 @@ object LocalAiCatalog {
                 description = "Upgraded compact Qwen3.5 with stronger Chinese & English chapter detection.",
                 recommendedFor = "6 GB+ RAM · ~0.96 GB",
                 minRamGb = 6,
+                supportsTranslation = false,
             ),
             LocalAiModelSpec(
                 id = QWEN3_5_2B_ID,
@@ -130,6 +174,7 @@ object LocalAiCatalog {
                 description = "Balanced Qwen3.5 accuracy and speed for mid-range phones.",
                 recommendedFor = "8 GB+ RAM · ~2.1 GB",
                 minRamGb = 8,
+                supportsTranslation = true,
             ),
             LocalAiModelSpec(
                 id = GEMMA4_E2B_ID,
@@ -140,6 +185,7 @@ object LocalAiCatalog {
                 description = "Higher-accuracy Gemma 4 model for tricky or mixed-language books.",
                 recommendedFor = "8 GB+ RAM · ~2.5 GB",
                 minRamGb = 8,
+                supportsTranslation = true,
             ),
             LocalAiModelSpec(
                 id = QWEN3_5_4B_ID,
@@ -150,6 +196,7 @@ object LocalAiCatalog {
                 description = "Flagship small Qwen3.5 (int4) for top chapter detection on 12 GB+ phones.",
                 recommendedFor = "12 GB+ RAM · ~2.8 GB",
                 minRamGb = 12,
+                supportsTranslation = true,
             ),
             LocalAiModelSpec(
                 id = GEMMA4_E4B_ID,
@@ -160,16 +207,31 @@ object LocalAiCatalog {
                 description = "Largest Gemma 4 mobile option for high-RAM flagship devices.",
                 recommendedFor = "16 GB+ RAM · ~3.5 GB",
                 minRamGb = 16,
+                supportsTranslation = true,
             ),
         )
 
+    /** Models strong enough for reliable translation as well as headings and dialogue tasks. */
+    val translationCapableModels: List<LocalAiModelSpec>
+        get() = models.filter { it.supportsTranslation }
+
     /** Picks the best default model for a device's total RAM in gigabytes. */
-    fun recommendedModelId(totalRamGb: Int): String =
-        when {
-            totalRamGb >= 12 -> QWEN3_5_4B_ID
-            totalRamGb >= 8 -> QWEN3_5_2B_ID
-            totalRamGb >= 6 -> QWEN3_5_0_8B_ID
-            else -> GEMMA3_1B_ID
+    fun recommendedModelId(
+        totalRamGb: Int,
+        requireTranslation: Boolean = false,
+    ): String =
+        if (requireTranslation) {
+            when {
+                totalRamGb >= 12 -> QWEN3_5_4B_ID
+                else -> QWEN3_5_2B_ID
+            }
+        } else {
+            when {
+                totalRamGb >= 12 -> QWEN3_5_4B_ID
+                totalRamGb >= 8 -> QWEN3_5_2B_ID
+                totalRamGb >= 6 -> QWEN3_5_0_8B_ID
+                else -> GEMMA3_1B_ID
+            }
         }
 }
 
@@ -289,9 +351,6 @@ sealed interface TextBlock {
         val lineOffset: Int? = null,
         val typography: IrTypographyRecord? = null,
         val layoutGroup: TextBlockGroupInfo? = null,
-        val continuesOnNextPage: Boolean = false,
-        val continuationPreview: String = "",
-        val maxDisplayLines: Int = Int.MAX_VALUE,
     ) : TextBlock
 
     data class ListItem(
@@ -335,6 +394,8 @@ sealed interface TextBlock {
         val heightPx: Int = 0,
         val sizeHint: IrImageSizeRecord? = null,
         val layoutGroup: TextBlockGroupInfo? = null,
+        // Paged fragments retain the full caption for zoom and source navigation.
+        val captionRange: IntRange? = null,
     ) : TextBlock
 
     data class Table(

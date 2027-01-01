@@ -2700,6 +2700,19 @@ class MainActivity : AppCompatActivity() {
                                     val importedModels by localAiModelManager.importedModels.collectAsStateWithLifecycle(
                                         initialValue = preloadedAiImportedModels,
                                     )
+                                    var aiCloudApiKey by remember { mutableStateOf("") }
+                                    var aiCloudApiKeyLoaded by remember { mutableStateOf(false) }
+                                    LaunchedEffect(Unit) {
+                                        aiCloudApiKey =
+                                            withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    credentialVault.getSecret(
+                                                        com.linleon.reader.ai.LocalAiModelStore.AI_CLOUD_API_KEY_ID,
+                                                    )
+                                                }.getOrNull().orEmpty()
+                                            }
+                                        aiCloudApiKeyLoaded = true
+                                    }
                                     val checkingLabel = stringResource(UiR.string.about_checking)
                                     val currentAiKey = appSettings.localAiBackend to appSettings.selectedLocalAiModelId
                                     var availability by remember {
@@ -2720,6 +2733,8 @@ class MainActivity : AppCompatActivity() {
                                         appSettings.selectedLocalAiModelId,
                                         modelStates,
                                         importedModels,
+                                        aiCloudApiKeyLoaded,
+                                        aiCloudApiKey,
                                     ) {
                                         val resolved =
                                             localAiModelManager.availability(
@@ -2751,6 +2766,9 @@ class MainActivity : AppCompatActivity() {
                                         availability = availability,
                                         modelStates = modelStates,
                                         importedModels = importedModels,
+                                        aiApiBaseUrl = appSettings.aiApiBaseUrl,
+                                        aiApiModel = appSettings.aiApiModel,
+                                        aiCloudApiKey = aiCloudApiKey,
                                         onBack = { navController.popBackStack() },
                                         onSelectBackend = { backend ->
                                             scope.launch {
@@ -2786,6 +2804,36 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         onImportModelFile = {
                                             modelPicker.launch(arrayOf("*/*"))
+                                        },
+                                        onSaveAiApiKey = { key ->
+                                            val trimmed = key.trim()
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        if (trimmed.isBlank()) {
+                                                            credentialVault.deleteSecret(
+                                                                com.linleon.reader.ai.LocalAiModelStore.AI_CLOUD_API_KEY_ID,
+                                                            )
+                                                        } else {
+                                                            credentialVault.saveSecret(
+                                                                com.linleon.reader.ai.LocalAiModelStore.AI_CLOUD_API_KEY_ID,
+                                                                trimmed,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                aiCloudApiKey = trimmed
+                                            }
+                                        },
+                                        onChangeAiApiBaseUrl = { url ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(aiApiBaseUrl = url.trim()) }
+                                            }
+                                        },
+                                        onChangeAiApiModel = { model ->
+                                            scope.launch {
+                                                settingsRepository.update { it.copy(aiApiModel = model.trim()) }
+                                            }
                                         },
                                     )
                                 }

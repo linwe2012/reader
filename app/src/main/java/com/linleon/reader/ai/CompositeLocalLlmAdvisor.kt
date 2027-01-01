@@ -18,29 +18,47 @@ import com.linleon.reader.model.DialogueQuoteAttribution
 import com.linleon.reader.model.DialogueTone
 import com.linleon.reader.model.DialogueVoiceTimbre
 import com.linleon.reader.model.LlmSuggestionResult
+import com.linleon.reader.core.network.crypto.CredentialVault
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiBackend
+import com.linleon.reader.model.LocalAiCatalog
 import com.linleon.reader.model.LocalAiPatternResult
 import com.linleon.reader.model.LocalAiTitleResult
 import com.linleon.reader.model.LocalAiTranslationResult
 import com.linleon.reader.model.LocalLlmAdvisor
 import com.linleon.reader.model.ReaderSettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
- * Coordinates on-device AI heading analysis and text translation across Android System AI (AICore)
- * and downloaded LiteRT-LM models, falling back cleanly when neither runtime is available.
+ * Coordinates AI heading analysis, dialogue attribution, and text translation across Android System AI (AICore),
+ * downloaded LiteRT-LM models, and user-configured OpenAI-compatible Cloud API endpoints.
  */
 class CompositeLocalLlmAdvisor(
     private val modelStore: LocalAiModelStore,
     private val settingsRepository: ReaderSettingsRepository,
+    private val credentialVault: CredentialVault? = null,
+    private val okHttpClient: OkHttpClient =
+        OkHttpClient
+            .Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .build(),
 ) : LocalLlmAdvisor {
     private val engineMutex = Mutex()
     private val inferenceDispatcher =
@@ -87,6 +105,14 @@ class CompositeLocalLlmAdvisor(
                     runTitleSuggestionWithLiteRtLm(modelFile, prompt)
                 }
                 LocalAiBackend.AICORE -> runTitleSuggestionWithAiCore(prompt)
+                LocalAiBackend.CLOUD_API ->
+                    callOpenAiCompatibleChat(
+                        systemInstruction = TITLE_SUGGESTION_SYSTEM_INSTRUCTION,
+                        userPrompt = prompt,
+                        rawBaseUrl = settings.aiApiBaseUrl,
+                        rawModel = settings.aiApiModel,
+                        temperature = DIALOGUE_TEMPERATURE,
+                    ).getOrNull()
                 LocalAiBackend.AUTO, LocalAiBackend.OFF -> return LocalAiTitleResult(available = false)
             } ?: return LocalAiTitleResult(available = true, shouldChange = false)
 
@@ -193,6 +219,13 @@ class CompositeLocalLlmAdvisor(
                     )
                 }
             }
+            LocalAiBackend.CLOUD_API ->
+                LocalAiPatternResult(
+                    available = true,
+                    pattern = inferFallbackRegex(sampleText),
+                    statusMessage = "Prepared with ${status.activeLabel}. Inspect or tweak the regex before applying.",
+                    backendUsed = status.activeLabel,
+                )
             LocalAiBackend.AUTO, LocalAiBackend.OFF ->
                 LocalAiPatternResult(
                     available = false,
@@ -268,6 +301,15 @@ class CompositeLocalLlmAdvisor(
                     targetLanguageName = targetLanguageName,
                     targetLanguageCode = targetLanguageCode,
                 )
+            LocalAiBackend.CLOUD_API ->
+                translateWithCloudApi(
+                    backendLabel = status.activeLabel,
+                    text = cleanedInput,
+                    targetLanguageName = targetLanguageName,
+                    targetLanguageCode = targetLanguageCode,
+                    baseUrl = settings.aiApiBaseUrl,
+                    model = settings.aiApiModel,
+                )
             LocalAiBackend.AUTO, LocalAiBackend.OFF ->
                 LocalAiTranslationResult(
                     success = false,
@@ -305,6 +347,7 @@ class CompositeLocalLlmAdvisor(
                 }
             }
             LocalAiBackend.AICORE -> analyzeDialogueWithAiCore(status.activeLabel, prompt)
+            LocalAiBackend.CLOUD_API -> analyzeDialogueWithCloudApi(status.activeLabel, prompt)
             LocalAiBackend.AUTO, LocalAiBackend.OFF ->
                 DialogueBatchResult(success = false, errorMessage = "TTS AI is turned off.")
         }
@@ -341,6 +384,7 @@ class CompositeLocalLlmAdvisor(
                 }
             }
             LocalAiBackend.AICORE -> profileCastWithAiCore(status.activeLabel, prompt)
+            LocalAiBackend.CLOUD_API -> profileCastWithCloudApi(status.activeLabel, prompt)
             LocalAiBackend.AUTO, LocalAiBackend.OFF ->
                 CastProfileResult(success = false, errorMessage = "TTS AI is turned off.")
         }
@@ -786,6 +830,190 @@ class CompositeLocalLlmAdvisor(
             }
         }
 
+    private suspend fun translateWithCloudApi(
+        backendLabel: String,
+        text: String,
+        targetLanguageName: String,
+        targetLanguageCode: String,
+        baseUrl: String,
+        model: String,
+    ): LocalAiTranslationResult {
+        val systemInstruction =
+            "You are a precise literary translator. Translate the user's text naturally into " +
+                "$targetLanguageName ($targetLanguageCode). Output only the translation without " +
+                "explanations, notes, or surrounding quotation marks."
+        val result =
+            callOpenAiCompatibleChat(
+                systemInstruction = systemInstruction,
+                userPrompt = "Translate into $targetLanguageName:\n$text",
+                rawBaseUrl = baseUrl,
+                rawModel = model,
+                temperature = TRANSLATION_TEMPERATURE,
+            )
+        val resolvedModel = model.trim().ifBlank { LocalAiCatalog.DEFAULT_AI_API_MODEL }
+        val label = "$backendLabel · $resolvedModel"
+        return result.fold(
+            onSuccess = { raw ->
+                val cleaned = stripReasoningBlocks(raw).trim()
+                if (cleaned.isEmpty()) {
+                    LocalAiTranslationResult(
+                        success = false,
+                        backendUsed = label,
+                        errorMessage = "The API returned an empty translation.",
+                    )
+                } else {
+                    LocalAiTranslationResult(
+                        success = true,
+                        translatedText = cleaned,
+                        backendUsed = label,
+                    )
+                }
+            },
+            onFailure = { ex ->
+                LocalAiTranslationResult(
+                    success = false,
+                    backendUsed = label,
+                    errorMessage = ex.message?.takeIf { it.isNotBlank() } ?: "Cloud API translation failed.",
+                    needsSetup = ex is IllegalStateException,
+                )
+            },
+        )
+    }
+
+    private suspend fun analyzeDialogueWithCloudApi(
+        backendLabel: String,
+        prompt: String,
+    ): DialogueBatchResult {
+        val settings = settingsRepository.settings.first()
+        return callOpenAiCompatibleChat(
+            systemInstruction = DIALOGUE_SYSTEM_INSTRUCTION,
+            userPrompt = prompt,
+            rawBaseUrl = settings.aiApiBaseUrl,
+            rawModel = settings.aiApiModel,
+            temperature = DIALOGUE_TEMPERATURE,
+        ).fold(
+            onSuccess = { raw ->
+                val parsed = parseDialogueOutput(stripReasoningBlocks(raw))
+                DialogueBatchResult(
+                    success = parsed.isNotEmpty(),
+                    attributions = parsed,
+                    backendUsed = backendLabel,
+                )
+            },
+            onFailure = { ex ->
+                DialogueBatchResult(
+                    success = false,
+                    backendUsed = backendLabel,
+                    errorMessage = ex.message ?: "Cloud API dialogue analysis failed.",
+                )
+            },
+        )
+    }
+
+    private suspend fun profileCastWithCloudApi(
+        backendLabel: String,
+        prompt: String,
+    ): CastProfileResult {
+        val settings = settingsRepository.settings.first()
+        return callOpenAiCompatibleChat(
+            systemInstruction = CAST_PROFILE_SYSTEM_INSTRUCTION,
+            userPrompt = prompt,
+            rawBaseUrl = settings.aiApiBaseUrl,
+            rawModel = settings.aiApiModel,
+            temperature = DIALOGUE_TEMPERATURE,
+        ).fold(
+            onSuccess = { raw ->
+                val parsed = parseCastProfileOutput(stripReasoningBlocks(raw))
+                CastProfileResult(
+                    success = parsed.isNotEmpty(),
+                    profiles = parsed,
+                    backendUsed = backendLabel,
+                )
+            },
+            onFailure = { ex ->
+                CastProfileResult(
+                    success = false,
+                    backendUsed = backendLabel,
+                    errorMessage = ex.message ?: "Cloud API cast profiling failed.",
+                )
+            },
+        )
+    }
+
+    private suspend fun callOpenAiCompatibleChat(
+        systemInstruction: String,
+        userPrompt: String,
+        rawBaseUrl: String,
+        rawModel: String,
+        temperature: Double,
+    ): Result<String> =
+        withContext(Dispatchers.IO) {
+            val apiKey = credentialVault?.getSecret(LocalAiModelStore.AI_CLOUD_API_KEY_ID)?.trim().orEmpty()
+            if (apiKey.isEmpty()) {
+                return@withContext Result.failure(
+                    IllegalStateException("API key is not configured. Add it in AI Settings."),
+                )
+            }
+            val baseUrl = rawBaseUrl.trim().ifBlank { LocalAiCatalog.DEFAULT_AI_API_BASE_URL }.trimEnd('/')
+            val endpoint =
+                if (baseUrl.endsWith("/chat/completions", ignoreCase = true)) {
+                    baseUrl
+                } else {
+                    "$baseUrl/chat/completions"
+                }
+            val model = rawModel.trim().ifBlank { LocalAiCatalog.DEFAULT_AI_API_MODEL }
+            val messagesArray =
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("role", "system")
+                            .put("content", systemInstruction),
+                    ).put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", userPrompt),
+                    )
+            val payload =
+                JSONObject()
+                    .put("model", model)
+                    .put("temperature", temperature)
+                    .put("messages", messagesArray)
+                    .toString()
+            try {
+                val request =
+                    Request
+                        .Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer $apiKey")
+                        .header("Content-Type", "application/json")
+                        .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                        .build()
+                okHttpClient.newCall(request).execute().use { response ->
+                    val responseBody = response.body.string()
+                    if (!response.isSuccessful) {
+                        val apiErr = parseOpenAiErrorMessage(responseBody)
+                        val msg =
+                            if (!apiErr.isNullOrBlank()) {
+                                "API error (${response.code}): $apiErr"
+                            } else {
+                                "API request failed (HTTP ${response.code})."
+                            }
+                        return@withContext Result.failure(RuntimeException(msg))
+                    }
+                    val content = parseOpenAiChatResponse(responseBody)
+                    if (content.isNullOrBlank()) {
+                        Result.failure(RuntimeException("The API returned an empty response."))
+                    } else {
+                        Result.success(content)
+                    }
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Throwable) {
+                Result.failure(ex)
+            }
+        }
+
     private fun extractAiCoreText(response: Any?): String {
         if (response == null) return ""
         val candidates =
@@ -827,7 +1055,39 @@ class CompositeLocalLlmAdvisor(
     }
 
     companion object {
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val MAX_TRANSLATION_INPUT_CHARS = 2_000
+
+        internal fun parseOpenAiChatResponse(body: String): String? =
+            runCatching {
+                val root = JSONObject(body)
+                val choices = root.optJSONArray("choices") ?: return@runCatching null
+                if (choices.length() == 0) return@runCatching null
+                val first = choices.optJSONObject(0) ?: return@runCatching null
+                val message = first.optJSONObject("message")
+                val contentObj = message?.opt("content") ?: first.opt("text")
+                when (contentObj) {
+                    is String -> contentObj.trim().takeIf { it.isNotEmpty() }
+                    is JSONArray -> {
+                        buildString {
+                            for (i in 0 until contentObj.length()) {
+                                val part = contentObj.optJSONObject(i) ?: continue
+                                val text = part.optString("text", "")
+                                if (text.isNotEmpty()) append(text)
+                            }
+                        }.trim().takeIf { it.isNotEmpty() }
+                    }
+                    else -> null
+                }
+            }.getOrNull()
+
+        internal fun parseOpenAiErrorMessage(body: String): String? =
+            runCatching {
+                val root = JSONObject(body)
+                val errorObj = root.optJSONObject("error")
+                errorObj?.optString("message", "")?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: root.optString("message", "").trim().takeIf { it.isNotEmpty() }
+            }.getOrNull()
         private const val TRANSLATION_TOP_K = 20
         private const val TRANSLATION_TOP_P = 0.9
         private const val TRANSLATION_TEMPERATURE = 0.2

@@ -114,6 +114,7 @@ fun LocalAiBackend.localizedLabel(): String =
         LocalAiBackend.AUTO -> stringResource(R.string.ai_backend_auto)
         LocalAiBackend.AICORE -> stringResource(R.string.ai_backend_aicore)
         LocalAiBackend.LITERT_LM -> stringResource(R.string.ai_backend_litert)
+        LocalAiBackend.CLOUD_API -> stringResource(R.string.ai_backend_cloud_api)
         LocalAiBackend.OFF -> stringResource(R.string.ai_backend_off)
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
+import com.linleon.reader.core.network.crypto.CredentialVault
 import com.linleon.reader.model.LocalAiAvailability
 import com.linleon.reader.model.LocalAiBackend
 import com.linleon.reader.model.LocalAiCatalog
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit
  */
 class LocalAiModelStore(
     private val context: Context,
+    private val credentialVault: CredentialVault? = null,
     private val okHttpClient: OkHttpClient =
         OkHttpClient
             .Builder()
@@ -55,12 +57,18 @@ class LocalAiModelStore(
     private val _modelStates = MutableStateFlow(buildInitialStates())
     override val modelStates: Flow<Map<String, LocalAiModelState>> = _modelStates.asStateFlow()
 
+    fun hasCloudApiKey(): Boolean =
+        runCatching {
+            !credentialVault?.getSecret(AI_CLOUD_API_KEY_ID).isNullOrBlank()
+        }.getOrDefault(false)
+
     override suspend fun availability(
         preferredBackend: LocalAiBackend,
         selectedModelId: String?,
     ): LocalAiAvailability =
         withContext(Dispatchers.IO) {
             val aicore = probeAiCore()
+            val hasApiKey = hasCloudApiKey()
             val allSpecs = LocalAiCatalog.models + _importedModels.value
             val installedSpecs =
                 allSpecs.filter { spec ->
@@ -165,6 +173,31 @@ class LocalAiModelStore(
                         )
                     }
 
+                LocalAiBackend.CLOUD_API ->
+                    if (hasApiKey) {
+                        LocalAiAvailability(
+                            isAvailable = true,
+                            activeBackend = LocalAiBackend.CLOUD_API,
+                            activeLabel = "Cloud API",
+                            detail = "Using your configured OpenAI-compatible API endpoint.",
+                            aicoreStatus = aicore.status,
+                            installedModelCount = installedSpecs.size,
+                            isSystemRestricted = aicore.isSystemRestricted,
+                            isSystemAiSupported = aicore.isAvailable,
+                        )
+                    } else {
+                        LocalAiAvailability(
+                            isAvailable = false,
+                            activeBackend = LocalAiBackend.OFF,
+                            activeLabel = "Cloud API not configured",
+                            detail = "Add an OpenAI-compatible API key in AI Settings.",
+                            aicoreStatus = aicore.status,
+                            installedModelCount = installedSpecs.size,
+                            isSystemRestricted = aicore.isSystemRestricted,
+                            isSystemAiSupported = aicore.isAvailable,
+                        )
+                    }
+
                 LocalAiBackend.AUTO ->
                     when {
                         aicore.isAvailable ->
@@ -191,12 +224,24 @@ class LocalAiModelStore(
                                 isSystemAiSupported = aicore.isAvailable,
                             )
 
+                        hasApiKey ->
+                            LocalAiAvailability(
+                                isAvailable = true,
+                                activeBackend = LocalAiBackend.CLOUD_API,
+                                activeLabel = "Auto → Cloud API",
+                                detail = "Using your configured OpenAI-compatible API endpoint.",
+                                aicoreStatus = aicore.status,
+                                installedModelCount = installedSpecs.size,
+                                isSystemRestricted = aicore.isSystemRestricted,
+                                isSystemAiSupported = aicore.isAvailable,
+                            )
+
                         else ->
                             LocalAiAvailability(
                                 isAvailable = false,
                                 activeBackend = LocalAiBackend.OFF,
                                 activeLabel = "Auto → Heuristics",
-                                detail = "Download or import a .litertlm model below to enable AI.",
+                                detail = "Download a local model or add an API key in AI Settings.",
                                 aicoreStatus = aicore.status,
                                 installedModelCount = 0,
                                 isSystemRestricted = aicore.isSystemRestricted,
@@ -569,6 +614,7 @@ class LocalAiModelStore(
     }
 
     companion object {
+        const val AI_CLOUD_API_KEY_ID = "ai_cloud_api_key"
         private const val MODELS_DIR_NAME = "local_ai"
         private const val CACHE_DIR_NAME = "local_ai_cache"
         private const val IMPORTED_INDEX_FILE = "imported_models.tsv"

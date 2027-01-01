@@ -195,7 +195,8 @@ object AppModule {
     @Singleton
     fun provideLocalAiModelStore(
         @ApplicationContext context: Context,
-    ): LocalAiModelStore = LocalAiModelStore(context)
+        credentialVault: CredentialVault,
+    ): LocalAiModelStore = LocalAiModelStore(context = context, credentialVault = credentialVault)
 
     @Provides
     @Singleton
@@ -206,7 +207,13 @@ object AppModule {
     fun provideLocalLlmAdvisor(
         store: LocalAiModelStore,
         settingsRepository: ReaderSettingsRepository,
-    ): LocalLlmAdvisor = CompositeLocalLlmAdvisor(store, settingsRepository)
+        credentialVault: CredentialVault,
+    ): LocalLlmAdvisor =
+        CompositeLocalLlmAdvisor(
+            modelStore = store,
+            settingsRepository = settingsRepository,
+            credentialVault = credentialVault,
+        )
 
     @Provides
     @Singleton
