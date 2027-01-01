@@ -196,6 +196,7 @@ import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.feature.reader.style.PublisherColorMapper
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.BookFormat
+import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.DetectedHeading
 import com.linleon.reader.model.EdgeDragAction
 import com.linleon.reader.model.GestureResolver
@@ -223,6 +224,7 @@ import com.linleon.reader.model.TapGridCell
 import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextBlockGroupInfo
+import com.linleon.reader.model.TextReplacementRule
 import com.linleon.reader.model.TextBookAnalyzer.isSpeechBoundary
 import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TextTableCell
