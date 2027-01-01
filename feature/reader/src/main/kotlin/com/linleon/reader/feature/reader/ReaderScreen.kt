@@ -4311,7 +4311,7 @@ private fun QuietReaderTopOverlayBar(
                         border = BorderStroke(0.5.dp, outerChrome.borderSubtle),
                         shadowElevation = 12.dp,
                         useThemeAppearance = useThemePillAppearance,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(52.dp),
                     ) {
                         val pillChrome = outerChrome.adaptedForQuietGlass()
                         IconButton(onClick = onBack, modifier = Modifier.fillMaxSize()) {
@@ -4319,7 +4319,7 @@ private fun QuietReaderTopOverlayBar(
                                 Lucide.ChevronLeft,
                                 contentDescription = stringResource(UiR.string.action_back),
                                 tint = pillChrome.ink,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(23.dp),
                             )
                         }
                     }
@@ -4331,7 +4331,7 @@ private fun QuietReaderTopOverlayBar(
                         border = BorderStroke(0.5.dp, outerChrome.borderSubtle),
                         shadowElevation = 12.dp,
                         useThemeAppearance = useThemePillAppearance,
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.height(52.dp),
                     ) {
                         val pillChrome = outerChrome.adaptedForQuietGlass()
                         Row(
@@ -4350,17 +4350,17 @@ private fun QuietReaderTopOverlayBar(
                                     }
                                 IconButton(
                                     onClick = { onTriggerTopControl(item) },
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(44.dp),
                                 ) {
                                     ReaderControlIcon(
                                         item = item,
                                         isBookmarked = isBookmarked,
                                         tint = tint,
-                                        iconSize = 19.dp,
+                                        iconSize = 21.dp,
                                     )
                                 }
                             }
-                            overflowAction(pillChrome, 40.dp)
+                            overflowAction(pillChrome, 44.dp)
                         }
                     }
                 }
