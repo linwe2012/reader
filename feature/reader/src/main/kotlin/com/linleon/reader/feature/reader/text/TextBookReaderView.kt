@@ -1921,19 +1921,18 @@ fun TextBookReaderView(
                                 }
                             }
                     }
-                    // Prefetch embedded images on adjacent pages so page turns draw them synchronously.
+                    // Prefetch block and inline embedded images on current and adjacent pages
+                    // so page turns and first-frame renders draw them synchronously without fallback text flashes.
                     LaunchedEffect(pagerState.currentPage, pages, irImageLoader, irCachedImageProvider) {
                         val loader = irImageLoader ?: return@LaunchedEffect
                         if (!pageLayoutReady || pages.isEmpty()) return@LaunchedEffect
                         val center = pagerState.currentPage
-                        val targets = listOf(center + 1, center - 1, center + 2)
+                        val targets = listOf(center, center + 1, center - 1, center + 2)
                         for (idx in targets) {
                             val targetPage = pages.getOrNull(idx) ?: continue
-                            for (blk in targetPage.blocks) {
-                                if (blk is TextBlock.Image && blk.resourcePath.isNotBlank()) {
-                                    if (irCachedImageProvider?.invoke(blk.resourcePath) == null) {
-                                        loader(blk.resourcePath)
-                                    }
+                            for (path in collectPageImagePaths(targetPage.blocks)) {
+                                if (irCachedImageProvider?.invoke(path) == null) {
+                                    loader(path)
                                 }
                             }
                         }
@@ -2130,6 +2129,7 @@ fun TextBookReaderView(
                                 palette,
                                 settings,
                                 selectedCustomFont,
+                                irEmbeddedFonts,
                                 baseFontSizeSp,
                                 focusModeEnabled,
                                 isTtsPlayerActive,
@@ -2141,6 +2141,7 @@ fun TextBookReaderView(
                                     palette,
                                     settings,
                                     selectedCustomFont,
+                                    irEmbeddedFonts,
                                     baseFontSizeSp,
                                     focusModeEnabled,
                                     isTtsPlayerActive,
@@ -4943,9 +4944,14 @@ private fun SingleBlockView(
             is TextBlock.Svg -> {
                 val inkArgb = textColor.toArgb()
                 val maxW = if (block.widthPx > 0) block.widthPx.coerceIn(120, 1400) else 1080
+                val onPageMediaLoaded = LocalOnPageMediaLoaded.current
                 var bitmap by remember(block.svgXml, inkArgb) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(block.svgXml, inkArgb, irSvgRenderer) {
-                    bitmap = irSvgRenderer?.invoke(block.svgXml, maxW, inkArgb)
+                    val loaded = irSvgRenderer?.invoke(block.svgXml, maxW, inkArgb)
+                    if (loaded != null) {
+                        bitmap = loaded
+                        onPageMediaLoaded?.invoke()
+                    }
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -4973,9 +4979,10 @@ private fun SingleBlockView(
                 val density = LocalDensity.current
                 val fontSizePx = with(density) { (baseFontSizeSp * if (block.display) 1.12f else 1.0f).sp.toPx() }
                 val clipboard = LocalClipboardManager.current
+                val onPageMediaLoaded = LocalOnPageMediaLoaded.current
                 var bitmap by remember(block.source, block.format, inkArgb, fontSizePx) { mutableStateOf<Bitmap?>(null) }
                 LaunchedEffect(block.source, block.format, inkArgb, fontSizePx, irMathRenderer) {
-                    bitmap =
+                    val loaded =
                         irMathRenderer?.invoke(
                             block.source,
                             block.format,
@@ -4984,6 +4991,10 @@ private fun SingleBlockView(
                             1400,
                             inkArgb,
                         )
+                    if (loaded != null) {
+                        bitmap = loaded
+                        onPageMediaLoaded?.invoke()
+                    }
                 }
                 val scrollState = rememberScrollState()
                 @OptIn(ExperimentalFoundationApi::class)
@@ -5033,6 +5044,37 @@ private fun SingleBlockView(
     }
 }
 
+internal fun collectPageImagePaths(blocks: List<TextBlock>): List<String> {
+    val paths = LinkedHashSet<String>()
+
+    fun addSpans(spans: List<IrTextSpan>) {
+        for (span in spans) {
+            val path = span.inlineImagePath
+            if (!path.isNullOrBlank()) {
+                paths.add(path)
+            }
+        }
+    }
+
+    for (blk in blocks) {
+        when (blk) {
+            is TextBlock.Image -> if (blk.resourcePath.isNotBlank()) paths.add(blk.resourcePath)
+            is TextBlock.Heading -> addSpans(blk.spans)
+            is TextBlock.Paragraph -> addSpans(blk.spans)
+            is TextBlock.ListItem -> addSpans(blk.spans)
+            is TextBlock.BlockQuote -> addSpans(blk.spans)
+            is TextBlock.Table ->
+                for (row in blk.richRows) {
+                    for (cell in row) {
+                        addSpans(cell.spans)
+                    }
+                }
+            else -> Unit
+        }
+    }
+    return paths.toList()
+}
+
 private data class InlineMathRenderResult(
     val annotated: AnnotatedString,
     val inlineContent: Map<String, InlineTextContent>,
@@ -5066,13 +5108,29 @@ private fun rememberInlineMathRender(
     val inkArgb = textColor.toArgb()
     val density = LocalDensity.current
     val inlineFontSizePx = with(density) { (baseFontSizeSp * 1.05f).sp.toPx() }
-    var bitmaps by remember(inlineSpans, inkArgb, inlineFontSizePx) { mutableStateOf<Map<Int, Bitmap>>(emptyMap()) }
-    LaunchedEffect(inlineSpans, inkArgb, inlineFontSizePx, irMathRenderer, irImageLoader) {
-        val loaded = HashMap<Int, Bitmap>(inlineSpans.size)
+    val cachedImageProvider = LocalCachedIrImageProvider.current
+    val onPageMediaLoaded = LocalOnPageMediaLoaded.current
+    var bitmaps by remember(inlineSpans, inkArgb, inlineFontSizePx, cachedImageProvider) {
+        val initial = HashMap<Int, Bitmap>(inlineSpans.size)
+        if (cachedImageProvider != null) {
+            for ((idx, span) in inlineSpans.withIndex()) {
+                val imgPath = span.inlineImagePath
+                if (!imgPath.isNullOrBlank()) {
+                    cachedImageProvider(imgPath)?.let { initial[idx] = it }
+                }
+            }
+        }
+        mutableStateOf<Map<Int, Bitmap>>(initial)
+    }
+    LaunchedEffect(inlineSpans, inkArgb, inlineFontSizePx, irMathRenderer, irImageLoader, cachedImageProvider) {
+        val loaded = HashMap<Int, Bitmap>(bitmaps)
+        var newlyLoaded = false
         for ((idx, span) in inlineSpans.withIndex()) {
+            if (loaded.containsKey(idx)) continue
             val imgPath = span.inlineImagePath
+            val cached = if (!imgPath.isNullOrBlank()) cachedImageProvider?.invoke(imgPath) else null
             val bmp =
-                when {
+                cached ?: when {
                     !imgPath.isNullOrBlank() && irImageLoader != null -> irImageLoader(imgPath)
                     !span.mathSource.isNullOrBlank() && span.mathFormat != null && irMathRenderer != null ->
                         irMathRenderer(span.mathSource!!, span.mathFormat!!, false, inlineFontSizePx, 1200, inkArgb)
@@ -5080,10 +5138,12 @@ private fun rememberInlineMathRender(
                 }
             if (bmp != null) {
                 loaded[idx] = bmp
+                newlyLoaded = true
             }
         }
-        if (loaded.isNotEmpty()) {
+        if (newlyLoaded) {
             bitmaps = loaded
+            onPageMediaLoaded?.invoke()
         }
     }
     if (bitmaps.isEmpty()) {

@@ -101,6 +101,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -589,24 +590,15 @@ class ReaderViewModel(
                                 } else {
                                     restoredLocator
                                 }
-                            _uiState.update {
-                                it.copy(
-                                    book = book,
-                                    isLoading = false,
-                                    isFixedLayout = false,
-                                    analyzedTextBook = outcome.analyzedBook,
-                                    textWindow = outcome.initialWindow,
-                                    tocItems = outcome.analyzedBook.tocItems,
-                                    currentLocator = effectiveLocator,
-                                    currentProgression = initialProgression,
-                                    isUsingNativeIrEngine = true,
-                                    irEmbeddedFonts = emptyMap(),
-                                    activeRenderEngineMode = effectiveMode,
-                                    renderEngineFallbackReason = IrFallbackReason.NONE,
-                                    renderEngineFallbackDetail = null,
-                                )
-                            }
                             val openedSession = outcome.session
+                            val fontsDeferred =
+                                viewModelScope.async {
+                                    openedSession.loadEmbeddedFontFamilies()
+                                }
+                            val initialFonts =
+                                withTimeoutOrNull(EMBEDDED_FONT_FAST_AWAIT_MS) {
+                                    fontsDeferred.await()
+                                }
                             val initChapter =
                                 effectiveLocator?.position?.let { openedSession.findChapterForLine(it) }
                                     ?: outcome.initialWindow?.startChunk
@@ -614,18 +606,37 @@ class ReaderViewModel(
                             val initStartLine = openedSession.chapterStartLine(initChapter)
                             _uiState.update {
                                 it.copy(
+                                    book = book,
+                                    isLoading = false,
+                                    isFixedLayout = false,
+                                    analyzedTextBook = outcome.analyzedBook,
+                                    textWindow = outcome.initialWindow,
                                     currentChapterIndex = initChapter,
                                     currentChapterStartLine = initStartLine,
+                                    tocItems = outcome.analyzedBook.tocItems,
+                                    currentLocator = effectiveLocator,
+                                    currentProgression = initialProgression,
+                                    isUsingNativeIrEngine = true,
+                                    irEmbeddedFonts = initialFonts.orEmpty(),
+                                    activeRenderEngineMode = effectiveMode,
+                                    renderEngineFallbackReason = IrFallbackReason.NONE,
+                                    renderEngineFallbackDetail = null,
                                 )
                             }
                             syncBackgroundPaginator(openedSession)
-                            embeddedFontsJob =
-                                viewModelScope.launch {
-                                    val fonts = openedSession.loadEmbeddedFontFamilies()
-                                    if (activeNativeIrSession === openedSession && fonts.isNotEmpty()) {
-                                        _uiState.update { it.copy(irEmbeddedFonts = fonts) }
+                            if (initialFonts == null) {
+                                embeddedFontsJob =
+                                    viewModelScope.launch {
+                                        try {
+                                            val fonts = fontsDeferred.await()
+                                            if (activeNativeIrSession === openedSession && fonts.isNotEmpty()) {
+                                                _uiState.update { it.copy(irEmbeddedFonts = fonts) }
+                                            }
+                                        } finally {
+                                            fontsDeferred.cancel()
+                                        }
                                     }
-                                }
+                            }
                             ColdLaunchPerf.mark("vm_isLoading_false", "engine=ir blocks=${outcome.analyzedBook.blocks.size}")
                             return
                         }
@@ -3454,6 +3465,7 @@ class ReaderViewModel(
         private val pendingHeadingWrites = ConcurrentHashMap<BookId, CompletableDeferred<Unit>>()
         private val pendingBookmarkWrites = ConcurrentHashMap<BookId, CompletableDeferred<Unit>>()
         private const val DEFAULT_DEBOUNCE_MS = 500L
+        private const val EMBEDDED_FONT_FAST_AWAIT_MS = 150L
         private const val SEARCH_DEBOUNCE_MS = 100L
         private const val MAX_SEARCH_RESULTS = 200
         private const val SEARCH_BATCH_SIZE = 50
