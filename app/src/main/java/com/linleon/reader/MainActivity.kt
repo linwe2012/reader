@@ -4045,6 +4045,7 @@ class MainActivity : AppCompatActivity() {
                         onLocatorChanged = readerViewModel::onLocatorChanged,
                         onVisibleLineRangeChanged = readerViewModel::onVisibleLineRangeChanged,
                         onVisibleTextPageRangeChanged = readerViewModel::onVisibleTextPageRangeChanged,
+                        onForegroundPagesReady = readerViewModel::onForegroundPagesReady,
                         onAddTextAnnotation = readerViewModel::addTextAnnotation,
                         onAddReadiumAnnotation = readerViewModel::addReadiumAnnotation,
                         onUpdateAnnotation = readerViewModel::updateAnnotation,

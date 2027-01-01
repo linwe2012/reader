@@ -170,4 +170,63 @@ class BackgroundChapterPaginatorTest {
             assertEquals(2, paginator.state.value.chapterPageCount(2))
             paginator.close()
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun recordChapterResultSkipsBackgroundWorkAndInvokesOnIdleOrComplete() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val backgroundComputed = mutableListOf<Int>()
+            var idleCallbacks = 0
+            val paginator =
+                BackgroundChapterPaginator(
+                    cache = null,
+                    paginateChapter = { ch ->
+                        backgroundComputed += ch
+                        ChapterPageSummary(ch, pageCount = 3)
+                    },
+                    dispatcher = dispatcher,
+                    onIdleOrComplete = { idleCallbacks += 1 },
+                )
+            paginator.configure(sampleKey, totalChapters = 3, priorityChapter = 1)
+            // Foreground finishes chapter 1 before the background worker runs.
+            paginator.recordChapterResult(sampleKey, ChapterPageSummary(chapterIndex = 1, pageCount = 5))
+            advanceUntilIdle()
+
+            assertFalse(1 in backgroundComputed)
+            assertEquals(5, paginator.state.value.chapterPageCount(1))
+            assertEquals(3, paginator.state.value.chapterPageCount(0))
+            assertEquals(3, paginator.state.value.chapterPageCount(2))
+            assertTrue(paginator.state.value.isComplete)
+            assertTrue(idleCallbacks >= 1)
+            paginator.close()
+        }
+
+    @Test
+    fun extractForegroundChapterSummariesOnlyIncludesFullyContainedChapters() {
+        val starts = intArrayOf(0, 100, 220, 350)
+        val pageStarts =
+            listOf(
+                50 to 0,   // partial chapter 0 (window starts at 40)
+                100 to 0,  // chapter 1 page 1
+                145 to 12, // chapter 1 page 2
+                220 to 0,  // chapter 2 page 1
+                260 to 0,  // chapter 2 page 2
+                310 to 4,  // chapter 2 page 3
+                350 to 0,  // partial chapter 3 (window ends at 380, totalLines = 500)
+            )
+        val summaries =
+            extractForegroundChapterSummaries(
+                windowStartLine = 40,
+                windowEndLineExclusive = 380,
+                pageStarts = pageStarts,
+                totalChapters = 4,
+                totalLines = 500,
+                chapterStartLine = { starts[it] },
+            )
+        assertEquals(listOf(1, 2), summaries.map { it.chapterIndex })
+        assertEquals(2, summaries[0].pageCount)
+        assertEquals(3, summaries[1].pageCount)
+        assertTrue(summaries.all { it.isValid(4) })
+    }
 }

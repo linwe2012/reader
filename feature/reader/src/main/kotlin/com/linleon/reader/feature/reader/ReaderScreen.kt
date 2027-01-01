@@ -323,6 +323,7 @@ data class ReaderScreenCallbacks(
     val onLocatorChanged: (LocatorData) -> Unit,
     val onVisibleLineRangeChanged: (Int, Int) -> Unit = { _, _ -> },
     val onVisibleTextPageRangeChanged: (TextPageRange?) -> Unit = {},
+    val onForegroundPagesReady: (Int, Int, List<Pair<Int, Int>>) -> Unit = { _, _, _ -> },
     val onAddTextAnnotation: (AnnotationKind, Int, String, String) -> Unit = { _, _, _, _ -> },
     val onAddReadiumAnnotation: (AnnotationKind, LocatorData, String, String) -> Unit = { _, _, _, _ -> },
     val onUpdateAnnotation: (Bookmark, AnnotationKind, String) -> Unit = { _, _, _ -> },
@@ -2039,6 +2040,7 @@ fun ReaderScreen(
                                             floatingLightExpanded,
                                     onVisibleLineRangeChanged = callbacks.onVisibleLineRangeChanged,
                                     onVisibleTextPageRangeChanged = callbacks.onVisibleTextPageRangeChanged,
+                                    onForegroundPagesReady = callbacks.onForegroundPagesReady,
                                     onAddAnnotation = { kind, line, text ->
                                         callbacks.onAddTextAnnotation(kind, line, text, "")
                                     },

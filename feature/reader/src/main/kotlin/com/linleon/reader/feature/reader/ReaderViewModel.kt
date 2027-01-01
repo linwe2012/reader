@@ -15,6 +15,7 @@ import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
 import com.linleon.reader.feature.reader.ir.NativeBookIrSession
 import com.linleon.reader.feature.reader.ir.NativeIrOpenOutcome
 import com.linleon.reader.feature.reader.pagination.BackgroundChapterPaginator
+import com.linleon.reader.feature.reader.pagination.extractForegroundChapterSummaries
 import com.linleon.reader.feature.reader.pagination.ChapterPageIndexCache
 import com.linleon.reader.feature.reader.pagination.PaginationGeometry
 import com.linleon.reader.feature.reader.session.OpenedPublication
@@ -320,6 +321,9 @@ class ReaderViewModel(
     }
     private val paginationYieldFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     private var chapterPaginator: BackgroundChapterPaginator? = null
+
+    @Volatile
+    private var latestPaginationLayoutKey: String? = null
     private var pageIndexCollectJob: Job? = null
     private var pageIndexRunningJob: Job? = null
     private var pageIndexLiveJob: Job? = null
@@ -2291,6 +2295,8 @@ class ReaderViewModel(
         pageIndexLiveJob = null
         chapterPaginator?.close()
         chapterPaginator = null
+        latestPaginationLayoutKey = null
+        activeNativeIrSession?.releasePaginationHandle()
     }
 
     private fun syncBackgroundPaginator(session: NativeBookIrSession) {
@@ -2301,6 +2307,7 @@ class ReaderViewModel(
                 if (currentSession !== session) return@syncBackgroundPaginatorCore null
                 currentSession.loadSingleChapterForPagination(chIdx)
             },
+            onIdleOrComplete = { session.releasePaginationHandle() },
         )
     }
 
@@ -2318,6 +2325,7 @@ class ReaderViewModel(
     private fun syncBackgroundPaginatorCore(
         totalChapters: Int,
         loadUnitBlocks: suspend (Int) -> List<TextBlock>?,
+        onIdleOrComplete: (() -> Unit)? = null,
     ) {
         val geometry = latestPaginationGeometry ?: return
         val book = _uiState.value.book ?: return
@@ -2372,6 +2380,7 @@ class ReaderViewModel(
                 respectPublisherStyles = geometry.respectPublisherStyles,
             )
         latestBackgroundMetrics = metrics
+        latestPaginationLayoutKey = key
         val priorityChapter = _uiState.value.currentChapterIndex.coerceIn(0, (totalChapters - 1).coerceAtLeast(0))
         val existing = chapterPaginator
         val paginator =
@@ -2388,6 +2397,7 @@ class ReaderViewModel(
                         },
                         isYieldRequested = { paginationYieldFlag.get() },
                         onLog = { msg -> android.util.Log.i("BgPagination", msg) },
+                        onIdleOrComplete = onIdleOrComplete,
                     )
                 chapterPaginator = created
                 pageIndexCollectJob?.cancel()
@@ -2434,6 +2444,42 @@ class ReaderViewModel(
                 created
             }
         paginator.configure(key, totalChapters, priorityChapter)
+    }
+
+    fun onForegroundPagesReady(
+        windowStartLine: Int,
+        windowEndLineExclusive: Int,
+        pageStarts: List<Pair<Int, Int>>,
+    ) {
+        val paginator = chapterPaginator ?: return
+        val layoutKey = latestPaginationLayoutKey ?: return
+        val irSession = activeNativeIrSession
+        val txtSession = activeTextSession
+        val summaries =
+            when {
+                irSession != null ->
+                    extractForegroundChapterSummaries(
+                        windowStartLine = windowStartLine,
+                        windowEndLineExclusive = windowEndLineExclusive,
+                        pageStarts = pageStarts,
+                        totalChapters = irSession.chapterCount,
+                        totalLines = irSession.totalVirtualLines,
+                        chapterStartLine = irSession::chapterStartLine,
+                    )
+                txtSession != null ->
+                    extractForegroundChapterSummaries(
+                        windowStartLine = windowStartLine,
+                        windowEndLineExclusive = windowEndLineExclusive,
+                        pageStarts = pageStarts,
+                        totalChapters = txtSession.index.chunkCount,
+                        totalLines = txtSession.index.totalLines,
+                        chapterStartLine = { idx -> txtSession.index.chunkStartLines.getOrElse(idx) { 0 } },
+                    )
+                else -> emptyList()
+            }
+        for (summary in summaries) {
+            paginator.recordChapterResult(layoutKey, summary)
+        }
     }
 
     fun onVisibleLineRangeChanged(

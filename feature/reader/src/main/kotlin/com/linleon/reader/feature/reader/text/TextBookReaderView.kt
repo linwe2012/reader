@@ -760,6 +760,7 @@ fun TextBookReaderView(
     dismissSelection: Boolean = false,
     onVisibleLineRangeChanged: ((Int, Int) -> Unit)? = null,
     onVisibleTextPageRangeChanged: ((TextPageRange?) -> Unit)? = null,
+    onForegroundPagesReady: ((Int, Int, List<Pair<Int, Int>>) -> Unit)? = null,
     onAddAnnotation: ((AnnotationKind, Int, String) -> Unit)? = null,
     onOpenNoteForSelection: ((Int, String) -> Unit)? = null,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
@@ -891,6 +892,7 @@ fun TextBookReaderView(
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
     val latestOnVisibleRange by rememberUpdatedState(onVisibleLineRangeChanged)
     val latestOnTextPageRange by rememberUpdatedState(onVisibleTextPageRangeChanged)
+    val latestOnForegroundPagesReady by rememberUpdatedState(onForegroundPagesReady)
     LaunchedEffect(settings.readingMode) {
         if (settings.readingMode != ReadingMode.PAGINATED_HORIZONTAL) latestOnTextPageRange?.invoke(null)
     }
@@ -1677,6 +1679,14 @@ fun TextBookReaderView(
                         paginationInput.blocks = analyzedBook.blocks
                         paginationInput.metrics = metrics
                         paginationInput.paragraphMeasurer = paragraphMeasurer
+                        val currentWindow = textWindow
+                        if (currentWindow != null && repaginated.isNotEmpty()) {
+                            latestOnForegroundPagesReady?.invoke(
+                                currentWindow.startLineIndex,
+                                currentWindow.endLineIndexExclusive,
+                                repaginated.map { it.firstLineIndex to it.charOffsetInLine },
+                            )
+                        }
                         if (isExplicitJump) {
                             val targetPageData = repaginated[targetPage]
                             anchorLine = if (requestedProgression != null) targetPageData.firstLineIndex else targetLine

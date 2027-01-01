@@ -73,6 +73,10 @@ sealed interface NativeIrOpenOutcome {
  */
 class NativeBookIrSession private constructor(
     private var handle: Long,
+    private val filePath: String,
+    private val supportsSvg: Boolean,
+    private val supportsMath: Boolean,
+    private val maxTableColumns: Int,
     val manifest: BookIrManifest,
     val format: BookFormat,
     val renderMode: BookRenderEngineMode,
@@ -94,6 +98,60 @@ class NativeBookIrSession private constructor(
     private val imageDimensionsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
     private val foregroundWaitingCount = java.util.concurrent.atomic.AtomicInteger(0)
     private val foregroundGate = Object()
+    private val paginationLock = Any()
+
+    @Volatile
+    private var paginationHandle: Long = 0L
+
+    /**
+     * Runs a background-pagination JNI call on a dedicated secondary Rust book handle so it never
+     * contends with foreground page turns, chapter skips, or image decodes on the primary handle.
+     * Falls back to the primary handle only if opening the secondary handle fails.
+     */
+    private inline fun <T> withPaginationNativeHandle(block: (Long) -> T): T? {
+        if (closed) return null
+        var usedDedicatedHandle = false
+        val dedicatedResult =
+            synchronized(paginationLock) {
+                if (closed) return null
+                var h = paginationHandle
+                if (h == 0L && NativeBookIrBridge.isAvailable) {
+                    h =
+                        NativeBookIrBridge.nativeOpenBookWithCaps(
+                            path = filePath,
+                            formatHint = format.extension,
+                            supportsSvg = supportsSvg,
+                            supportsMath = supportsMath,
+                            maxTableColumns = maxTableColumns,
+                        )
+                    if (h != 0L) {
+                        paginationHandle = h
+                    }
+                }
+                if (h != 0L) {
+                    usedDedicatedHandle = true
+                    block(h)
+                } else {
+                    null
+                }
+            }
+        if (usedDedicatedHandle) return dedicatedResult
+        awaitForegroundIdle()
+        return synchronized(this) {
+            if (closed || handle == 0L) null else block(handle)
+        }
+    }
+
+    /** Closes and releases the dedicated background pagination Rust handle once pagination is idle or complete. */
+    fun releasePaginationHandle() {
+        synchronized(paginationLock) {
+            val h = paginationHandle
+            paginationHandle = 0L
+            if (h != 0L && NativeBookIrBridge.isAvailable) {
+                NativeBookIrBridge.nativeCloseBook(h)
+            }
+        }
+    }
 
     private inline fun <T> withForegroundNativeLock(block: () -> T): T {
         foregroundWaitingCount.incrementAndGet()
@@ -235,15 +293,10 @@ class NativeBookIrSession private constructor(
             }
         }
 
-        if (isBackground) awaitForegroundIdle()
         val freshBytes =
             if (isBackground) {
-                synchronized(this) {
-                    if (closed || handle == 0L) {
-                        null
-                    } else {
-                        NativeBookIrBridge.nativeLoadChapter(handle, chRef.index, requestedLayoutFeatures)
-                    }
+                withPaginationNativeHandle { h ->
+                    NativeBookIrBridge.nativeLoadChapter(h, chRef.index, requestedLayoutFeatures)
                 }
             } else {
                 withForegroundNativeLock {
@@ -925,11 +978,10 @@ class NativeBookIrSession private constructor(
         imageDimensionsCache[resourcePath]?.let { (w, h) ->
             return if (w > 0 && h > 0) w to h else null
         }
-        if (isBackground) awaitForegroundIdle()
         val bytes =
             if (isBackground) {
-                synchronized(this) {
-                    if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
+                withPaginationNativeHandle { h ->
+                    NativeBookIrBridge.nativeLoadResource(h, resourcePath)
                 }
             } else {
                 withForegroundNativeLock {
@@ -1175,6 +1227,7 @@ class NativeBookIrSession private constructor(
             chapterCache.evictAll()
             imageDimensionsCache.clear()
         }
+        releasePaginationHandle()
         synchronized(foregroundGate) { foregroundGate.notifyAll() }
     }
 
@@ -1651,12 +1704,18 @@ class NativeBookIrSession private constructor(
         ) {
             runCatching {
                 target.parentFile?.mkdirs()
-                val tmp = File(target.parentFile, ".${target.name}.tmp")
-                tmp.writeBytes(bytes)
-                if (target.exists()) target.delete()
-                if (!tmp.renameTo(target)) {
-                    tmp.copyTo(target, overwrite = true)
-                    tmp.delete()
+                val tmp =
+                    File(
+                        target.parentFile,
+                        ".${target.name}.${System.identityHashCode(Thread.currentThread())}.${System.nanoTime()}.tmp",
+                    )
+                try {
+                    tmp.writeBytes(bytes)
+                    if (!tmp.renameTo(target)) {
+                        tmp.copyTo(target, overwrite = true)
+                    }
+                } finally {
+                    if (tmp.exists()) tmp.delete()
                 }
             }
         }
@@ -1762,6 +1821,10 @@ class NativeBookIrSession private constructor(
                     val session =
                         NativeBookIrSession(
                             handle = handle,
+                            filePath = filePath,
+                            supportsSvg = supportsSvg,
+                            supportsMath = supportsMath,
+                            maxTableColumns = maxTableColumns,
                             manifest = manifest,
                             format = format,
                             renderMode = mode,

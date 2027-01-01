@@ -2,6 +2,7 @@ package com.linleon.reader.feature.reader.pagination
 
 import com.linleon.reader.model.BookPageIndexState
 import com.linleon.reader.model.ChapterPageSummary
+import com.linleon.reader.model.PageStartAnchor
 import com.linleon.reader.model.PaginationLiveProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -16,6 +17,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.Closeable
@@ -58,6 +60,7 @@ class BackgroundChapterPaginator(
     private val persistEveryNChapters: Int = DEFAULT_PERSIST_BATCH_SIZE,
     private val yieldPollMs: Long = DEFAULT_YIELD_POLL_MS,
     private val onLog: ((String) -> Unit)? = null,
+    private val onIdleOrComplete: (() -> Unit)? = null,
 ) : Closeable {
     constructor(
         cache: ChapterPageIndexCache?,
@@ -67,6 +70,7 @@ class BackgroundChapterPaginator(
         persistEveryNChapters: Int = DEFAULT_PERSIST_BATCH_SIZE,
         yieldPollMs: Long = DEFAULT_YIELD_POLL_MS,
         onLog: ((String) -> Unit)? = null,
+        onIdleOrComplete: (() -> Unit)? = null,
     ) : this(
         cache = cache,
         paginateChapter = { ch, _ -> paginateChapter(ch) },
@@ -75,6 +79,7 @@ class BackgroundChapterPaginator(
         persistEveryNChapters = persistEveryNChapters,
         yieldPollMs = yieldPollMs,
         onLog = onLog,
+        onIdleOrComplete = onIdleOrComplete,
     )
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val generation = AtomicInteger(0)
@@ -156,12 +161,38 @@ class BackgroundChapterPaginator(
         layoutKey: String,
         summary: ChapterPageSummary,
     ) {
-        val cur = _state.value
-        if (cur.layoutKey != layoutKey) return
-        val updated = cur.withChapter(summary)
-        if (updated !== cur) {
-            _state.value = updated
-            cache?.save(updated)
+        if (layoutKey.isBlank()) return
+        var merged = false
+        val updated =
+            _state.updateAndGet { cur ->
+                if (cur.layoutKey != layoutKey ||
+                    cur.chapters.containsKey(summary.chapterIndex) ||
+                    !summary.isValid(cur.totalChapters)
+                ) {
+                    cur
+                } else {
+                    val next = cur.withChapter(summary)
+                    if (next !== cur) {
+                        merged = true
+                    }
+                    next
+                }
+            }
+        if (!merged) return
+        _liveProgress.value =
+            _liveProgress.value.copy(
+                completedChapters = updated.completedChapters,
+                totalChapters = updated.totalChapters,
+                isRunning = !updated.isComplete && _isRunning.value,
+                isComplete = updated.isComplete,
+                indexedPagesTotal = updated.chapters.values.sumOf { it.pageCount },
+            )
+        cache?.save(updated)
+        if (updated.isComplete) {
+            activeJob?.cancel()
+            activeJob = null
+            _isRunning.value = false
+            onIdleOrComplete?.invoke()
         }
     }
 
@@ -185,6 +216,7 @@ class BackgroundChapterPaginator(
         if (cur.completedChapters > 0 && cur.layoutKey.isNotBlank()) {
             cache?.save(cur)
         }
+        onIdleOrComplete?.invoke()
     }
 
     private fun launchWorker(expectedGen: Int) {
@@ -252,9 +284,18 @@ class BackgroundChapterPaginator(
                                 )
                             continue
                         }
-                        val updated = _state.value.withChapter(summary)
-                        if (updated !== _state.value) {
-                            _state.value = updated
+                        var merged = false
+                        val updated =
+                            _state.updateAndGet { cur ->
+                                if (cur.layoutKey != snapshot.layoutKey || cur.chapters.containsKey(summary.chapterIndex)) {
+                                    cur
+                                } else {
+                                    val next = cur.withChapter(summary)
+                                    if (next !== cur) merged = true
+                                    next
+                                }
+                            }
+                        if (merged) {
                             dirtyCount += 1
                             _liveProgress.value =
                                 PaginationLiveProgress(
@@ -305,6 +346,9 @@ class BackgroundChapterPaginator(
                             cache?.save(cur)
                         }
                     }
+                    if (generation.get() == expectedGen) {
+                        onIdleOrComplete?.invoke()
+                    }
                 }
             }
     }
@@ -318,4 +362,48 @@ class BackgroundChapterPaginator(
         private const val DEFAULT_PERSIST_BATCH_SIZE = 4
         private const val DEFAULT_YIELD_POLL_MS = 120L
     }
+}
+
+/**
+ * Extracts per-chapter [ChapterPageSummary] entries from a foreground window's paginated pages
+ * for every chapter completely contained within `[windowStartLine, windowEndLineExclusive)`.
+ */
+internal fun extractForegroundChapterSummaries(
+    windowStartLine: Int,
+    windowEndLineExclusive: Int,
+    pageStarts: List<Pair<Int, Int>>,
+    totalChapters: Int,
+    totalLines: Int,
+    chapterStartLine: (Int) -> Int,
+): List<ChapterPageSummary> {
+    if (pageStarts.isEmpty() || totalChapters <= 0 || windowEndLineExclusive <= windowStartLine) {
+        return emptyList()
+    }
+    val summaries = ArrayList<ChapterPageSummary>(3)
+    for (ch in 0 until totalChapters) {
+        val chStart = chapterStartLine(ch)
+        val chEnd = if (ch + 1 < totalChapters) chapterStartLine(ch + 1) else totalLines
+        if (chEnd <= chStart) continue
+        if (chStart < windowStartLine || chEnd > windowEndLineExclusive) continue
+
+        var prevLine = chStart
+        var prevChar = 0
+        val anchors = ArrayList<PageStartAnchor>()
+        for ((rawLine, rawChar) in pageStarts) {
+            if (rawLine < chStart || rawLine >= chEnd) continue
+            val line = rawLine.coerceAtLeast(prevLine)
+            val safeChar = rawChar.coerceAtLeast(0)
+            val charOffset = if (line == prevLine) safeChar.coerceAtLeast(prevChar) else safeChar
+            prevLine = line
+            prevChar = charOffset
+            anchors += PageStartAnchor(chapterIndex = ch, blockIndex = line, charOffset = charOffset)
+        }
+        if (anchors.isNotEmpty()) {
+            val summary = ChapterPageSummary(chapterIndex = ch, pageCount = anchors.size, pageStarts = anchors)
+            if (summary.isValid(totalChapters)) {
+                summaries += summary
+            }
+        }
+    }
+    return summaries
 }
