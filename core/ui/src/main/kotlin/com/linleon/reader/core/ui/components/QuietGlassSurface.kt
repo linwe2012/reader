@@ -469,7 +469,9 @@ fun Modifier.captureQuietGlassBackdrop(
     return this.composed {
         val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
         val isFrozen = freezeSampling || envFrozen
-        val activeVitro = enabled && captureVitro && !isFrozen
+        // Keep an already-requested Vitro backdrop alive during motion freezes so Liquid Glass
+        // surfaces never tear down and bounce to Frosted/Solid mid-page-flip.
+        val activeVitro = enabled && captureVitro
         val activeFrosted = enabled && captureFrosted
         val allocatedVitro =
             if (activeVitro) {

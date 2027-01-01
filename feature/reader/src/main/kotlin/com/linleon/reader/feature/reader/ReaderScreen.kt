@@ -1854,7 +1854,7 @@ fun ReaderScreen(
                                 style = resolveQuietGlassStyleMode(readerGlassEnabled, readerLiquidGlass),
                                 hostKind = readerHostKind,
                                 visible = isReaderGlassOverlayVisible,
-                                transitionFrozen = readerMotionFrozen,
+                                transitionFrozen = false,
                             ),
                         capability = readerGlassCapability,
                     ),
@@ -1865,7 +1865,7 @@ fun ReaderScreen(
                                 style = resolveQuietGlassStyleMode(ttsGlassEnabled, ttsLiquidGlass),
                                 hostKind = readerHostKind,
                                 visible = isTtsGlassSurfaceVisible,
-                                transitionFrozen = readerMotionFrozen,
+                                transitionFrozen = false,
                             ),
                         capability = readerGlassCapability,
                     ),
@@ -2686,6 +2686,8 @@ fun ReaderScreen(
                                 else -> 26.dp
                             },
                         onTotalDrawerHeightPxChanged = { bottomDrawerHeightPx = it },
+                        tabBarGlassEnabled = readerGlassEnabled,
+                        tabBarLiquidGlass = readerLiquidGlass,
                     )
                 }
             }
@@ -4516,6 +4518,8 @@ private fun QuietReaderBottomDrawer(
     backdropDimAlpha: Float = 0f,
     topCornerRadius: Dp = 26.dp,
     onTotalDrawerHeightPxChanged: (Float) -> Unit = {},
+    tabBarGlassEnabled: Boolean = LocalQuietGlassEnabled.current,
+    tabBarLiquidGlass: Boolean = LocalQuietGlassLiquid.current,
     modifier: Modifier = Modifier,
 ) {
     val chapterLabel = state.currentLocator?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.reader_reading_progress)
@@ -4683,13 +4687,18 @@ private fun QuietReaderBottomDrawer(
                     }
                 }
             }
-        QuietFloatingNavPillBar(
-            tabs = navTabs,
-            selectedIndex = activeControlIndex,
-            chrome = chrome,
-            surfaceAlphaMultiplier = bgAlphaScale,
-            contentAlpha = hudGhostAlpha,
-        )
+        CompositionLocalProvider(
+            LocalQuietGlassEnabled provides tabBarGlassEnabled,
+            LocalQuietGlassLiquid provides tabBarLiquidGlass,
+        ) {
+            QuietFloatingNavPillBar(
+                tabs = navTabs,
+                selectedIndex = activeControlIndex,
+                chrome = chrome,
+                surfaceAlphaMultiplier = bgAlphaScale,
+                contentAlpha = hudGhostAlpha,
+            )
+        }
     }
 
     val innerDrawerBg =
