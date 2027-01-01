@@ -368,6 +368,12 @@ sealed interface TextBlock {
         override val lineIndex: Int,
         override val progression: Double,
     ) : TextBlock
+
+    data class PageBreak(
+        override val index: Int,
+        override val lineIndex: Int,
+        override val progression: Double,
+    ) : TextBlock
 }
 
 /** Fully analyzed TXT/Markdown document derived without modifying the source file. */
@@ -810,7 +816,7 @@ object TextBookAnalyzer {
                     is TextBlock.Table -> block.rows.joinToString(". ") { it.joinToString(", ") }
                     is TextBlock.Svg -> block.alt
                     is TextBlock.Math -> ""
-                    is TextBlock.CodeBlock, is TextBlock.Image, is TextBlock.ThematicBreak -> ""
+                    is TextBlock.CodeBlock, is TextBlock.Image, is TextBlock.ThematicBreak, is TextBlock.PageBreak -> ""
                 }
             val blockOffset =
                 (block as? TextBlock.Paragraph)?.lineOffset ?: if (block.lineIndex == previousLine) nextBlockOffset else 0

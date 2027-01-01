@@ -91,6 +91,7 @@ class NativeBookIrSession private constructor(
         }
 
     private val chapterCache = LruCache<Int, BookIrChapter>(CHAPTER_MEMORY_CACHE_COUNT)
+    private val imageDimensionsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
 
     @Volatile
     var lateFallbackReason: IrFallbackReason = IrFallbackReason.NONE
@@ -823,6 +824,7 @@ class NativeBookIrSession private constructor(
                 totalVirtualLines = totalVirtualLines,
                 chapterLayouts = layouts,
                 appliedFeatureMask = appliedLayoutFeatures,
+                imageDimensionResolver = ::probeImageDimensions,
             )
         runCatching {
             ColdLaunchPerf.mark(
@@ -844,6 +846,27 @@ class NativeBookIrSession private constructor(
             totalLines = totalVirtualLines,
             analyzedBook = analyzed,
         )
+    }
+
+    /** Probes intrinsic pixel dimensions of an embedded raster image via header-only decode (cached per session). */
+    private fun probeImageDimensions(resourcePath: String): Pair<Int, Int>? {
+        if (closed || resourcePath.isBlank() || resourcePath.endsWith(".svg", ignoreCase = true)) return null
+        imageDimensionsCache[resourcePath]?.let { (w, h) ->
+            return if (w > 0 && h > 0) w to h else null
+        }
+        val bytes =
+            synchronized(this) {
+                if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
+            } ?: return null
+        if (looksLikeSvg(bytes)) {
+            imageDimensionsCache[resourcePath] = 0 to 0
+            return null
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds) }
+        val dims = if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else 0 to 0
+        imageDimensionsCache[resourcePath] = dims
+        return if (dims.first > 0 && dims.second > 0) dims else null
     }
 
     /** Loads and decodes an embedded book image (including `.svg` via `resvg`) with LRU caching. */
@@ -1061,6 +1084,7 @@ class NativeBookIrSession private constructor(
             cachedEmbeddedFonts = null
             imageCache.evictAll()
             chapterCache.evictAll()
+            imageDimensionsCache.clear()
         }
     }
 
@@ -1623,6 +1647,7 @@ class NativeBookIrSession private constructor(
             nextSlot: () -> Int,
             outBlocks: MutableList<TextBlock>,
             outHeadings: MutableList<DetectedHeading>,
+            imageDimensionResolver: ((String) -> Pair<Int, Int>?)? = null,
         ) {
             val typo = lookup.typographyByBlock[irBlockIndex]
             val group = lookup.groupsByBlock[irBlockIndex]
@@ -1748,6 +1773,14 @@ class NativeBookIrSession private constructor(
                 }
                 is IrBlock.Image -> {
                     if (irBlock.resourcePath.isNotBlank()) {
+                        val probed =
+                            if (irBlock.widthPx <= 0 || irBlock.heightPx <= 0) {
+                                imageDimensionResolver?.invoke(irBlock.resourcePath)
+                            } else {
+                                null
+                            }
+                        val resolvedW = if (irBlock.widthPx > 0) irBlock.widthPx else (probed?.first ?: 0)
+                        val resolvedH = if (irBlock.heightPx > 0) irBlock.heightPx else (probed?.second ?: 0)
                         outBlocks +=
                             TextBlock.Image(
                                 index = nextBlockIndex(),
@@ -1756,8 +1789,8 @@ class NativeBookIrSession private constructor(
                                 resourcePath = irBlock.resourcePath,
                                 alt = irBlock.alt,
                                 caption = irBlock.caption,
-                                widthPx = irBlock.widthPx,
-                                heightPx = irBlock.heightPx,
+                                widthPx = resolvedW,
+                                heightPx = resolvedH,
                                 sizeHint = lookup.imageSizeByBlock[irBlockIndex],
                                 layoutGroup = group,
                             )
@@ -1830,9 +1863,17 @@ class NativeBookIrSession private constructor(
                             )
                     }
                 }
-                IrBlock.ThematicBreak, IrBlock.PageBreak -> {
+                IrBlock.ThematicBreak -> {
                     outBlocks +=
                         TextBlock.ThematicBreak(
+                            index = nextBlockIndex(),
+                            lineIndex = nextSlot(),
+                            progression = 0.0,
+                        )
+                }
+                IrBlock.PageBreak -> {
+                    outBlocks +=
+                        TextBlock.PageBreak(
                             index = nextBlockIndex(),
                             lineIndex = nextSlot(),
                             progression = 0.0,
@@ -1848,6 +1889,7 @@ class NativeBookIrSession private constructor(
             totalVirtualLines: Int,
             chapterLayouts: Map<Int, IrChapterLayoutExt> = emptyMap(),
             appliedFeatureMask: Int = IrLayoutFeatures.ALL,
+            imageDimensionResolver: ((String) -> Pair<Int, Int>?)? = null,
         ): AnalyzedTextBook {
             val rawBlocks = mutableListOf<TextBlock>()
             val headings = mutableListOf<DetectedHeading>()
@@ -1905,6 +1947,7 @@ class NativeBookIrSession private constructor(
                         nextSlot = { localSlot++ },
                         outBlocks = chapterBlocks,
                         outHeadings = chapterHeadings,
+                        imageDimensionResolver = imageDimensionResolver,
                     )
                 }
 
@@ -1919,6 +1962,16 @@ class NativeBookIrSession private constructor(
                 }
                 for (h in chapterHeadings) {
                     headings += h.copy(lineIndex = mapLocalToVirtual(h.lineIndex))
+                }
+                if (rawBlocks.isNotEmpty() && chapterBlocks.isNotEmpty() && rawBlocks.last() !is TextBlock.PageBreak) {
+                    val breakLine = mapLocalToVirtual(chapterBlocks.first().lineIndex)
+                    val breakProg = (breakLine.toDouble() / denom).coerceIn(0.0, 1.0)
+                    rawBlocks +=
+                        TextBlock.PageBreak(
+                            index = blockIndex++,
+                            lineIndex = breakLine,
+                            progression = breakProg,
+                        )
                 }
                 for (b in chapterBlocks) {
                     val vLine = mapLocalToVirtual(b.lineIndex)
@@ -1978,6 +2031,14 @@ class NativeBookIrSession private constructor(
             var lineIndex = 0
 
             for (chapter in chapters) {
+                if (rawBlocks.isNotEmpty() && rawBlocks.last() !is TextBlock.PageBreak) {
+                    rawBlocks +=
+                        TextBlock.PageBreak(
+                            index = blockIndex++,
+                            lineIndex = lineIndex,
+                            progression = 0.0,
+                        )
+                }
                 chapterStartLine[chapter.chapterIndex] = lineIndex
                 val chapterTitle = chapter.title.trim()
                 if (needsChapterHeading(manifest, chapter)) {
@@ -2077,6 +2138,7 @@ class NativeBookIrSession private constructor(
                 is TextBlock.Svg -> block.copy(lineIndex = lineIndex, progression = progression)
                 is TextBlock.Math -> block.copy(lineIndex = lineIndex, progression = progression)
                 is TextBlock.ThematicBreak -> block.copy(lineIndex = lineIndex, progression = progression)
+                is TextBlock.PageBreak -> block.copy(lineIndex = lineIndex, progression = progression)
             }
 
         private fun decodeNativeRgbaOrSampledBitmap(

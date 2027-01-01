@@ -637,7 +637,7 @@ object ReaderTextSearch {
             is TextBlock.Table -> block.rows.joinToString("\n") { it.joinToString(" | ") }
             is TextBlock.Svg -> block.alt
             is TextBlock.Math -> block.source
-            is TextBlock.ThematicBreak -> ""
+            is TextBlock.ThematicBreak, is TextBlock.PageBreak -> ""
         }
 }
 

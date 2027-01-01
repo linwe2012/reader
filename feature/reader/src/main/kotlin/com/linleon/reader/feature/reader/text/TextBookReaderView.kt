@@ -94,6 +94,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -353,10 +354,42 @@ internal fun textBlockCharacterOffsets(blocks: List<TextBlock>): IntArray {
     val offsets = IntArray(blocks.size)
     for (index in 1 until blocks.size) {
         if (blocks[index].lineIndex == blocks[index - 1].lineIndex) {
-            offsets[index] = offsets[index - 1] + extractExcerptFull(blocks[index - 1]).length
+            offsets[index] = offsets[index - 1] + extractExcerptFull(blocks[index - 1]).length.coerceAtLeast(1)
         }
     }
     return offsets
+}
+
+/**
+ * Decides whether a sliding window should shift forward (`+1`), backward (`-1`), or stay put (`0`).
+ * Scales the prefetch margin down on short windows so forward and backward zones never overlap
+ * (which previously caused backward page turns on short-chapter windows to shift forward).
+ */
+internal fun resolveWindowShiftDirection(
+    currentIndex: Int,
+    itemCount: Int,
+    prefetchMargin: Int,
+    hasMoreBefore: Boolean,
+    hasMoreAfter: Boolean,
+): Int {
+    if (itemCount <= 0) return 0
+    if (itemCount == 1) {
+        return when {
+            hasMoreAfter -> 1
+            hasMoreBefore -> -1
+            else -> 0
+        }
+    }
+    val effectiveMargin = minOf(prefetchMargin, ((itemCount - 1) / 3).coerceAtLeast(1))
+    val nearEnd = currentIndex >= itemCount - effectiveMargin
+    val nearStart = currentIndex < effectiveMargin
+    return when {
+        nearEnd && !nearStart && hasMoreAfter -> 1
+        nearStart && !nearEnd && hasMoreBefore -> -1
+        nearEnd && hasMoreAfter -> 1
+        nearStart && hasMoreBefore -> -1
+        else -> 0
+    }
 }
 
 internal fun resolveTextBlockIndexForAnchor(
@@ -1645,10 +1678,16 @@ fun TextBookReaderView(
                                 )
                                 // Prefetch/slide chunk window smoothly when nearing either edge.
                                 if (textWindow != null) {
-                                    if (textWindow.hasMoreAfter && pageIdx >= pages.size - WINDOW_PREFETCH_PAGES) {
-                                        onRequestWindowShift?.invoke(1, page.firstLineIndex)
-                                    } else if (textWindow.hasMoreBefore && pageIdx <= WINDOW_PREFETCH_PAGES) {
-                                        onRequestWindowShift?.invoke(-1, page.firstLineIndex)
+                                    val shiftDir =
+                                        resolveWindowShiftDirection(
+                                            currentIndex = pageIdx,
+                                            itemCount = pages.size,
+                                            prefetchMargin = WINDOW_PREFETCH_PAGES,
+                                            hasMoreBefore = textWindow.hasMoreBefore,
+                                            hasMoreAfter = textWindow.hasMoreAfter,
+                                        )
+                                    if (shiftDir != 0) {
+                                        onRequestWindowShift?.invoke(shiftDir, page.firstLineIndex)
                                     }
                                 }
                             }
@@ -1769,6 +1808,11 @@ fun TextBookReaderView(
                                             irMathRenderer = irMathRenderer,
                                             onRequestImageZoom = { activeZoomedImage = it },
                                             inlinePinchController = inlinePinchController,
+                                            maxImageHeightDp =
+                                                maxPageImageHeightDp(
+                                                    usableHeightPx = pageContentHeightPx,
+                                                    density = density.density,
+                                                ).dp,
                                         )
                                     }
                                 }
@@ -1794,8 +1838,14 @@ fun TextBookReaderView(
                                                 start = settings.sanitizedHorizontalMarginDp.dp,
                                                 end = settings.sanitizedHorizontalMarginDp.dp,
                                                 top = settings.sanitizedVerticalMarginDp.dp,
-                                                bottom = settings.sanitizedVerticalMarginDp.dp,
-                                            ),
+                                                bottom =
+                                                    settings.sanitizedVerticalMarginDp.dp +
+                                                        if (settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive) {
+                                                            footerReserveDp.dp
+                                                        } else {
+                                                            0.dp
+                                                        },
+                                            ).clipToBounds(),
                                 ) {
                                     if (interactive) {
                                         ReaderSelectionHost(
@@ -2355,10 +2405,16 @@ fun TextBookReaderView(
                             scrollAnchor.line = block.lineIndex
                             scrollAnchor.charOffset = blockCharacterOffsets.getOrElse(idx) { 0 }
                             if (textWindow != null) {
-                                if (textWindow.hasMoreAfter && idx >= blocks.size - WINDOW_PREFETCH_BLOCKS) {
-                                    onRequestWindowShift?.invoke(1, block.lineIndex)
-                                } else if (textWindow.hasMoreBefore && idx <= WINDOW_PREFETCH_BLOCKS) {
-                                    onRequestWindowShift?.invoke(-1, block.lineIndex)
+                                val shiftDir =
+                                    resolveWindowShiftDirection(
+                                        currentIndex = idx,
+                                        itemCount = blocks.size,
+                                        prefetchMargin = WINDOW_PREFETCH_BLOCKS,
+                                        hasMoreBefore = textWindow.hasMoreBefore,
+                                        hasMoreAfter = textWindow.hasMoreAfter,
+                                    )
+                                if (shiftDir != 0) {
+                                    onRequestWindowShift?.invoke(shiftDir, block.lineIndex)
                                 }
                             }
                             val reachedDocumentEnd =
@@ -3729,6 +3785,7 @@ private fun SingleBlockView(
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
     onRequestImageZoom: ((ActiveZoomedImage) -> Unit)? = null,
     inlinePinchController: InlineImagePinchController? = null,
+    maxImageHeightDp: Dp = MAX_IMAGE_HEIGHT_DP.dp,
 ) {
     val trackHitTarget = hitTargetKey.isNotEmpty() && blockHitTargets != null
     val hasLinks =
@@ -4120,6 +4177,9 @@ private fun SingleBlockView(
                     modifier = Modifier.padding(vertical = 6.dp),
                 )
             }
+            is TextBlock.PageBreak -> {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
             is TextBlock.Image -> {
                 val cachedImageProvider = LocalCachedIrImageProvider.current
                 val onPageMediaLoaded = LocalOnPageMediaLoaded.current
@@ -4295,6 +4355,7 @@ private fun SingleBlockView(
                     ) {
                         val bmp = bitmap
                         if (bmp != null) {
+                            val effectiveMaxHeightDp = maxImageHeightDp.value.coerceIn(120f, MAX_IMAGE_HEIGHT_DP)
                             val targetSize =
                                 resolveImageTargetSizeDp(
                                     sizeHint = block.sizeHint,
@@ -4303,17 +4364,19 @@ private fun SingleBlockView(
                                     intrinsicHeightPx = if (block.heightPx > 0) block.heightPx else bmp.height,
                                     availableWidthDp = availableWidthDp,
                                     baseFontSizeSp = baseFontSizeSp,
+                                    maxHeightDp = effectiveMaxHeightDp,
                                 )
+                            val fallbackMaxHeightDp = minOf(DEFAULT_UNCONSTRAINED_IMAGE_MAX_HEIGHT_DP, effectiveMaxHeightDp).dp
                             val imgModifier =
                                 when {
                                     targetSize.widthDp != null && targetSize.heightDp != null ->
                                         Modifier.width(targetSize.widthDp).height(targetSize.heightDp)
                                     targetSize.widthDp != null ->
-                                        Modifier.width(targetSize.widthDp).heightIn(max = MAX_IMAGE_HEIGHT_DP.dp)
+                                        Modifier.width(targetSize.widthDp).heightIn(max = effectiveMaxHeightDp.dp)
                                     targetSize.heightDp != null ->
                                         Modifier.fillMaxWidth().height(targetSize.heightDp)
                                     else ->
-                                        Modifier.fillMaxWidth().heightIn(max = 420.dp)
+                                        Modifier.fillMaxWidth().heightIn(max = fallbackMaxHeightDp)
                                 }
                             val isHiddenForInlinePinch = inlinePinchController?.isHidden(pinchKey) == true
                             val boundsTrackModifier =
@@ -5109,7 +5172,7 @@ private fun extractExcerptFull(block: TextBlock): String =
         is TextBlock.ListItem -> block.text
         is TextBlock.BlockQuote -> block.text
         is TextBlock.CodeBlock -> block.code
-        is TextBlock.ThematicBreak -> ""
+        is TextBlock.ThematicBreak, is TextBlock.PageBreak -> ""
         is TextBlock.Image -> block.caption.ifBlank { block.alt }
         is TextBlock.Table -> block.rows.joinToString("\n") { it.joinToString(" | ") }
         is TextBlock.Svg -> block.alt
@@ -5182,6 +5245,10 @@ internal suspend fun paginateBlocksForViewport(
     while (blockIterator.hasNext()) {
         coroutineContext.ensureActive()
         val block = blockIterator.next()
+        if (block is TextBlock.PageBreak) {
+            flushPage()
+            continue
+        }
         if (offsetLineIndex != block.lineIndex) {
             offsetLineIndex = block.lineIndex
             nextCharOffsetForLine = 0
@@ -5192,15 +5259,17 @@ internal suspend fun paginateBlocksForViewport(
             val effectiveLineHeightPx = effectiveParagraphLineHeightPx(block, metrics)
             val effectiveWidthUnits = effectiveParagraphWidthUnits(block, metrics)
             val extraVerticalPx = extraBlockVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
+            val paragraphIndentUnits = firstLineIndentUnits(block, metrics)
             val blockGroup = block.layoutGroup
             var remaining = block.text
             var consumedChars = 0
             var subIdx = 0
             while (remaining.isNotEmpty()) {
                 val extraHere = if (subIdx == 0) extraVerticalPx else 0f
+                val indentHere = if (subIdx == 0) paragraphIndentUnits else 0.0
                 val availHeight = maxHeight - usedHeight - (if (current.isEmpty()) 0f else metrics.paragraphGapPx) - extraHere
                 val maxLinesHere = floor((availHeight / effectiveLineHeightPx).toDouble()).toInt()
-                val totalNeededLines = estimateWrappedLines(remaining, effectiveWidthUnits)
+                val totalNeededLines = estimateWrappedLines(remaining, effectiveWidthUnits, indentHere)
 
                 if (totalNeededLines <= maxLinesHere) {
                     val piece =
@@ -5220,7 +5289,17 @@ internal suspend fun paginateBlocksForViewport(
                     current += piece
                     remaining = ""
                 } else if (maxLinesHere >= 2) {
-                    val cut = takePrefixForLines(remaining, maxLinesHere, effectiveWidthUnits)
+                    val rawCut = takePrefixForLines(remaining, maxLinesHere, effectiveWidthUnits, indentHere)
+                    val cut =
+                        when {
+                            rawCut > 0 -> rawCut
+                            current.isNotEmpty() -> 0
+                            else -> remaining.length
+                        }
+                    if (cut == 0) {
+                        flushPage()
+                        continue
+                    }
                     val head = remaining.substring(0, cut).trimEnd()
                     val tail = remaining.substring(cut).trimStart()
                     if (head.isNotEmpty()) {
@@ -5259,7 +5338,8 @@ internal suspend fun paginateBlocksForViewport(
                         usedHeight = extraHere + totalNeededLines * effectiveLineHeightPx
                         remaining = ""
                     } else {
-                        val cut = takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits)
+                        val rawCut = takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits, indentHere)
+                        val cut = rawCut.coerceAtLeast(1)
                         val head = remaining.substring(0, cut).trimEnd()
                         val tail = remaining.substring(cut).trimStart()
                         if (head.isNotEmpty()) {
@@ -5364,7 +5444,7 @@ internal suspend fun paginateBlocksForViewport(
                 is TextBlock.ListItem -> block.text.length
                 is TextBlock.BlockQuote -> block.text.length
                 is TextBlock.CodeBlock -> block.code.length
-                is TextBlock.ThematicBreak -> 0
+                is TextBlock.ThematicBreak, is TextBlock.PageBreak -> 0
                 is TextBlock.Image -> block.caption.length
                 is TextBlock.Table -> block.rows.sumOf { r -> r.sumOf { it.length } }
                 is TextBlock.Svg -> block.alt.length
@@ -5404,37 +5484,97 @@ private fun visualCharWidth(ch: Char): Double =
         else -> 0.85
     }
 
-private fun estimateWrappedLines(
+private fun isCjkBreakableChar(ch: Char): Boolean {
+    val code = ch.code
+    return code in 0x2E80..0x9FFF ||
+        code in 0xAC00..0xD7AF ||
+        code in 0xF900..0xFAFF ||
+        code in 0xFF00..0xFFEF ||
+        code in 0x3000..0x30FF
+}
+
+internal fun estimateWrappedLines(
     text: String,
     widthUnitsPerLine: Double,
+    firstLineIndentUnits: Double = 0.0,
 ): Int {
     if (text.isEmpty()) return 1
     var lines = 1
-    var col = 0.0
-    for (ch in text) {
+    var col = firstLineIndentUnits.coerceIn(0.0, widthUnitsPerLine * 0.5)
+    var idx = 0
+    while (idx < text.length) {
+        val ch = text[idx]
         if (ch == '\n') {
             lines += 1
             col = 0.0
-        } else {
+            idx += 1
+        } else if (ch == ' ' || ch == '\t') {
             val w = visualCharWidth(ch)
-            if (col + w > widthUnitsPerLine) {
+            if (col > 0.0) {
+                if (col + w > widthUnitsPerLine) {
+                    lines += 1
+                    col = 0.0
+                } else {
+                    col += w
+                }
+            }
+            idx += 1
+        } else if (isCjkBreakableChar(ch)) {
+            val w = visualCharWidth(ch)
+            if (col > 0.0 && col + w > widthUnitsPerLine) {
                 lines += 1
                 col = w
             } else {
                 col += w
             }
+            idx += 1
+        } else {
+            var tokenEnd = idx
+            var tokenWidth = 0.0
+            while (tokenEnd < text.length) {
+                val tc = text[tokenEnd]
+                if (tc == '\n' || tc == ' ' || tc == '\t' || isCjkBreakableChar(tc)) break
+                tokenWidth += visualCharWidth(tc)
+                tokenEnd += 1
+                if ((tc == '-' || tc == '\u2014' || tc == '/') && tokenEnd > idx + 1) break
+            }
+            if (col + tokenWidth <= widthUnitsPerLine) {
+                col += tokenWidth
+            } else if (tokenWidth <= widthUnitsPerLine) {
+                lines += 1
+                col = tokenWidth
+            } else {
+                if (col > 0.0) {
+                    lines += 1
+                    col = 0.0
+                }
+                var cIdx = idx
+                while (cIdx < tokenEnd) {
+                    val w = visualCharWidth(text[cIdx])
+                    if (col > 0.0 && col + w > widthUnitsPerLine) {
+                        lines += 1
+                        col = w
+                    } else {
+                        col += w
+                    }
+                    cIdx += 1
+                }
+            }
+            idx = tokenEnd
         }
     }
     return lines
 }
 
-private fun takePrefixForLines(
+internal fun takePrefixForLines(
     text: String,
     maxLines: Int,
     widthUnitsPerLine: Double,
+    firstLineIndentUnits: Double = 0.0,
 ): Int {
+    if (text.isEmpty() || maxLines <= 0) return 0
     var lines = 1
-    var col = 0.0
+    var col = firstLineIndentUnits.coerceIn(0.0, widthUnitsPerLine * 0.5)
     var idx = 0
     while (idx < text.length) {
         val ch = text[idx]
@@ -5442,17 +5582,66 @@ private fun takePrefixForLines(
             if (lines >= maxLines) return idx + 1
             lines += 1
             col = 0.0
-        } else {
+            idx += 1
+        } else if (ch == ' ' || ch == '\t') {
             val w = visualCharWidth(ch)
-            if (col + w > widthUnitsPerLine) {
+            if (col > 0.0) {
+                if (col + w > widthUnitsPerLine) {
+                    if (lines >= maxLines) return idx + 1
+                    lines += 1
+                    col = 0.0
+                } else {
+                    col += w
+                }
+            }
+            idx += 1
+        } else if (isCjkBreakableChar(ch)) {
+            val w = visualCharWidth(ch)
+            if (col > 0.0 && col + w > widthUnitsPerLine) {
                 if (lines >= maxLines) return idx
                 lines += 1
                 col = w
             } else {
                 col += w
             }
+            idx += 1
+        } else {
+            var tokenEnd = idx
+            var tokenWidth = 0.0
+            while (tokenEnd < text.length) {
+                val tc = text[tokenEnd]
+                if (tc == '\n' || tc == ' ' || tc == '\t' || isCjkBreakableChar(tc)) break
+                tokenWidth += visualCharWidth(tc)
+                tokenEnd += 1
+                if ((tc == '-' || tc == '\u2014' || tc == '/') && tokenEnd > idx + 1) break
+            }
+            if (col + tokenWidth <= widthUnitsPerLine) {
+                col += tokenWidth
+            } else if (tokenWidth <= widthUnitsPerLine) {
+                if (lines >= maxLines) return idx
+                lines += 1
+                col = tokenWidth
+            } else {
+                if (col > 0.0) {
+                    if (lines >= maxLines) return idx
+                    lines += 1
+                    col = 0.0
+                }
+                var cIdx = idx
+                while (cIdx < tokenEnd) {
+                    val w = visualCharWidth(text[cIdx])
+                    if (col > 0.0 && col + w > widthUnitsPerLine) {
+                        if (lines >= maxLines) return cIdx
+                        lines += 1
+                        col = w
+                    } else {
+                        col += w
+                    }
+                    cIdx += 1
+                }
+            }
+            idx = tokenEnd
         }
-        idx += 1
     }
     return text.length
 }
@@ -5489,6 +5678,7 @@ private fun estimateOtherBlockHeight(
                     metrics.lineHeightPx
             is TextBlock.CodeBlock -> ceil((block.code.count { it == '\n' } + 1).toDouble()).toFloat() * metrics.lineHeightPx * 0.9f + 20f
             is TextBlock.ThematicBreak -> metrics.lineHeightPx * 0.8f
+            is TextBlock.PageBreak -> 0f
             is TextBlock.Paragraph ->
                 estimateWrappedLines(block.text, effectiveParagraphWidthUnits(block, metrics)) *
                     effectiveParagraphLineHeightPx(block, metrics)
@@ -5642,7 +5832,7 @@ private fun extractExcerpt(block: TextBlock): String =
         is TextBlock.ListItem -> block.text
         is TextBlock.BlockQuote -> block.text
         is TextBlock.CodeBlock -> block.code
-        is TextBlock.ThematicBreak -> ""
+        is TextBlock.ThematicBreak, is TextBlock.PageBreak -> ""
         is TextBlock.Image -> block.caption.ifBlank { block.alt }
         is TextBlock.Table ->
             block.rows
@@ -6443,6 +6633,15 @@ internal data class ResolvedImageSizeDp(
     val heightDp: Dp?,
 )
 
+internal fun maxPageImageHeightDp(
+    usableHeightPx: Float,
+    density: Float,
+): Float {
+    val safeDensity = density.coerceAtLeast(1f)
+    val pageBudgetDp = (usableHeightPx / safeDensity) - 24f
+    return minOf(MAX_IMAGE_HEIGHT_DP, pageBudgetDp).coerceAtLeast(120f)
+}
+
 internal fun resolveImageTargetSizeDp(
     sizeHint: IrImageSizeRecord?,
     hasActiveGroup: Boolean,
@@ -6450,7 +6649,9 @@ internal fun resolveImageTargetSizeDp(
     intrinsicHeightPx: Int,
     availableWidthDp: Dp,
     baseFontSizeSp: Float,
+    maxHeightDp: Float = MAX_IMAGE_HEIGHT_DP,
 ): ResolvedImageSizeDp {
+    val clampedMaxHeightDp = maxHeightDp.coerceIn(120f, MAX_IMAGE_HEIGHT_DP)
     if (sizeHint == null) return ResolvedImageSizeDp(null, null)
     val allowPercentReference: Dp? =
         if (hasActiveGroup || sizeHint.containingGroupId == 0) {
@@ -6470,9 +6671,9 @@ internal fun resolveImageTargetSizeDp(
     val maxWDp =
         resolveCssLengthToDp(sizeHint.maxWidth, baseFontSizeSp, containerWidthDp = allowPercentReference, maxDp = availableWidthDp.value)
     val hDp =
-        resolveCssLengthToDp(sizeHint.height, baseFontSizeSp, containerWidthDp = null, maxDp = MAX_IMAGE_HEIGHT_DP)
+        resolveCssLengthToDp(sizeHint.height, baseFontSizeSp, containerWidthDp = null, maxDp = clampedMaxHeightDp)
     val maxHDp =
-        resolveCssLengthToDp(sizeHint.maxHeight, baseFontSizeSp, containerWidthDp = null, maxDp = MAX_IMAGE_HEIGHT_DP)
+        resolveCssLengthToDp(sizeHint.maxHeight, baseFontSizeSp, containerWidthDp = null, maxDp = clampedMaxHeightDp)
 
     var targetW = wDp
     if (maxWDp != null) {
@@ -6487,14 +6688,14 @@ internal fun resolveImageTargetSizeDp(
     val aspect = if (intrinsicWidthPx > 0 && intrinsicHeightPx > 0) intrinsicHeightPx.toFloat() / intrinsicWidthPx.toFloat() else null
     if (aspect != null && aspect > 0f) {
         if (targetW != null && targetH == null) {
-            targetH = (targetW.value * aspect).coerceIn(24f, MAX_IMAGE_HEIGHT_DP).dp
+            targetH = (targetW.value * aspect).coerceIn(24f, clampedMaxHeightDp).dp
         } else if (targetH != null && targetW == null) {
             targetW = (targetH.value / aspect).coerceIn(24f, availableWidthDp.value).dp
         }
     }
     return ResolvedImageSizeDp(
         widthDp = targetW?.coerceIn(24.dp, availableWidthDp),
-        heightDp = targetH?.coerceIn(24.dp, MAX_IMAGE_HEIGHT_DP.dp),
+        heightDp = targetH?.coerceIn(24.dp, clampedMaxHeightDp.dp),
     )
 }
 
@@ -6574,7 +6775,19 @@ private fun extraBlockVerticalPaddingPx(
     return extraDp * metrics.density
 }
 
-private fun estimateImageBlockHeightPx(
+private fun firstLineIndentUnits(
+    block: TextBlock.Paragraph,
+    metrics: PageMetrics,
+): Double {
+    if (!metrics.respectPublisherStyles) return 0.0
+    val typo = block.typography ?: return 0.0
+    if (!typo.hasFlag(IrTypographyFlags.TEXT_INDENT) || typo.textIndent.isZero) return 0.0
+    val indentSp = resolveCssLengthToSp(typo.textIndent, metrics.baseFontSizeSp) ?: return 0.0
+    if (indentSp.value <= 0f || metrics.baseFontSizeSp <= 0f) return 0.0
+    return (indentSp.value / metrics.baseFontSizeSp).toDouble().coerceIn(0.0, metrics.widthUnitsPerLine * 0.4)
+}
+
+internal fun estimateImageBlockHeightPx(
     block: TextBlock.Image,
     metrics: PageMetrics,
 ): Float {
@@ -6584,6 +6797,8 @@ private fun estimateImageBlockHeightPx(
         } else {
             320.dp
         }
+    val maxAllowedHeightDp = maxPageImageHeightDp(metrics.usableHeightPx, metrics.density)
+    val fallbackMaxHeightDp = minOf(DEFAULT_UNCONSTRAINED_IMAGE_MAX_HEIGHT_DP, maxAllowedHeightDp)
     val resolved =
         resolveImageTargetSizeDp(
             sizeHint = block.sizeHint,
@@ -6592,21 +6807,31 @@ private fun estimateImageBlockHeightPx(
             intrinsicHeightPx = block.heightPx,
             availableWidthDp = availWidthDp,
             baseFontSizeSp = metrics.baseFontSizeSp,
+            maxHeightDp = maxAllowedHeightDp,
         )
-    val captionExtra = if (block.caption.isNotBlank()) metrics.lineHeightPx * 1.3f else 0f
+    val captionExtra =
+        if (block.caption.isNotBlank()) {
+            val captionLines = estimateWrappedLines(block.caption, metrics.widthUnitsPerLine)
+            captionLines * metrics.lineHeightPx * 0.92f + 6f * metrics.density
+        } else {
+            0f
+        }
     val imgPx =
         if (resolved.heightDp != null) {
             resolved.heightDp.value * metrics.density
         } else if (block.widthPx > 0 && block.heightPx > 0) {
             val wPx = (resolved.widthDp?.value ?: availWidthDp.value) * metrics.density
-            (wPx * block.heightPx.toFloat() / block.widthPx.toFloat()).coerceIn(60f, 420f * metrics.density)
+            (wPx * block.heightPx.toFloat() / block.widthPx.toFloat()).coerceIn(60f, fallbackMaxHeightDp * metrics.density)
         } else {
-            220f
+            // Conservative fallback when intrinsic image dimensions are unknown so tall images
+            // never overpack a page and collide with the bottom footer bar.
+            fallbackMaxHeightDp * metrics.density
         }
     return imgPx + captionExtra + 12f * metrics.density
 }
 
 private const val MAX_IMAGE_HEIGHT_DP = 520f
+private const val DEFAULT_UNCONSTRAINED_IMAGE_MAX_HEIGHT_DP = 420f
 private const val BASE_FONT_SIZE_SP = 15.5f
 private const val FOOTER_HEIGHT_DP = 28f
 private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f
