@@ -77,6 +77,8 @@ class ReaderTtsController(
     private var pausedByAudioFocus = false
     private var isPreviewing = false
     private var playbackGeneration = 0L
+    private var pausedCharOffset = 0
+    private var pausedSentenceIndex = -1
 
     init {
         TtsServiceRegistry.attach(this)
@@ -158,6 +160,8 @@ class ReaderTtsController(
                 availableVoices = activeEngine().availableVoices(),
                 voicePacks = packManager?.catalog().orEmpty(),
                 currentSentence = sentences.getOrNull(clamped),
+                activeWordStart = null,
+                activeWordEnd = null,
                 sentenceIndex = clamped,
                 totalSentences = sentences.size,
                 errorMessage = null,
@@ -189,7 +193,8 @@ class ReaderTtsController(
             }
         }
         val index = _state.value.sentenceIndex.coerceIn(0, sentences.lastIndex)
-        speakIndex(index)
+        val resumeOffset = if (pausedSentenceIndex == index) pausedCharOffset else 0
+        speakIndex(index, startCharOffset = resumeOffset)
     }
 
     override fun pause() {
@@ -197,6 +202,15 @@ class ReaderTtsController(
         playbackGeneration++
         rateRestartJob?.cancel()
         rateRestartJob = null
+        val curIndex = _state.value.sentenceIndex
+        val liveOffset = activeEngine().currentCharOffset()
+        if (liveOffset > 0) {
+            pausedCharOffset = liveOffset
+            pausedSentenceIndex = curIndex
+        } else if (pausedSentenceIndex != curIndex) {
+            pausedCharOffset = 0
+            pausedSentenceIndex = curIndex
+        }
         activeEngine().stop()
         _state.update {
             if (it.playbackState == TtsPlaybackState.PLAYING || it.playbackState == TtsPlaybackState.BUFFERING) {
@@ -218,9 +232,12 @@ class ReaderTtsController(
         castScanJob = null
         inFlightDialogueHashes.clear()
         isPreviewing = false
+        pausedCharOffset = 0
+        pausedSentenceIndex = -1
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         sentences = emptyList()
+        androidEngine.setOnRangeStartListener(null)
         androidEngine.stop()
         offlineEngine.stop()
         geminiEngine?.stop()
@@ -231,6 +248,8 @@ class ReaderTtsController(
             it.copy(
                 playbackState = TtsPlaybackState.IDLE,
                 currentSentence = null,
+                activeWordStart = null,
+                activeWordEnd = null,
                 sentenceIndex = 0,
                 totalSentences = 0,
                 activeSpeakerLabel = null,
@@ -245,8 +264,17 @@ class ReaderTtsController(
         if (sentences.isEmpty()) return
         val next = (_state.value.sentenceIndex + 1).coerceAtMost(sentences.lastIndex)
         val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
+        pausedCharOffset = 0
+        pausedSentenceIndex = -1
         activeEngine().stop()
-        _state.update { it.copy(sentenceIndex = next, currentSentence = sentences[next]) }
+        _state.update {
+            it.copy(
+                sentenceIndex = next,
+                currentSentence = sentences[next],
+                activeWordStart = null,
+                activeWordEnd = null,
+            )
+        }
         if (wasPlaying) speakIndex(next)
     }
 
@@ -255,8 +283,17 @@ class ReaderTtsController(
         if (sentences.isEmpty()) return
         val prev = (_state.value.sentenceIndex - 1).coerceAtLeast(0)
         val wasPlaying = _state.value.playbackState == TtsPlaybackState.PLAYING
+        pausedCharOffset = 0
+        pausedSentenceIndex = -1
         activeEngine().stop()
-        _state.update { it.copy(sentenceIndex = prev, currentSentence = sentences[prev]) }
+        _state.update {
+            it.copy(
+                sentenceIndex = prev,
+                currentSentence = sentences[prev],
+                activeWordStart = null,
+                activeWordEnd = null,
+            )
+        }
         if (wasPlaying) speakIndex(prev)
     }
 
@@ -264,11 +301,20 @@ class ReaderTtsController(
         pendingLoad?.cancel()
         if (sentences.isEmpty()) return
         val clamped = index.coerceIn(0, sentences.lastIndex)
+        pausedCharOffset = 0
+        pausedSentenceIndex = -1
         activeEngine().stop()
         pausedByAudioFocus = false
         onAudioFocusRequest(true)
         onServiceStateChanged(true)
-        _state.update { it.copy(sentenceIndex = clamped, currentSentence = sentences[clamped]) }
+        _state.update {
+            it.copy(
+                sentenceIndex = clamped,
+                currentSentence = sentences[clamped],
+                activeWordStart = null,
+                activeWordEnd = null,
+            )
+        }
         speakIndex(clamped)
     }
 
@@ -676,15 +722,45 @@ class ReaderTtsController(
             current.engineType == TtsEngineType.GEMINI_TTS || current.engineType == TtsEngineType.OPENAI_COMPATIBLE
         val initialState =
             if (!isCloudEngine && engine.isReady()) TtsPlaybackState.PLAYING else TtsPlaybackState.BUFFERING
+        pausedCharOffset = safeOffset
+        pausedSentenceIndex = index
+        val isSingleSentence = batch == null
         _state.update {
             it.copy(
                 playbackState = initialState,
                 sentenceIndex = index,
                 currentSentence = sentence,
+                activeWordStart = if (isSingleSentence && safeOffset > 0) safeOffset else null,
+                activeWordEnd = null,
                 activeSpeakerLabel = null,
                 errorMessage = null,
             )
         }
+        engine.setOnRangeStartListener(
+            if (isSingleSentence) {
+                { start, end ->
+                    scope.launch {
+                        if (gen != playbackGeneration) return@launch
+                        val clampedStart = start.coerceAtLeast(0)
+                        val clampedEnd = end.coerceAtLeast(clampedStart)
+                        pausedCharOffset = clampedStart
+                        pausedSentenceIndex = index
+                        _state.update {
+                            if (it.sentenceIndex == index) {
+                                it.copy(
+                                    activeWordStart = clampedStart,
+                                    activeWordEnd = if (clampedEnd > clampedStart) clampedEnd else null,
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+        )
         engine.speak(
             sentence = spokenSentence,
             voiceId = current.selectedVoiceId,

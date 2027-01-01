@@ -101,11 +101,11 @@ fun QuietMaterialRole.spec(): QuietMaterialSpec =
             )
         QuietMaterialRole.FLOATING_MENU ->
             QuietMaterialSpec(
-                isTextOverlay = true,
+                isTextOverlay = false,
                 defaultCornerRadius = 22.dp,
                 shadowElevation = 18.dp,
                 scrimAlpha = 0f,
-                glassTier = QuietGlassTier.LARGE_AREA,
+                glassTier = QuietGlassTier.REGULAR,
             )
         QuietMaterialRole.LARGE_PANEL ->
             QuietMaterialSpec(
@@ -113,7 +113,7 @@ fun QuietMaterialRole.spec(): QuietMaterialSpec =
                 defaultCornerRadius = 28.dp,
                 shadowElevation = 18.dp,
                 scrimAlpha = 0.28f,
-                glassTier = QuietGlassTier.LARGE_AREA,
+                glassTier = QuietGlassTier.POPUP,
             )
         QuietMaterialRole.MODAL_DIALOG ->
             QuietMaterialSpec(

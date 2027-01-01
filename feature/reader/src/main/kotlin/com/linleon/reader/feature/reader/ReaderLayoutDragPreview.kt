@@ -258,7 +258,7 @@ internal fun ReaderLayoutLiveGuides(
             .getTop(density)
             .toFloat() + with(density) { 2.dp.toPx() }
     val topSafeModifier =
-        if (settings.fullScreenMode) {
+        if (settings.hideReaderStatusBar) {
             Modifier.windowInsetsPadding(WindowInsets.displayCutout)
         } else {
             Modifier.windowInsetsPadding(
@@ -266,7 +266,7 @@ internal fun ReaderLayoutLiveGuides(
             )
         }
     val bottomSafeModifier =
-        if (settings.fullScreenMode) {
+        if (settings.hideReaderNavigationBar) {
             Modifier
         } else {
             Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)

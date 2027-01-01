@@ -823,7 +823,7 @@ fun QuietGlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val effectiveTier =
-        tier ?: if (isTextOverlay) QuietGlassTier.LARGE_AREA else QuietGlassTier.REGULAR
+        tier ?: if (isTextOverlay) QuietGlassTier.POPUP else QuietGlassTier.REGULAR
     val clampedTierBlend =
         if (targetTier != null && targetTier != effectiveTier) tierBlend.coerceIn(0f, 1f) else 0f
     val blendedTargetTier = if (clampedTierBlend > 0.001f && targetTier != null) targetTier else effectiveTier

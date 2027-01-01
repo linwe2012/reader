@@ -633,6 +633,8 @@ fun TextBookReaderView(
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
     isTtsPlayerActive: Boolean = false,
     activeTtsSentence: TtsSentence? = null,
+    activeTtsWordStart: Int? = null,
+    activeTtsWordEnd: Int? = null,
     onTtsTapSentence: ((lineIndex: Int, sentenceText: String) -> Unit)? = null,
     ttsDoubleTapToJump: Boolean = true,
     ttsFontScaleMultiplier: Float = 1f,
@@ -1744,6 +1746,8 @@ fun TextBookReaderView(
                                             chineseScriptMode = settings.chineseScriptMode,
                                             textReplacementRules = textReplacementRules,
                                             activeTtsSentence = activeTtsSentence,
+                                            activeTtsWordStart = activeTtsWordStart,
+                                            activeTtsWordEnd = activeTtsWordEnd,
                                             ttsHighlightBgColor = ttsHighlightBgColor,
                                             hitTargetKey = if (isActivePage) "p_${pageIdx}_${block.index}" else "",
                                             blockHitTargets = if (isActivePage) blockHitTargets else null,
@@ -2527,6 +2531,8 @@ fun TextBookReaderView(
                                         chineseScriptMode = settings.chineseScriptMode,
                                         textReplacementRules = textReplacementRules,
                                         activeTtsSentence = activeTtsSentence,
+                                        activeTtsWordStart = activeTtsWordStart,
+                                        activeTtsWordEnd = activeTtsWordEnd,
                                         ttsHighlightBgColor = ttsHighlightBgColor,
                                         measurementKey = start + index,
                                         hitTargetKey = if (trackBlockTargets) "v_${start + index}" else "",
@@ -3700,6 +3706,8 @@ private fun SingleBlockView(
     chineseScriptMode: com.linleon.reader.model.ChineseScriptMode = com.linleon.reader.model.ChineseScriptMode.ORIGINAL,
     textReplacementRules: List<com.linleon.reader.model.TextReplacementRule> = emptyList(),
     activeTtsSentence: TtsSentence? = null,
+    activeTtsWordStart: Int? = null,
+    activeTtsWordEnd: Int? = null,
     ttsHighlightBgColor: Color = Color(0x443B6EA5),
     hitTargetKey: String = "",
     blockHitTargets: MutableMap<String, BlockTextHitTarget>? = null,
@@ -3877,6 +3885,8 @@ private fun SingleBlockView(
                     annotations = annotations,
                     highlightBgColor = highlightBgColor,
                     activeTtsSentence = activeTtsSentence,
+                    activeTtsWordStart = activeTtsWordStart,
+                    activeTtsWordEnd = activeTtsWordEnd,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
                     irImageLoader = irImageLoader,
@@ -3969,6 +3979,8 @@ private fun SingleBlockView(
                     annotations = annotations,
                     highlightBgColor = highlightBgColor,
                     activeTtsSentence = activeTtsSentence,
+                    activeTtsWordStart = activeTtsWordStart,
+                    activeTtsWordEnd = activeTtsWordEnd,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
                     irImageLoader = irImageLoader,
@@ -4075,6 +4087,8 @@ private fun SingleBlockView(
                     annotations = annotations,
                     highlightBgColor = highlightBgColor,
                     activeTtsSentence = activeTtsSentence,
+                    activeTtsWordStart = activeTtsWordStart,
+                    activeTtsWordEnd = activeTtsWordEnd,
                     ttsHighlightBgColor = ttsHighlightBgColor,
                     irMathRenderer = irMathRenderer,
                     irImageLoader = irImageLoader,
@@ -5667,6 +5681,8 @@ private fun RichInlineText(
     highlightBgColor: Color,
     activeTtsSentence: TtsSentence?,
     ttsHighlightBgColor: Color,
+    activeTtsWordStart: Int? = null,
+    activeTtsWordEnd: Int? = null,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)?,
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     respectPublisherStyles: Boolean = true,
@@ -5713,9 +5729,19 @@ private fun RichInlineText(
         remember(decorated.text, lineIndex, activeTtsSentence) {
             findTtsHighlightRange(decorated.text, lineIndex, activeTtsSentence)
         }
+    val ttsWordRange =
+        remember(ttsRange, activeTtsWordStart, activeTtsWordEnd) {
+            if (ttsRange != null && activeTtsWordStart != null && activeTtsWordEnd != null && activeTtsWordEnd > activeTtsWordStart) {
+                val absStart = (ttsRange.first + activeTtsWordStart).coerceIn(ttsRange.first, ttsRange.last)
+                val absEnd = (ttsRange.first + activeTtsWordEnd - 1).coerceIn(absStart, ttsRange.last)
+                absStart..absEnd
+            } else {
+                null
+            }
+        }
     val highlightSpans =
-        remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor) {
-            buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor)
+        remember(decorated.text, annotations, highlightBgColor, ttsRange, ttsWordRange, ttsHighlightBgColor) {
+            buildBlockHighlightSpans(decorated.text, annotations, highlightBgColor, ttsRange, ttsHighlightBgColor, ttsWordRange)
         }
     var highlightLayout by remember(displayText, annotations, activeTtsSentence) {
         mutableStateOf<TextLayoutResult?>(null)
@@ -5920,6 +5946,7 @@ private fun buildBlockHighlightSpans(
     highlightBgColor: Color,
     ttsRange: IntRange?,
     ttsHighlightBgColor: Color,
+    ttsWordRange: IntRange? = null,
 ): List<BlockHighlightSpan> {
     if (annotations.isEmpty() && ttsRange == null) return emptyList()
     val noteBgColor = highlightBgColor.copy(alpha = 0.55f)
@@ -5954,6 +5981,10 @@ private fun buildBlockHighlightSpans(
     }
     if (ttsRange != null && !ttsRange.isEmpty()) {
         spans += BlockHighlightSpan(range = ttsRange, color = ttsHighlightBgColor)
+        if (ttsWordRange != null && !ttsWordRange.isEmpty()) {
+            val wordAlpha = (ttsHighlightBgColor.alpha * 2.1f).coerceIn(0.32f, 0.72f)
+            spans += BlockHighlightSpan(range = ttsWordRange, color = ttsHighlightBgColor.copy(alpha = wordAlpha))
+        }
     }
     return spans
 }

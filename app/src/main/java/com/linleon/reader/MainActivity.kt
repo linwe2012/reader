@@ -3708,7 +3708,6 @@ class MainActivity : AppCompatActivity() {
             applyImmersiveSystemBars,
             isStageSettled,
             rawBookId,
-            state.settings.fullScreenMode,
             state.settings.hideReaderStatusBar,
             state.settings.hideReaderNavigationBar,
             state.focusModeEnabled,
@@ -3735,7 +3734,7 @@ class MainActivity : AppCompatActivity() {
             }
             val hideStatusBar = state.focusModeEnabled || state.settings.hideReaderStatusBar
             val hideNavBar = state.focusModeEnabled || state.settings.hideReaderNavigationBar
-            val immersive = state.settings.fullScreenMode || hideStatusBar || hideNavBar
+            val immersive = hideStatusBar || hideNavBar
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val cutoutMode =
                     if (immersive) {

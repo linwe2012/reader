@@ -441,6 +441,8 @@ fun ReaderScreen(
                     ttsState.playbackState == com.linleon.reader.model.TtsPlaybackState.BUFFERING
             )
     val activeTtsSentence = if (isTtsPlayerActive) ttsState.currentSentence else null
+    val activeTtsWordStart = if (isTtsPlayerActive) ttsState.activeWordStart else null
+    val activeTtsWordEnd = if (isTtsPlayerActive) ttsState.activeWordEnd else null
     var ttsFontScaleMultiplier by remember { mutableFloatStateOf(1f) }
     var ttsAutoFollow by remember { mutableStateOf(true) }
     var lastProgrammaticTtsJumpMs by remember { mutableLongStateOf(0L) }
@@ -1313,7 +1315,7 @@ fun ReaderScreen(
             ReaderAction.TOGGLE_FOCUS_MODE -> Unit
             ReaderAction.TOGGLE_FULLSCREEN ->
                 callbacks.onUpdateSettings {
-                    val next = !it.fullScreenMode
+                    val next = !(it.hideReaderStatusBar && it.hideReaderNavigationBar)
                     it.copy(
                         fullScreenMode = next,
                         hideReaderStatusBar = next,
@@ -2027,6 +2029,8 @@ fun ReaderScreen(
                                     onEdgeDragDelta = ::handleEdgeDragDelta,
                                     isTtsPlayerActive = isTtsPlayerActive,
                                     activeTtsSentence = activeTtsSentence,
+                                    activeTtsWordStart = activeTtsWordStart,
+                                    activeTtsWordEnd = activeTtsWordEnd,
                                     onTtsTapSentence = { lineIdx, text ->
                                         if (!isTtsPlayerActive) return@TextBookReaderView
                                         ttsAutoFollow = true

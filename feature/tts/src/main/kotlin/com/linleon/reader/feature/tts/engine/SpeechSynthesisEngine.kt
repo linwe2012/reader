@@ -96,6 +96,9 @@ interface SpeechSynthesisEngine {
         onStarted: () -> Unit = {},
     ) = speak(sentence, voiceId, rate, pitch, onFinished, onError)
 
+    /** Optional callback invoked as the engine advances to each spoken word (offset relative to full sentence). */
+    fun setOnRangeStartListener(listener: ((startOffset: Int, endOffset: Int) -> Unit)?) = Unit
+
     fun stop()
 
     fun release()
@@ -429,6 +432,9 @@ class AndroidTtsEngine(
     private var activeErrorCallback: ((String) -> Unit)? = null
 
     @Volatile
+    private var activeRangeCallback: ((Int, Int) -> Unit)? = null
+
+    @Volatile
     private var expectedUtteranceId: String? = null
 
     @Volatile
@@ -724,6 +730,9 @@ class AndroidTtsEngine(
                     if (start >= 0) {
                         hasRangeProgress = true
                         lastRangeStart = start
+                        val absStart = currentBaseCharOffset + start
+                        val absEnd = if (end > start) currentBaseCharOffset + end else absStart
+                        activeRangeCallback?.invoke(absStart, absEnd)
                     }
                 }
 
@@ -799,6 +808,10 @@ class AndroidTtsEngine(
         onFinished = onFinished,
         onError = onError,
     )
+
+    override fun setOnRangeStartListener(listener: ((startOffset: Int, endOffset: Int) -> Unit)?) {
+        activeRangeCallback = listener
+    }
 
     override fun speak(
         sentence: TtsSentence,

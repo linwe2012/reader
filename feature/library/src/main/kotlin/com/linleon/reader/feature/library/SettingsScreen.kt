@@ -307,22 +307,6 @@ fun SettingsScreen(
                 SettingsSectionLabel(stringResource(UiR.string.settings_section_reading), chrome)
                 QuietGroupCard(chrome = chrome) {
                     QuietSwitchRow(
-                        title = stringResource(UiR.string.settings_fullscreen),
-                        subtitle = stringResource(UiR.string.settings_fullscreen_sub),
-                        checked = settings.fullScreenMode,
-                        onCheckedChange = { enabled ->
-                            onUpdateSettings {
-                                it.copy(
-                                    fullScreenMode = enabled,
-                                    hideReaderStatusBar = enabled,
-                                    hideReaderNavigationBar = enabled,
-                                )
-                            }
-                        },
-                        chrome = chrome,
-                    )
-                    QuietHairlineDivider(chrome)
-                    QuietSwitchRow(
                         title = stringResource(UiR.string.settings_open_last_book),
                         subtitle = stringResource(UiR.string.settings_open_last_book_sub),
                         checked = settings.openLastBookOnLaunch,

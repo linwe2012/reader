@@ -103,6 +103,8 @@ data class TtsUiState(
     val pitch: Float = DEFAULT_PITCH,
     val sleepTimerRemainingMinutes: Int? = null,
     val currentSentence: TtsSentence? = null,
+    val activeWordStart: Int? = null,
+    val activeWordEnd: Int? = null,
     val sentenceIndex: Int = 0,
     val totalSentences: Int = 0,
     val activeSpeakerLabel: String? = null,
