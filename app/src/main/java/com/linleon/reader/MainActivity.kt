@@ -672,8 +672,8 @@ class MainActivity : AppCompatActivity() {
                     var stageRootSize by remember { mutableStateOf(IntSize.Zero) }
                     val currentBackStackEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = currentBackStackEntry?.destination?.route
-                    var stageHostRoute by remember { mutableStateOf(ROUTE_LIBRARY) }
-                    var stageHostTab by remember { mutableStateOf("library") }
+                    var stageHostRoute by rememberSaveable { mutableStateOf(ROUTE_LIBRARY) }
+                    var stageHostTab by rememberSaveable { mutableStateOf("library") }
                     val isStageOnTop =
                         isBookStageOnTop(
                             isBookMounted = bookStageController.isBookMounted,
@@ -1218,8 +1218,7 @@ class MainActivity : AppCompatActivity() {
                                     androidx.activity.compose.BackHandler(
                                         enabled =
                                             currentRoute == ROUTE_LIBRARY &&
-                                                !bookStageController.isBookMounted &&
-                                                tabMode &&
+                                                !isStageOnTop &&
                                                 activeTab != "library",
                                     ) {
                                         switchTab("library")

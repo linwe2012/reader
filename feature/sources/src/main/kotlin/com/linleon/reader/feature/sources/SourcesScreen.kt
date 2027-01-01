@@ -209,7 +209,7 @@ fun SourcesScreen(
                             }
                         }
                     } else {
-                        items(state.profiles, key = { it.id }) { profile ->
+                        items(state.profiles, key = { "profile_${it.id}" }) { profile ->
                             ElevatedCard(
                                 modifier =
                                     Modifier
@@ -266,7 +266,7 @@ fun SourcesScreen(
                             )
                         }
                     }
-                    items(PublicOpdsCatalogs.items, key = { it.id }) { catalog ->
+                    items(PublicOpdsCatalogs.items, key = { "catalog_${it.id}" }) { catalog ->
                         val isAdded =
                             remember(state.profiles, catalog) {
                                 PublicOpdsCatalogs.findMatchingProfile(state.profiles, catalog) != null
