@@ -773,6 +773,8 @@ fun TextBookReaderView(
     val latestFocusMode by rememberUpdatedState(focusModeEnabled)
     val latestOnExitFocusMode by rememberUpdatedState(onExitFocusMode)
     val latestGestureConfig by rememberUpdatedState(settings.effectiveGestureConfig(settings.readingMode))
+    val latestSettings by rememberUpdatedState(settings)
+    val latestIsLayoutDragging by rememberUpdatedState(isLayoutDragging)
     val latestDensity by rememberUpdatedState(density)
     val latestRibbonActive by rememberUpdatedState(bookmarkRibbonActive)
     val latestOnReaderAction by rememberUpdatedState(onReaderAction)
@@ -1580,16 +1582,17 @@ fun TextBookReaderView(
                             }
                         }
                         controller.stepPage = { delta ->
+                            val currentSettings = latestSettings
                             val target = (pagerState.currentPage + delta).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
                             val reduceMotion =
                                 runCatching {
                                     Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
                                 }.getOrDefault(1f) == 0f
                             val style =
-                                if (!settings.animatePageTurns || reduceMotion) {
+                                if (!currentSettings.animatePageTurns || reduceMotion || latestIsLayoutDragging) {
                                     PageTurnStyle.NONE
                                 } else {
-                                    settings.pageTurnStyle
+                                    currentSettings.pageTurnStyle
                                 }
                             if (style.isProcedural) {
                                 val pc = proceduralController
