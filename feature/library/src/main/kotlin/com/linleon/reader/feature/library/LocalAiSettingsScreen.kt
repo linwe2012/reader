@@ -92,7 +92,6 @@ private enum class AiConfigTab {
  * downloadable or imported LiteRT-LM models) and remote OpenAI-compatible API endpoints.
  */
 @OptIn(ExperimentalLayoutApi::class)
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocalAiSettingsScreen(
     selectedBackend: LocalAiBackend,
