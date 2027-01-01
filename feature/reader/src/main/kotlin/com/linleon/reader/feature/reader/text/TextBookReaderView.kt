@@ -1576,7 +1576,7 @@ fun TextBookReaderView(
                             )
                         }
 
-                    val exactMaxHeightPx = (contentHeightPx - with(density) { 4.dp.toPx() }).coerceAtLeast(120f)
+                    val exactMaxHeightPx = (contentHeightPx - with(density) { 6.dp.toPx() }).coerceAtLeast(120f)
 
                     LaunchedEffect(analyzedBook.blocks, metrics, paragraphMeasurer, exactMaxHeightPx) {
                         val wasInitialLayout = !pageLayoutReady
@@ -5790,9 +5790,10 @@ private fun fittingLineCount(
     availHeightPx: Float,
 ): Int {
     if (availHeightPx <= 0f || layout.lineCount <= 0) return 0
+    val tailExtra = (layout.size.height.toFloat() - layout.getLineBottom(layout.lineCount - 1)).coerceAtLeast(0f)
     var count = 0
     while (count < layout.lineCount) {
-        if (layout.getLineBottom(count) <= availHeightPx) {
+        if (layout.getLineBottom(count) + tailExtra <= availHeightPx) {
             count += 1
         } else {
             break
@@ -5917,17 +5918,45 @@ internal suspend fun paginateBlocksForViewport(
                     current += piece
                     remaining = ""
                 } else if (maxLinesHere >= minSplitLines) {
-                    val rawCut =
-                        if (measured != null) {
-                            measured.getLineEnd(maxLinesHere - 1, visibleEnd = false).coerceIn(0, remaining.length)
-                        } else {
-                            takePrefixForLines(remaining, maxLinesHere, effectiveWidthUnits, indentHere)
-                        }
                     val cut =
-                        when {
-                            rawCut > 0 -> rawCut
-                            current.isNotEmpty() -> 0
-                            else -> remaining.length
+                        if (measured != null && paragraphMeasurer != null) {
+                            var verifiedCut = 0
+                            var linesToTry = maxLinesHere
+                            while (linesToTry >= minSplitLines) {
+                                val candidateCut =
+                                    measured.getLineEnd(linesToTry - 1, visibleEnd = false).coerceIn(0, remaining.length)
+                                if (candidateCut <= 0) break
+                                val candidateHead = remaining.substring(0, candidateCut).trimEnd()
+                                val candidateTail = remaining.substring(candidateCut).trimStart()
+                                val candidateSpans =
+                                    rebaseIrSpans(block.spans, consumedChars, consumedChars + candidateHead.length)
+                                val candidateBottom = if (candidateTail.isEmpty()) bottomExtraPx else 0f
+                                val headMeasured =
+                                    if (candidateHead.isNotEmpty()) {
+                                        paragraphMeasurer.measureParagraph(block, candidateHead, candidateSpans, isFirstSlice)
+                                    } else {
+                                        null
+                                    }
+                                if (headMeasured == null ||
+                                    measuredLayoutHeightPx(headMeasured) + candidateBottom <= availHeight
+                                ) {
+                                    verifiedCut = candidateCut
+                                    break
+                                }
+                                linesToTry -= 1
+                            }
+                            if (verifiedCut > 0 || current.isNotEmpty()) {
+                                verifiedCut
+                            } else {
+                                measured.getLineEnd(0, visibleEnd = false).coerceIn(1, remaining.length)
+                            }
+                        } else {
+                            val rawCut = takePrefixForLines(remaining, maxLinesHere, effectiveWidthUnits, indentHere)
+                            when {
+                                rawCut > 0 -> rawCut
+                                current.isNotEmpty() -> 0
+                                else -> remaining.length
+                            }
                         }
                     if (cut == 0) {
                         flushPage()
@@ -5977,13 +6006,39 @@ internal suspend fun paginateBlocksForViewport(
                         usedHeight = topExtraHere + totalHeightPx + bottomExtraPx
                         remaining = ""
                     } else {
-                        val rawCut =
-                            if (measured != null) {
-                                measured.getLineEnd(fullPageLines - 1, visibleEnd = false).coerceIn(0, remaining.length)
+                        val cut =
+                            if (measured != null && paragraphMeasurer != null) {
+                                var verifiedCut = 0
+                                var linesToTry = fullPageLines
+                                while (linesToTry >= 1) {
+                                    val candidateCut =
+                                        measured.getLineEnd(linesToTry - 1, visibleEnd = false).coerceIn(0, remaining.length)
+                                    if (candidateCut <= 0) break
+                                    val candidateHead = remaining.substring(0, candidateCut).trimEnd()
+                                    val candidateTail = remaining.substring(candidateCut).trimStart()
+                                    val candidateSpans =
+                                        rebaseIrSpans(block.spans, consumedChars, consumedChars + candidateHead.length)
+                                    val candidateBottom = if (candidateTail.isEmpty()) bottomExtraPx else 0f
+                                    val headMeasured =
+                                        if (candidateHead.isNotEmpty()) {
+                                            paragraphMeasurer.measureParagraph(block, candidateHead, candidateSpans, isFirstSlice)
+                                        } else {
+                                            null
+                                        }
+                                    if (headMeasured == null ||
+                                        measuredLayoutHeightPx(headMeasured) + candidateBottom <= fullAvailHeight
+                                    ) {
+                                        verifiedCut = candidateCut
+                                        break
+                                    }
+                                    linesToTry -= 1
+                                }
+                                verifiedCut.coerceAtLeast(
+                                    measured.getLineEnd(0, visibleEnd = false).coerceIn(1, remaining.length),
+                                )
                             } else {
-                                takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits, indentHere)
+                                takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits, indentHere).coerceAtLeast(1)
                             }
-                        val cut = rawCut.coerceAtLeast(1)
                         val head = remaining.substring(0, cut).trimEnd()
                         val tail = remaining.substring(cut).trimStart()
                         val isLastSlice = tail.isEmpty()
