@@ -365,6 +365,10 @@ sealed interface TextBlock {
         val spans: List<IrTextSpan> = emptyList(),
         val typography: IrTypographyRecord? = null,
         val layoutGroup: TextBlockGroupInfo? = null,
+        val isContinuation: Boolean = false,
+        val continuesOnNextPage: Boolean = false,
+        val continuationPreview: String = "",
+        val maxDisplayLines: Int = Int.MAX_VALUE,
     ) : TextBlock
 
     data class CodeBlock(

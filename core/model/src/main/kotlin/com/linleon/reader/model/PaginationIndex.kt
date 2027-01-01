@@ -85,7 +85,7 @@ data class PaginationLayoutKey(
         }
 
     companion object {
-        const val CURRENT_ALGORITHM_VERSION = 2
+        const val CURRENT_ALGORITHM_VERSION = 3
     }
 }
 
