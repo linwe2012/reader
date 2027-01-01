@@ -289,6 +289,9 @@ sealed interface TextBlock {
         val lineOffset: Int? = null,
         val typography: IrTypographyRecord? = null,
         val layoutGroup: TextBlockGroupInfo? = null,
+        val continuesOnNextPage: Boolean = false,
+        val continuationPreview: String = "",
+        val maxDisplayLines: Int = Int.MAX_VALUE,
     ) : TextBlock
 
     data class ListItem(

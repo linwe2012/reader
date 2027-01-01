@@ -1041,8 +1041,6 @@ class PageTurnEngineTest {
         assertEquals(1f, computePalmPushShadingGain(PalmPushRenderer.SHADING_RAMP_END), 1e-6f)
         assertEquals(1f, computePalmPushShadingGain(0.8f), 1e-6f)
     }
-<<<<<<< Updated upstream
-=======
 
     @Test
     fun palmPushSeparationLineJoinsFlatTailWithSoftZeroSlopeTangent() {
@@ -1075,5 +1073,4 @@ class PageTurnEngineTest {
         }
         assertEquals(width * contactU, buckleArc, 1e-2f)
     }
->>>>>>> Stashed changes
 }

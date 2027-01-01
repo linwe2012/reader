@@ -549,6 +549,7 @@ internal fun resolvePagedFooterPageState(
     currentChapterIndex: Int,
     chapterLocalPageIndex: Int,
     isIndexingRunning: Boolean = true,
+    currentChapterPageCount: Int = 0,
 ): FooterPageLabelState {
     if (pageIndexState == null || pageIndexState.totalChapters <= 0) {
         return FooterPageLabelState(
@@ -559,6 +560,7 @@ internal fun resolvePagedFooterPageState(
     }
     val safeLocal = chapterLocalPageIndex.coerceAtLeast(0)
     val showRing = !pageIndexState.isComplete && isIndexingRunning
+    val indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE
     if (pageIndexState.isComplete) {
         val global = pageIndexState.globalPageOf(currentChapterIndex, safeLocal)
         val total = pageIndexState.totalPagesIfComplete()
@@ -570,28 +572,24 @@ internal fun resolvePagedFooterPageState(
             )
         }
     }
-    val globalIfPrefixComplete = pageIndexState.globalPageOf(currentChapterIndex, safeLocal)
-    if (globalIfPrefixComplete != null) {
+    // Always display `current / total` while whole-book indexing is still running so the footer
+    // never drops the denominator to a bare single page number.
+    val effectiveChapterTotal =
+        pageIndexState.chapterPageCount(currentChapterIndex)
+            ?: currentChapterPageCount.takeIf { it > 0 }
+    if (effectiveChapterTotal != null) {
         return FooterPageLabelState(
-            label = "$globalIfPrefixComplete",
-            indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE,
+            label = "${(safeLocal + 1).coerceAtMost(effectiveChapterTotal)} / $effectiveChapterTotal",
+            indicator = indicator,
             indexProgress = pageIndexState.progressFraction,
         )
     }
-    val chapterTotal = pageIndexState.chapterPageCount(currentChapterIndex)
-    return if (chapterTotal != null) {
-        FooterPageLabelState(
-            label = "${(safeLocal + 1).coerceAtMost(chapterTotal)} / $chapterTotal",
-            indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE,
-            indexProgress = pageIndexState.progressFraction,
-        )
-    } else {
-        FooterPageLabelState(
-            label = "${safeLocal + 1}",
-            indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE,
-            indexProgress = pageIndexState.progressFraction,
-        )
-    }
+    val globalIfPrefixComplete = pageIndexState.globalPageOf(currentChapterIndex, safeLocal)
+    return FooterPageLabelState(
+        label = "${globalIfPrefixComplete ?: (safeLocal + 1)}",
+        indicator = indicator,
+        indexProgress = pageIndexState.progressFraction,
+    )
 }
 
 internal fun pagedTextPageLabel(
@@ -2365,6 +2363,22 @@ fun TextBookReaderView(
                             } else {
                                 chapterLocalPageIndex
                             }
+                        val computedChapterPageCount =
+                            if (currentChapterStartLine >= 0) {
+                                val nextChapterStart =
+                                    tocLineEntries.firstOrNull { it.first > currentChapterStartLine }?.first
+                                        ?: analyzedBook.headings.firstOrNull { it.lineIndex > currentChapterStartLine }?.lineIndex
+                                var count = 0
+                                for (pIdx in pages.indices) {
+                                    val line = pages[pIdx].firstLineIndex
+                                    if (line >= currentChapterStartLine && (nextChapterStart == null || line < nextChapterStart)) {
+                                        count += 1
+                                    }
+                                }
+                                count.coerceAtLeast(computedLocalPageIdx + 1)
+                            } else {
+                                pages.size
+                            }
                         val footerPageState =
                             resolvePagedFooterPageState(
                                 pageIndex = activePageIdx,
@@ -2374,6 +2388,7 @@ fun TextBookReaderView(
                                 currentChapterIndex = currentChapterIndex,
                                 chapterLocalPageIndex = computedLocalPageIdx,
                                 isIndexingRunning = isBackgroundPaginationRunning,
+                                currentChapterPageCount = computedChapterPageCount,
                             )
                         val footerRight =
                             buildFooterMetricText(
@@ -4323,6 +4338,9 @@ private fun SingleBlockView(
                     irImageLoader = irImageLoader,
                     respectPublisherStyles = respectPublisherStyles,
                     irEmbeddedFonts = irEmbeddedFonts,
+                    continuesOnNextPage = block.continuesOnNextPage,
+                    continuationPreview = block.continuationPreview,
+                    maxDisplayLines = block.maxDisplayLines,
                     trackHitTarget = trackAnyTarget,
                     onHitTargetUpdate = { plain, layout, origin, annotated ->
                         updateHitTarget(
@@ -5578,6 +5596,8 @@ internal class ParagraphTextMeasurer(
         text: String,
         spans: List<IrTextSpan>,
         isFirstSlice: Boolean,
+        continuationPreview: String = "",
+        maxLines: Int = Int.MAX_VALUE,
     ): TextLayoutResult? {
         if (text.isEmpty() || contentWidthPx <= 0) return null
         // When user text-replacement rules change string lengths, fall back safely so char cuts stay in-bounds.
@@ -5623,7 +5643,7 @@ internal class ParagraphTextMeasurer(
                 embeddedFonts,
             )
         val widthPx = resolveBlockWidthPx(block.layoutGroup)
-        val annotated =
+        val baseAnnotated =
             if (spans.isNotEmpty()) {
                 applyIrSpans(
                     text = displayText,
@@ -5636,12 +5656,25 @@ internal class ParagraphTextMeasurer(
             } else {
                 AnnotatedString(displayText)
             }
+        val annotated =
+            if (continuationPreview.isNotEmpty() && maxLines in 1 until Int.MAX_VALUE) {
+                val displayContinuation =
+                    if (chineseScriptMode != ChineseScriptMode.ORIGINAL) {
+                        ChineseScriptConverter.convert(continuationPreview, chineseScriptMode)
+                    } else {
+                        continuationPreview
+                    }
+                appendTransparentContinuation(baseAnnotated, displayContinuation)
+            } else {
+                baseAnnotated
+            }
         return runCatching {
             textMeasurer.measure(
                 text = annotated,
                 style = resolvedStyle,
                 constraints = Constraints(maxWidth = widthPx),
                 softWrap = true,
+                maxLines = maxLines,
                 overflow = TextOverflow.Clip,
             )
         }.getOrNull()
@@ -5919,6 +5952,7 @@ internal suspend fun paginateBlocksForViewport(
                     current += piece
                     remaining = ""
                 } else if (maxLinesHere >= minSplitLines) {
+                    var measuredSliceLines = 0
                     val cut =
                         if (measured != null && paragraphMeasurer != null) {
                             var verifiedCut = 0
@@ -5932,9 +5966,22 @@ internal suspend fun paginateBlocksForViewport(
                                 val candidateSpans =
                                     rebaseIrSpans(block.spans, consumedChars, consumedChars + candidateHead.length)
                                 val candidateBottom = if (candidateTail.isEmpty()) bottomExtraPx else 0f
+                                val candidateContinuation =
+                                    if (candidateTail.isNotEmpty()) {
+                                        buildParagraphContinuationPreview(remaining, candidateHead, candidateTail)
+                                    } else {
+                                        ""
+                                    }
                                 val headMeasured =
                                     if (candidateHead.isNotEmpty()) {
-                                        paragraphMeasurer.measureParagraph(block, candidateHead, candidateSpans, isFirstSlice)
+                                        paragraphMeasurer.measureParagraph(
+                                            block = block,
+                                            text = candidateHead,
+                                            spans = candidateSpans,
+                                            isFirstSlice = isFirstSlice,
+                                            continuationPreview = candidateContinuation,
+                                            maxLines = if (candidateTail.isNotEmpty()) linesToTry else Int.MAX_VALUE,
+                                        )
                                     } else {
                                         null
                                     }
@@ -5942,6 +5989,7 @@ internal suspend fun paginateBlocksForViewport(
                                     measuredLayoutHeightPx(headMeasured) + candidateBottom <= availHeight
                                 ) {
                                     verifiedCut = candidateCut
+                                    measuredSliceLines = linesToTry
                                     break
                                 }
                                 linesToTry -= 1
@@ -5949,6 +5997,7 @@ internal suspend fun paginateBlocksForViewport(
                             if (verifiedCut > 0 || current.isNotEmpty()) {
                                 verifiedCut
                             } else {
+                                measuredSliceLines = 1
                                 measured.getLineEnd(0, visibleEnd = false).coerceIn(1, remaining.length)
                             }
                         } else {
@@ -5966,6 +6015,12 @@ internal suspend fun paginateBlocksForViewport(
                     val head = remaining.substring(0, cut).trimEnd()
                     val tail = remaining.substring(cut).trimStart()
                     val isLastSlice = tail.isEmpty()
+                    val continuationPreview =
+                        if (!isLastSlice) {
+                            buildParagraphContinuationPreview(remaining, head, tail)
+                        } else {
+                            ""
+                        }
                     if (head.isNotEmpty()) {
                         if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
                         current +=
@@ -5979,6 +6034,9 @@ internal suspend fun paginateBlocksForViewport(
                                         isFirstInGroup = blockGroup.isFirstInGroup && isFirstSlice,
                                         isLastInGroup = blockGroup.isLastInGroup && isLastSlice,
                                     ),
+                                continuesOnNextPage = !isLastSlice,
+                                continuationPreview = continuationPreview,
+                                maxDisplayLines = if (!isLastSlice && measuredSliceLines > 0) measuredSliceLines else Int.MAX_VALUE,
                             )
                     }
                     flushPage()
@@ -6007,6 +6065,7 @@ internal suspend fun paginateBlocksForViewport(
                         usedHeight = topExtraHere + totalHeightPx + bottomExtraPx
                         remaining = ""
                     } else {
+                        var measuredSliceLines = 0
                         val cut =
                             if (measured != null && paragraphMeasurer != null) {
                                 var verifiedCut = 0
@@ -6020,9 +6079,22 @@ internal suspend fun paginateBlocksForViewport(
                                     val candidateSpans =
                                         rebaseIrSpans(block.spans, consumedChars, consumedChars + candidateHead.length)
                                     val candidateBottom = if (candidateTail.isEmpty()) bottomExtraPx else 0f
+                                    val candidateContinuation =
+                                        if (candidateTail.isNotEmpty()) {
+                                            buildParagraphContinuationPreview(remaining, candidateHead, candidateTail)
+                                        } else {
+                                            ""
+                                        }
                                     val headMeasured =
                                         if (candidateHead.isNotEmpty()) {
-                                            paragraphMeasurer.measureParagraph(block, candidateHead, candidateSpans, isFirstSlice)
+                                            paragraphMeasurer.measureParagraph(
+                                                block = block,
+                                                text = candidateHead,
+                                                spans = candidateSpans,
+                                                isFirstSlice = isFirstSlice,
+                                                continuationPreview = candidateContinuation,
+                                                maxLines = if (candidateTail.isNotEmpty()) linesToTry else Int.MAX_VALUE,
+                                            )
                                         } else {
                                             null
                                         }
@@ -6030,19 +6102,29 @@ internal suspend fun paginateBlocksForViewport(
                                         measuredLayoutHeightPx(headMeasured) + candidateBottom <= fullAvailHeight
                                     ) {
                                         verifiedCut = candidateCut
+                                        measuredSliceLines = linesToTry
                                         break
                                     }
                                     linesToTry -= 1
                                 }
-                                verifiedCut.coerceAtLeast(
-                                    measured.getLineEnd(0, visibleEnd = false).coerceIn(1, remaining.length),
-                                )
+                                if (verifiedCut > 0) {
+                                    verifiedCut
+                                } else {
+                                    measuredSliceLines = 1
+                                    measured.getLineEnd(0, visibleEnd = false).coerceIn(1, remaining.length)
+                                }
                             } else {
                                 takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits, indentHere).coerceAtLeast(1)
                             }
                         val head = remaining.substring(0, cut).trimEnd()
                         val tail = remaining.substring(cut).trimStart()
                         val isLastSlice = tail.isEmpty()
+                        val continuationPreview =
+                            if (!isLastSlice) {
+                                buildParagraphContinuationPreview(remaining, head, tail)
+                            } else {
+                                ""
+                            }
                         if (head.isNotEmpty()) {
                             currentStartCharOffset = blockCharOffset + consumedChars
                             current +=
@@ -6056,6 +6138,9 @@ internal suspend fun paginateBlocksForViewport(
                                             isFirstInGroup = blockGroup.isFirstInGroup && isFirstSlice,
                                             isLastInGroup = blockGroup.isLastInGroup && isLastSlice,
                                         ),
+                                    continuesOnNextPage = !isLastSlice,
+                                    continuationPreview = continuationPreview,
+                                    maxDisplayLines = if (!isLastSlice && measuredSliceLines > 0) measuredSliceLines else Int.MAX_VALUE,
                                 )
                         }
                         flushPage()
@@ -6597,6 +6682,38 @@ private fun TextBlock.blockSpans(): List<IrTextSpan> =
         else -> emptyList()
     }
 
+private const val CONTINUATION_PREVIEW_MAX_CHARS = 120
+
+/**
+ * Extracts a short leading slice of [tail] preserving the exact whitespace separator between
+ * [head] and [tail] in [remaining]. Appending this transparently with `maxLines` clipped to the
+ * page's line count keeps `LineBreak.Paragraph` breaks identical to the full paragraph and lets
+ * `TextAlign.Justify` justify the final line of a split paragraph flush to the right margin.
+ */
+internal fun buildParagraphContinuationPreview(
+    remaining: String,
+    head: String,
+    tail: String,
+): String {
+    if (tail.isEmpty()) return ""
+    val sep = if (remaining.length > head.length && remaining[head.length].isWhitespace()) " " else ""
+    val snippet = tail.take(CONTINUATION_PREVIEW_MAX_CHARS).replace('\n', ' ').replace('\r', ' ')
+    return if (snippet.isEmpty()) "" else sep + snippet
+}
+
+internal fun appendTransparentContinuation(
+    base: AnnotatedString,
+    continuation: String,
+): AnnotatedString {
+    if (continuation.isEmpty()) return base
+    return buildAnnotatedString {
+        append(base)
+        pushStyle(SpanStyle(color = Color.Transparent))
+        append(continuation)
+        pop()
+    }
+}
+
 @Composable
 private fun RichInlineText(
     text: String,
@@ -6620,6 +6737,9 @@ private fun RichInlineText(
     irImageLoader: (suspend (String) -> Bitmap?)? = null,
     respectPublisherStyles: Boolean = true,
     irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
+    continuesOnNextPage: Boolean = false,
+    continuationPreview: String = "",
+    maxDisplayLines: Int = Int.MAX_VALUE,
     trackHitTarget: Boolean,
     onHitTargetUpdate: ((plainText: String, layout: TextLayoutResult?, origin: Offset?, annotated: AnnotatedString) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -6697,11 +6817,34 @@ private fun RichInlineText(
     var highlightLayout by remember(displayText, annotations, activeTtsSentence) {
         mutableStateOf<TextLayoutResult?>(null)
     }
+    val useContinuation =
+        continuesOnNextPage &&
+            continuationPreview.isNotEmpty() &&
+            maxDisplayLines in 1 until Int.MAX_VALUE &&
+            textReplacementRules.isEmpty() &&
+            inlineMath.inlineContent.isEmpty()
+    val renderedAnnotated =
+        remember(inlineMath.annotated, useContinuation, continuationPreview, chineseScriptMode) {
+            if (!useContinuation) {
+                inlineMath.annotated
+            } else {
+                val displayContinuation =
+                    if (chineseScriptMode != com.linleon.reader.model.ChineseScriptMode.ORIGINAL) {
+                        ChineseScriptConverter.convert(continuationPreview, chineseScriptMode)
+                    } else {
+                        continuationPreview
+                    }
+                appendTransparentContinuation(inlineMath.annotated, displayContinuation)
+            }
+        }
+    val effectiveMaxLines = if (useContinuation) maxDisplayLines else Int.MAX_VALUE
     Text(
-        text = inlineMath.annotated,
+        text = renderedAnnotated,
         inlineContent = inlineMath.inlineContent,
         color = textColor,
         style = style,
+        maxLines = effectiveMaxLines,
+        overflow = TextOverflow.Clip,
         onTextLayout = { layout ->
             if (highlightSpans.isNotEmpty()) highlightLayout = layout
             onHitTargetUpdate?.invoke(decorated.text, layout, null, inlineMath.annotated)
