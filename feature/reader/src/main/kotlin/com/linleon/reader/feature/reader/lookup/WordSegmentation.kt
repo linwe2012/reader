@@ -10,7 +10,7 @@ import java.util.Locale
  */
 object WordSegmentation {
     private const val MAX_CHIPS = 12
-    private const val MIN_SEGMENT_LEN_FOR_CHIPS = 4
+    private const val MIN_SEGMENT_LEN_FOR_CHIPS = 3
     private const val MAX_SENTENCE_LEN = 96
 
     private val FILLER_CHARS =

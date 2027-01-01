@@ -69,6 +69,7 @@ import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.LocalReaderSpacing
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
+import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
 import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryFormat
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
@@ -104,6 +105,9 @@ fun DictionarySettingsScreen(
     onTogglePackEnabled: (packId: String, enabled: Boolean) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    pinnedExternalAppIds: Set<String> = emptySet(),
+    externalAppsConfigured: Boolean = false,
+    onToggleExternalAppPinned: ((appId: String, enabled: Boolean, currentInstalledIds: Set<String>) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -242,6 +246,20 @@ fun DictionarySettingsScreen(
         remember(externalState.installed) {
             externalState.installed.map { it.id }.toSet()
         }
+    val installedProcessTextApps =
+        remember(context) {
+            ExternalDictionaryApps.queryInstalled(context)
+        }
+    val effectivePinnedAppIds =
+        remember(installedProcessTextApps, pinnedExternalAppIds, externalAppsConfigured) {
+            ExternalDictionaryApps
+                .resolveVisibleApps(
+                    installed = installedProcessTextApps,
+                    pinnedIds = pinnedExternalAppIds,
+                    hasConfiguredPinned = externalAppsConfigured,
+                ).map { it.id }
+                .toSet()
+        }
 
     Scaffold(
         modifier = modifier,
@@ -374,6 +392,93 @@ fun DictionarySettingsScreen(
                         Icon(Lucide.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(UiR.string.dict_import_action))
+                    }
+                }
+
+                // External dictionary apps (PROCESS_TEXT direct-launch toggles)
+                if (onToggleExternalAppPinned != null) {
+                    Text(
+                        text = stringResource(UiR.string.dict_external_apps_section),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = chrome.inkMuted,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    QuietGroupCard(chrome = chrome) {
+                        Text(
+                            text = stringResource(UiR.string.dict_external_apps_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        if (installedProcessTextApps.isEmpty()) {
+                            Text(
+                                text = stringResource(UiR.string.dict_external_apps_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = chrome.inkMuted,
+                                modifier = Modifier.padding(vertical = 6.dp),
+                            )
+                        } else {
+                            installedProcessTextApps.forEachIndexed { index, app ->
+                                if (index > 0) QuietHairlineDivider(chrome)
+                                val isPinned = app.id in effectivePinnedAppIds
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = app.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (isPinned) chrome.ink else chrome.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (app.isEudic) {
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(chrome.accentSoft)
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(UiR.string.dict_external_app_recommended),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = chrome.accent,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = app.packageName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = chrome.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    QuietSoftSwitch(
+                                        checked = isPinned,
+                                        onCheckedChange = { checked ->
+                                            onToggleExternalAppPinned(
+                                                app.id,
+                                                checked,
+                                                effectivePinnedAppIds,
+                                            )
+                                        },
+                                        chrome = chrome,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

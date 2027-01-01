@@ -13,10 +13,14 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
-    <!-- Required on Android 11+ (API 30+) so TextToSpeech can discover Speech Services by Google and other TTS engines. -->
+    <!-- Required on Android 11+ (API 30+) so TextToSpeech can discover TTS engines and lookup can discover PROCESS_TEXT dictionary apps. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
         </intent>
     </queries>
 

@@ -498,6 +498,8 @@ data class ReaderSettings(
     val localAiBackend: LocalAiBackend = LocalAiBackend.AUTO,
     val selectedLocalAiModelId: String? = null,
     val disabledDictionaryPackIds: Set<String> = emptySet(),
+    val pinnedExternalDictionaryAppIds: Set<String> = emptySet(),
+    val externalDictionaryAppsConfigured: Boolean = false,
     val bookCoverStyles: Map<String, BookCoverStyle> = emptyMap(),
     val epubRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val bookRenderEngineModes: Map<String, BookRenderEngineMode> = emptyMap(),

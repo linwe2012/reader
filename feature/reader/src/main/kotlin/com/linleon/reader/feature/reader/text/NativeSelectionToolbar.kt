@@ -5,8 +5,10 @@ import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -72,12 +74,14 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
+import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Highlighter
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Underline
+import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
 import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
@@ -121,6 +125,8 @@ internal fun ReaderSelectionHost(
     dismissSelection: Boolean = false,
     isSelectionHighlighted: (String) -> Boolean = { false },
     isSelectionUnderlined: (String) -> Boolean = { false },
+    pinnedExternalAppIds: Set<String> = emptySet(),
+    externalAppsConfigured: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!enabled) {
@@ -143,6 +149,18 @@ internal fun ReaderSelectionHost(
     val captureHolder = remember { CaptureCallbackHolder() }
     val selectionState = remember { SelectionState() }
     val scope = rememberCoroutineScope()
+    val installedExternalApps =
+        remember(context) {
+            ExternalDictionaryApps.queryInstalled(context)
+        }
+    val visibleExternalApps =
+        remember(installedExternalApps, pinnedExternalAppIds, externalAppsConfigured) {
+            ExternalDictionaryApps.resolveVisibleApps(
+                installed = installedExternalApps,
+                pinnedIds = pinnedExternalAppIds,
+                hasConfiguredPinned = externalAppsConfigured,
+            )
+        }
     var anchorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var activeMenu by remember { mutableStateOf<ActiveSelectionMenu?>(null) }
     val latestHasActiveMenu by rememberUpdatedState(activeMenu != null)
@@ -435,10 +453,27 @@ internal fun ReaderSelectionHost(
                 val pillShape = RoundedCornerShape(999.dp)
                 val toolbarContent: @Composable () -> Unit = {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        modifier =
+                            Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        visibleExternalApps.forEach { app ->
+                            SelectionActionPill(
+                                icon = Lucide.BookOpen,
+                                label = app.label,
+                                tint = accentColor,
+                                isDark = isDark,
+                                isLiquid = isLiquid,
+                                onClick = {
+                                    captureAndRun { selected ->
+                                        ExternalDictionaryApps.launchApp(context, app, selected)
+                                    }
+                                },
+                            )
+                        }
                         SelectionActionPill(
                             icon = Lucide.Languages,
                             label = stringResource(UiR.string.annotation_define),

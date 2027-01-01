@@ -978,6 +978,13 @@
     <string name="notes_no_match">No hay notas coincidentes</string>
     <string name="notes_unknown_book">Libro desconocido</string>
     <string name="dict_manage_title">Diccionarios</string>
+    <string name="lookup_download_internal_title">Descargar diccionario interno</string>
+    <string name="lookup_download_internal_sub">Obtén un diccionario sin conexión gratuito para consultar dentro de la app.</string>
+    <string name="lookup_manage_dictionaries">Administrar diccionarios</string>
+    <string name="dict_external_apps_section">Apps de diccionario externas</string>
+    <string name="dict_external_apps_sub">Activa apps para mostrarlas como botones directos al seleccionar texto.</string>
+    <string name="dict_external_apps_empty">No se encontraron apps de diccionario compatibles en este dispositivo.</string>
+    <string name="dict_external_app_recommended">Predeterminado</string>
     <string name="dict_manage_sub">Importar, activar o desactivar paquetes de diccionarios</string>
     <string name="dict_active_summary">%1$d de %2$d activos</string>
     <string name="dict_entries_aliases_summary">%1$d entradas · %2$d alias indexados</string>

@@ -4,6 +4,8 @@ import android.content.Context
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
+import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApp
+import com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.LocatorCodec
@@ -29,6 +31,7 @@ internal data class EpubSelectionCallbacks(
     val onHighlight: ((LocatorData, String) -> Unit)? = null,
     val onUnderline: ((LocatorData, String) -> Unit)? = null,
     val onNote: ((LocatorData, String) -> Unit)? = null,
+    val externalApps: List<ExternalDictionaryApp> = emptyList(),
 )
 
 /**
@@ -50,6 +53,14 @@ internal class EpubSelectionActionModeCallback(
             false
         } else {
             val callbacks = callbacksProvider()
+            callbacks.externalApps.forEachIndexed { index, app ->
+                val itemId = ACTION_EXTERNAL_APP_BASE_ID + index
+                if (menu.findItem(itemId) == null) {
+                    menu
+                        .add(Menu.NONE, itemId, ORDER_EXTERNAL_BASE + index, app.label)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                }
+            }
             if (callbacks.onDefine != null) {
                 addActionIfMissing(menu, ACTION_DEFINE_ID, ORDER_DEFINE, UiR.string.annotation_define)
             }
@@ -75,7 +86,7 @@ internal class EpubSelectionActionModeCallback(
         item: MenuItem?,
     ): Boolean {
         val actionId = item?.itemId
-        return if (actionId == null || actionId !in HANDLED_ACTION_IDS) {
+        return if (actionId == null || !isHandledActionId(actionId)) {
             false
         } else {
             handleSelectionAction(actionId, mode)
@@ -130,18 +141,32 @@ internal class EpubSelectionActionModeCallback(
             ACTION_HIGHLIGHT_ID -> callbacks.onHighlight?.invoke(locator, selectedText)
             ACTION_UNDERLINE_ID -> callbacks.onUnderline?.invoke(locator, selectedText)
             ACTION_NOTE_ID -> callbacks.onNote?.invoke(locator, selectedText)
+            else -> {
+                val appIndex = actionId - ACTION_EXTERNAL_APP_BASE_ID
+                val app = callbacks.externalApps.getOrNull(appIndex)
+                if (app != null) {
+                    ExternalDictionaryApps.launchApp(context, app, selectedText)
+                }
+            }
         }
     }
+
+    private fun isHandledActionId(actionId: Int): Boolean =
+        actionId in HANDLED_ACTION_IDS ||
+            actionId in ACTION_EXTERNAL_APP_BASE_ID until (ACTION_EXTERNAL_APP_BASE_ID + MAX_EXTERNAL_APP_ACTIONS)
 
     companion object {
         internal const val ACTION_DEFINE_ID = 0x5101
         internal const val ACTION_HIGHLIGHT_ID = 0x5102
         internal const val ACTION_UNDERLINE_ID = 0x5103
         internal const val ACTION_NOTE_ID = 0x5104
-        private const val ORDER_DEFINE = 0
-        private const val ORDER_HIGHLIGHT = 1
-        private const val ORDER_UNDERLINE = 2
-        private const val ORDER_NOTE = 3
+        internal const val ACTION_EXTERNAL_APP_BASE_ID = 0x5200
+        private const val MAX_EXTERNAL_APP_ACTIONS = 16
+        private const val ORDER_EXTERNAL_BASE = 0
+        private const val ORDER_DEFINE = 10
+        private const val ORDER_HIGHLIGHT = 11
+        private const val ORDER_UNDERLINE = 12
+        private const val ORDER_NOTE = 13
         private val HANDLED_ACTION_IDS =
             setOf(
                 ACTION_DEFINE_ID,

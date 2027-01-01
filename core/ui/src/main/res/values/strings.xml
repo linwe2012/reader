@@ -988,6 +988,13 @@
     <string name="notes_no_match">No matching notes</string>
     <string name="notes_unknown_book">Unknown book</string>
     <string name="dict_manage_title">Dictionaries</string>
+    <string name="lookup_download_internal_title">Download internal dictionary</string>
+    <string name="lookup_download_internal_sub">Get a free offline dictionary for instant in-app definitions.</string>
+    <string name="lookup_manage_dictionaries">Manage dictionaries</string>
+    <string name="dict_external_apps_section">External dictionary apps</string>
+    <string name="dict_external_apps_sub">Enable apps to show as one-tap buttons on text selection and lookup.</string>
+    <string name="dict_external_apps_empty">No compatible dictionary apps found on this device.</string>
+    <string name="dict_external_app_recommended">Default</string>
     <string name="dict_manage_sub">Download free dictionaries or import MDict (.mdx / .mdd) and custom packs</string>
     <string name="dict_active_summary">%1$d of %2$d active</string>
     <string name="dict_entries_aliases_summary">%1$d entries · %2$d aliases indexed</string>

@@ -615,6 +615,21 @@ class DataStoreReaderSettingsRepository(
                                 .toSet()
                         }
                     } ?: defaults.disabledDictionaryPackIds,
+            pinnedExternalDictionaryAppIds =
+                prefs[KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS]
+                    ?.let { raw ->
+                        if (raw.isBlank()) {
+                            emptySet()
+                        } else {
+                            raw
+                                .split(',')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .toSet()
+                        }
+                    } ?: defaults.pinnedExternalDictionaryAppIds,
+            externalDictionaryAppsConfigured =
+                prefs[KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED] ?: defaults.externalDictionaryAppsConfigured,
             bookCoverStyles = BookCoverStyleCodec.decodeMap(prefs[KEY_BOOK_COVER_STYLES]),
             epubRenderEngineMode =
                 prefs[KEY_EPUB_RENDER_ENGINE_MODE]
@@ -910,6 +925,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_LOCAL_AI_BACKEND] = settings.localAiBackend.name
         prefs[KEY_SELECTED_LOCAL_AI_MODEL_ID] = settings.selectedLocalAiModelId.orEmpty()
         prefs[KEY_DISABLED_DICTIONARY_PACK_IDS] = settings.disabledDictionaryPackIds.joinToString(",")
+        prefs[KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS] = settings.pinnedExternalDictionaryAppIds.joinToString(",")
+        prefs[KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED] = settings.externalDictionaryAppsConfigured
         prefs[KEY_BOOK_COVER_STYLES] = BookCoverStyleCodec.encodeMap(settings.bookCoverStyles)
         prefs[KEY_EPUB_RENDER_ENGINE_MODE] = settings.epubRenderEngineMode.name
         prefs[KEY_BOOK_RENDER_ENGINE_MODES] = BookRenderEngineModeCodec.encodeMap(settings.bookRenderEngineModes)
@@ -1153,6 +1170,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_LOCAL_AI_BACKEND = stringPreferencesKey("local_ai_backend")
         private val KEY_SELECTED_LOCAL_AI_MODEL_ID = stringPreferencesKey("selected_local_ai_model_id")
         private val KEY_DISABLED_DICTIONARY_PACK_IDS = stringPreferencesKey("disabled_dictionary_pack_ids")
+        private val KEY_PINNED_EXTERNAL_DICTIONARY_APP_IDS = stringPreferencesKey("pinned_external_dictionary_app_ids")
+        private val KEY_EXTERNAL_DICTIONARY_APPS_CONFIGURED = booleanPreferencesKey("external_dictionary_apps_configured")
         private val KEY_BOOK_COVER_STYLES = stringPreferencesKey("book_cover_styles")
         private val KEY_EPUB_RENDER_ENGINE_MODE = stringPreferencesKey("epub_render_engine_mode")
         private val KEY_BOOK_RENDER_ENGINE_MODES = stringPreferencesKey("book_render_engine_modes")

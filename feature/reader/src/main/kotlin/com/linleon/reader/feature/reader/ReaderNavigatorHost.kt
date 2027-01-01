@@ -163,6 +163,8 @@ fun ReaderNavigatorHost(
     var activeHref by remember(openedPublication) { mutableStateOf<String?>(null) }
     val firstPaintNotified = remember(openedPublication) { mutableStateOf(false) }
     val latestBackgroundPreloadEnabled by rememberUpdatedState(settings.epubBackgroundPreloadEnabled)
+    val latestPinnedExternalAppIds by rememberUpdatedState(settings.pinnedExternalDictionaryAppIds)
+    val latestExternalAppsConfigured by rememberUpdatedState(settings.externalDictionaryAppsConfigured)
     val latestOnFirstVisualPaint by rememberUpdatedState(onFirstVisualPaint)
     val latestAnimateTurns by rememberUpdatedState(
         settings.animatePageTurns && settings.readingMode != ReadingMode.CONTINUOUS_VERTICAL,
@@ -288,6 +290,14 @@ fun ReaderNavigatorHost(
                                     callbacksProvider = {
                                         EpubSelectionCallbacks(
                                             onDefine = latestOnSelectionLookup,
+                                            externalApps =
+                                                com.linleon.reader.feature.reader.lookup.ExternalDictionaryApps.let { helper ->
+                                                    helper.resolveVisibleApps(
+                                                        installed = helper.queryInstalled(activity),
+                                                        pinnedIds = latestPinnedExternalAppIds,
+                                                        hasConfiguredPinned = latestExternalAppsConfigured,
+                                                    )
+                                                },
                                             onHighlight =
                                                 latestOnAddReadiumAnnotation?.let { addFn ->
                                                     { locator, text -> addFn(AnnotationKind.HIGHLIGHT, locator, text) }

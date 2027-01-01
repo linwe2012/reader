@@ -64,6 +64,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSearchBox
@@ -72,6 +73,7 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
+import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryHit
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
 import com.linleon.reader.model.CustomDictionaryRegistry
@@ -122,6 +124,9 @@ fun TextLookupDialog(
         ) -> LocalAiTranslationResult
     )? = null,
     onOpenLocalAiSettings: (() -> Unit)? = null,
+    pinnedExternalAppIds: Set<String> = emptySet(),
+    externalAppsConfigured: Boolean = false,
+    onOpenDictionarySettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -140,6 +145,25 @@ fun TextLookupDialog(
     val openedOnlineMsg = stringResource(UiR.string.lookup_opened_online_translation)
     val noBrowserMsg = stringResource(UiR.string.lookup_no_browser)
     val copiedTranslationMsg = stringResource(UiR.string.lookup_local_ai_copied)
+    val downloadSuccessTemplate = stringResource(UiR.string.dict_catalog_download_success)
+    val downloadErrorTemplate = stringResource(UiR.string.dict_catalog_download_failed)
+
+    val installedExternalApps =
+        remember(context) {
+            ExternalDictionaryApps.queryInstalled(context)
+        }
+    val visibleExternalApps =
+        remember(installedExternalApps, pinnedExternalAppIds, externalAppsConfigured) {
+            ExternalDictionaryApps.resolveVisibleApps(
+                installed = installedExternalApps,
+                pinnedIds = pinnedExternalAppIds,
+                hasConfiguredPinned = externalAppsConfigured,
+            )
+        }
+    val installedExternalDictIds =
+        remember(externalState.installed) {
+            externalState.installed.map { it.id }.toSet()
+        }
 
     val chrome =
         QuietReaderPalettes.deriveChrome(
@@ -239,7 +263,18 @@ fun TextLookupDialog(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = chrome.ink,
+                    modifier = Modifier.weight(1f),
                 )
+                if (onOpenDictionarySettings != null) {
+                    IconButton(onClick = onOpenDictionarySettings, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Lucide.Settings,
+                            contentDescription = stringResource(UiR.string.dict_manage_title),
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
                     Icon(
                         Lucide.X,
@@ -418,6 +453,150 @@ fun TextLookupDialog(
                             },
                             onOpenLocalAiSettings = onOpenLocalAiSettings,
                         )
+                    }
+                }
+
+                // Direct-launch pinned external dictionary apps (e.g. Eudic enabled by default when installed)
+                if (visibleExternalApps.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        visibleExternalApps.forEach { app ->
+                            LookupActionTile(
+                                label = app.label,
+                                icon = Lucide.BookOpen,
+                                enabled = trimmedQuery.isNotEmpty(),
+                                bgColor = chrome.accentSoft,
+                                fgColor = chrome.accent,
+                                onClick = {
+                                    val opened = ExternalDictionaryApps.launchApp(context, app, trimmedQuery)
+                                    resultMessage =
+                                        if (opened) {
+                                            openedDictionaryMsg
+                                        } else {
+                                            noDictionaryAppMsg
+                                        }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Suggest downloading an internal open-license dictionary when no direct match is found
+                val suggestedCatalogDownloads =
+                    remember(hasAnyDirectMatch, trimmedQuery, installedExternalDictIds, externalState.isLoaded) {
+                        if (!hasAnyDirectMatch && externalState.isLoaded) {
+                            ExternalDictionaryApps.suggestCatalogDownloads(
+                                query = trimmedQuery,
+                                installedIds = installedExternalDictIds,
+                            )
+                        } else {
+                            emptyList()
+                        }
+                    }
+                if (suggestedCatalogDownloads.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = chrome.groupBg,
+                        border = BorderStroke(1.dp, chrome.borderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.lookup_download_internal_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.ink,
+                            )
+                            Text(
+                                text = stringResource(UiR.string.lookup_download_internal_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                            suggestedCatalogDownloads.forEach { item ->
+                                val progress = externalState.activeDownloads[item.id]
+                                val isIndexing = progress?.phase == CatalogDownloadPhase.INDEXING
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = chrome.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${item.languagePair} · ${item.approximateSizeLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = chrome.inkMuted,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    QuietDownloadButton(
+                                        isDownloading = progress != null,
+                                        progress =
+                                            if (progress == null || isIndexing) {
+                                                null
+                                            } else {
+                                                progress.fraction.coerceIn(0f, 1f)
+                                            },
+                                        indeterminate = isIndexing || (progress?.fraction ?: 0f) <= 0f,
+                                        statusLabel =
+                                            if (isIndexing) {
+                                                stringResource(UiR.string.dict_catalog_indexing, "").trim()
+                                            } else {
+                                                null
+                                            },
+                                        chrome = chrome,
+                                        onClick = {
+                                            ExternalDictionaryStore.downloadCatalogDictionary(
+                                                context = context,
+                                                item = item,
+                                                onComplete = { result ->
+                                                    scope.launch {
+                                                        result
+                                                            .onSuccess { dict ->
+                                                                resultMessage =
+                                                                    downloadSuccessTemplate.format(
+                                                                        dict.title,
+                                                                        dict.entryCount,
+                                                                    )
+                                                            }.onFailure { err ->
+                                                                resultMessage =
+                                                                    downloadErrorTemplate.format(
+                                                                        err.message ?: err::class.simpleName.orEmpty(),
+                                                                    )
+                                                            }
+                                                    }
+                                                },
+                                            )
+                                        },
+                                        onCancel = { ExternalDictionaryStore.cancelDownload(item.id) },
+                                    )
+                                }
+                            }
+                            if (onOpenDictionarySettings != null) {
+                                TextButton(
+                                    onClick = onOpenDictionarySettings,
+                                    modifier = Modifier.align(Alignment.End),
+                                ) {
+                                    Text(
+                                        text = stringResource(UiR.string.lookup_manage_dictionaries),
+                                        color = chrome.accent,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

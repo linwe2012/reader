@@ -972,6 +972,13 @@
     <string name="notes_no_match">一致するメモがありません</string>
     <string name="notes_unknown_book">不明な本</string>
     <string name="dict_manage_title">辞書管理</string>
+    <string name="lookup_download_internal_title">内蔵辞書をダウンロード</string>
+    <string name="lookup_download_internal_sub">無料のオフライン辞書を取得してアプリ内で直接検索できます。</string>
+    <string name="lookup_manage_dictionaries">辞書を管理</string>
+    <string name="dict_external_apps_section">外部辞書アプリ</string>
+    <string name="dict_external_apps_sub">有効にすると選択ツールバーと検索ダイアログにワンタップボタンとして表示されます。</string>
+    <string name="dict_external_apps_empty">この端末に対応する外部辞書アプリが見つかりません。</string>
+    <string name="dict_external_app_recommended">既定</string>
     <string name="dict_manage_sub">無料辞書のダウンロードや MDict（.mdx / .mdd）・カスタム辞書の取り込み</string>
     <string name="dict_active_summary">%1$d / %2$d 有効</string>
     <string name="dict_entries_aliases_summary">%1$d 語 · %2$d 別名を登録</string>

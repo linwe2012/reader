@@ -615,6 +615,8 @@ class RoomAppDataBackupManager(
             .put("localAiBackend", s.localAiBackend.name)
             .put("selectedLocalAiModelId", s.selectedLocalAiModelId ?: JSONObject.NULL)
             .put("disabledDictionaryPackIds", JSONArray(s.disabledDictionaryPackIds.toList()))
+            .put("pinnedExternalDictionaryAppIds", JSONArray(s.pinnedExternalDictionaryAppIds.toList()))
+            .put("externalDictionaryAppsConfigured", s.externalDictionaryAppsConfigured)
             .put("bookCoverStyles", BookCoverStyleCodec.encodeMap(s.bookCoverStyles))
             .put("epubRenderEngineMode", s.epubRenderEngineMode.name)
             .put("bookRenderEngineModes", BookRenderEngineModeCodec.encodeMap(s.bookRenderEngineModes))
@@ -1087,6 +1089,10 @@ class RoomAppDataBackupManager(
             selectedLocalAiModelId = o.optStringOrNull("selectedLocalAiModelId"),
             disabledDictionaryPackIds =
                 o.optStringList("disabledDictionaryPackIds")?.toSet() ?: base.disabledDictionaryPackIds,
+            pinnedExternalDictionaryAppIds =
+                o.optStringList("pinnedExternalDictionaryAppIds")?.toSet() ?: base.pinnedExternalDictionaryAppIds,
+            externalDictionaryAppsConfigured =
+                o.optBoolean("externalDictionaryAppsConfigured", base.externalDictionaryAppsConfigured),
             bookCoverStyles =
                 o.optStringOrNull("bookCoverStyles")?.let(BookCoverStyleCodec::decodeMap) ?: base.bookCoverStyles,
             epubRenderEngineMode = o.optEnum("epubRenderEngineMode", base.epubRenderEngineMode),

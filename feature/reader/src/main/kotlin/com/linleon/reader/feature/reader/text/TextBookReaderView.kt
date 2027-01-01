@@ -1805,6 +1805,8 @@ fun TextBookReaderView(
                                             accentColor = toolbarChrome.accent,
                                             enabled = !focusModeEnabled,
                                             dismissSelection = dismissSelection,
+                                            pinnedExternalAppIds = settings.pinnedExternalDictionaryAppIds,
+                                            externalAppsConfigured = settings.externalDictionaryAppsConfigured,
                                             isSelectionHighlighted = { selected ->
                                                 val line = resolveLineForSelection(selected, page.blocks)
                                                 hasMatchingAnnotation(selected, line, latestAnnotations) {
@@ -2438,6 +2440,8 @@ fun TextBookReaderView(
                             accentColor = toolbarChrome.accent,
                             enabled = !focusModeEnabled,
                             dismissSelection = dismissSelection,
+                            pinnedExternalAppIds = settings.pinnedExternalDictionaryAppIds,
+                            externalAppsConfigured = settings.externalDictionaryAppsConfigured,
                             isSelectionHighlighted = { selected ->
                                 val visibleBlocks =
                                     listState.layoutInfo.visibleItemsInfo.mapNotNull { info -> blocks.getOrNull(info.index - start) }

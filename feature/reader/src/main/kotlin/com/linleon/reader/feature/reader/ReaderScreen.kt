@@ -341,6 +341,7 @@ data class ReaderScreenCallbacks(
     val onRunLocalLlm: (HeadingRuleConfig) -> Unit = {},
     val onRunAiPattern: (HeadingRuleConfig, (String?) -> Unit) -> Unit = { _, _ -> },
     val onOpenLocalAiSettings: () -> Unit = {},
+    val onOpenDictionarySettings: () -> Unit = {},
     val onTranslateWithLocalAi: (
         suspend (text: String, targetLanguageName: String, targetLanguageCode: String) -> LocalAiTranslationResult
     )? = null,
@@ -3367,6 +3368,12 @@ fun ReaderScreen(
                     onOpenLocalAiSettings = {
                         callbacks.onDismissLookup()
                         callbacks.onOpenLocalAiSettings()
+                    },
+                    pinnedExternalAppIds = state.settings.pinnedExternalDictionaryAppIds,
+                    externalAppsConfigured = state.settings.externalDictionaryAppsConfigured,
+                    onOpenDictionarySettings = {
+                        callbacks.onDismissLookup()
+                        callbacks.onOpenDictionarySettings()
                     },
                 )
             }

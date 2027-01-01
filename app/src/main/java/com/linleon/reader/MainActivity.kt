@@ -2325,6 +2325,25 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                         },
+                                        pinnedExternalAppIds = appSettings.pinnedExternalDictionaryAppIds,
+                                        externalAppsConfigured = appSettings.externalDictionaryAppsConfigured,
+                                        onToggleExternalAppPinned = { appId, enabled, currentEffectiveIds ->
+                                            scope.launch {
+                                                settingsRepository.update { cur ->
+                                                    val base =
+                                                        if (cur.externalDictionaryAppsConfigured) {
+                                                            cur.pinnedExternalDictionaryAppIds
+                                                        } else {
+                                                            currentEffectiveIds
+                                                        }
+                                                    val next = if (enabled) base + appId else base - appId
+                                                    cur.copy(
+                                                        pinnedExternalDictionaryAppIds = next,
+                                                        externalDictionaryAppsConfigured = true,
+                                                    )
+                                                }
+                                            }
+                                        },
                                         onBack = { navController.popBackStack() },
                                     )
                                 }
@@ -3974,6 +3993,7 @@ class MainActivity : AppCompatActivity() {
                         onRunLocalLlm = readerViewModel::runLocalLlmReview,
                         onRunAiPattern = readerViewModel::runAiPatternDiscovery,
                         onOpenLocalAiSettings = { navController.navigate(ROUTE_LOCAL_AI_SETTINGS) },
+                        onOpenDictionarySettings = { navController.navigate(ROUTE_DICTIONARY_SETTINGS) },
                         onTranslateWithLocalAi = readerViewModel::translateWithLocalAi,
                         onExtendKeepScreenOn = { readerViewModel.extendKeepScreenOn() },
                         onSetKeepScreenOnMinutes = readerViewModel::setKeepScreenOnMinutes,
