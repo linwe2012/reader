@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -46,8 +47,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -178,7 +180,7 @@ internal fun EdgeDragCalloutCard(
                 Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { coords ->
-                        cardOrigin = coords.boundsInRoot().topLeft
+                        cardOrigin = coords.positionInRoot()
                     },
         ) {
             Row(
@@ -209,7 +211,7 @@ internal fun EdgeDragCalloutCard(
                         onClick = { focused = EdgeCalloutKey.TOP_GUARD },
                         modifier =
                             Modifier.onGloballyPositioned { coords ->
-                                controlBounds[EdgeCalloutKey.TOP_GUARD] = coords.boundsInRoot()
+                                controlBounds[EdgeCalloutKey.TOP_GUARD] = coords.unclippedBoundsInRoot()
                             },
                     )
 
@@ -225,7 +227,7 @@ internal fun EdgeDragCalloutCard(
                         },
                         modifier =
                             Modifier.onGloballyPositioned { coords ->
-                                controlBounds[EdgeCalloutKey.LEFT_EDGE] = coords.boundsInRoot()
+                                controlBounds[EdgeCalloutKey.LEFT_EDGE] = coords.unclippedBoundsInRoot()
                             },
                     )
 
@@ -241,7 +243,7 @@ internal fun EdgeDragCalloutCard(
                         },
                         modifier =
                             Modifier.onGloballyPositioned { coords ->
-                                controlBounds[EdgeCalloutKey.RIGHT_EDGE] = coords.boundsInRoot()
+                                controlBounds[EdgeCalloutKey.RIGHT_EDGE] = coords.unclippedBoundsInRoot()
                             },
                     )
                 }
@@ -531,7 +533,7 @@ private fun EdgeDragPhoneSchematic(
                             },
                         ).clickable { onFocus(EdgeCalloutKey.TOP_GUARD) }
                         .onGloballyPositioned { coords ->
-                            onRegionBounds(EdgeCalloutKey.TOP_GUARD, coords.boundsInRoot())
+                            onRegionBounds(EdgeCalloutKey.TOP_GUARD, coords.unclippedBoundsInRoot())
                         },
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -570,7 +572,7 @@ private fun EdgeDragPhoneSchematic(
                         .fillMaxHeight()
                         .padding(top = stripTopPad, bottom = stripBottomPad)
                         .onGloballyPositioned { coords ->
-                            onRegionBounds(EdgeCalloutKey.LEFT_EDGE, coords.boundsInRoot())
+                            onRegionBounds(EdgeCalloutKey.LEFT_EDGE, coords.unclippedBoundsInRoot())
                         },
             )
 
@@ -589,7 +591,7 @@ private fun EdgeDragPhoneSchematic(
                         .fillMaxHeight()
                         .padding(top = stripTopPad, bottom = stripBottomPad)
                         .onGloballyPositioned { coords ->
-                            val rect = coords.boundsInRoot()
+                            val rect = coords.unclippedBoundsInRoot()
                             onRegionBounds(EdgeCalloutKey.RIGHT_EDGE, rect)
                             // Anchor the width callout leader line cleanly to the lower portion of the right strip.
                             val lowerHalf =
@@ -1202,11 +1204,12 @@ private fun EdgeCalloutLeaderLinesOverlay(
     val activeColor = chrome.accent.copy(alpha = 0.55f)
     val inactiveColor = chrome.inkMuted.copy(alpha = 0.32f)
 
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clipToBounds()) {
         val dashedEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 7f), 0f)
         for (key in EdgeCalloutKey.entries) {
             val src = previewBounds[key] ?: continue
             val dst = controlBounds[key] ?: continue
+            if (src.width <= 0f || src.height <= 0f || dst.width <= 0f || dst.height <= 0f) continue
             val isFocused = key == focused
             val isActive =
                 when (key) {
@@ -1320,4 +1323,21 @@ private fun EdgeDragDescriptionBanner(
             modifier = Modifier.weight(1f),
         )
     }
+}
+
+/**
+ * Computes this node's unclipped bounding rectangle in root coordinates.
+ *
+ * Unlike [androidx.compose.ui.layout.boundsInRoot], this never clips to the viewport or collapses
+ * to [Rect.Zero] when scrolled partially or fully off-screen, keeping leader lines and drag zones
+ * anchored to their true layout positions during scrolling.
+ */
+internal fun LayoutCoordinates.unclippedBoundsInRoot(): Rect {
+    val pos = positionInRoot()
+    return Rect(
+        left = pos.x,
+        top = pos.y,
+        right = pos.x + size.width.toFloat(),
+        bottom = pos.y + size.height.toFloat(),
+    )
 }

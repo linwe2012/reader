@@ -47,9 +47,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -291,7 +292,7 @@ private fun ReaderChromeCalloutCard(
                 Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { coords ->
-                        cardOrigin = coords.boundsInRoot().topLeft
+                        cardOrigin = coords.positionInRoot()
                     },
         ) {
             Row(
@@ -315,7 +316,7 @@ private fun ReaderChromeCalloutCard(
                             chrome = chrome,
                             modifier =
                                 Modifier.onGloballyPositioned { coords ->
-                                    controlBounds[spec.key] = coords.boundsInRoot()
+                                    controlBounds[spec.key] = coords.unclippedBoundsInRoot()
                                 },
                         )
                     }
@@ -390,7 +391,7 @@ private fun CondensedReaderSchematic(
                         .background(if (showStatus) barColor else Color.Transparent)
                         .padding(horizontal = 7.dp)
                         .onGloballyPositioned { coords ->
-                            onRegionBounds(ChromeCalloutKey.STATUS_BAR, coords.boundsInRoot())
+                            onRegionBounds(ChromeCalloutKey.STATUS_BAR, coords.unclippedBoundsInRoot())
                         },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -493,7 +494,7 @@ private fun CondensedReaderSchematic(
                                 if (showBrightness) chrome.accent else chrome.border,
                                 brightnessPillShape,
                             ).onGloballyPositioned { coords ->
-                                onRegionBounds(ChromeCalloutKey.BRIGHTNESS, coords.boundsInRoot())
+                                onRegionBounds(ChromeCalloutKey.BRIGHTNESS, coords.unclippedBoundsInRoot())
                             },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -516,7 +517,7 @@ private fun CondensedReaderSchematic(
                         .background(if (showFooter) barColor.copy(alpha = barColor.alpha * 0.55f) else Color.Transparent)
                         .padding(horizontal = 7.dp, vertical = 3.5.dp)
                         .onGloballyPositioned { coords ->
-                            onRegionBounds(ChromeCalloutKey.FOOTER, coords.boundsInRoot())
+                            onRegionBounds(ChromeCalloutKey.FOOTER, coords.unclippedBoundsInRoot())
                         },
                 verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
             ) {
@@ -591,7 +592,7 @@ private fun CondensedReaderSchematic(
                         .background(if (showBottomBar) barColor else Color.Transparent)
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                         .onGloballyPositioned { coords ->
-                            onRegionBounds(ChromeCalloutKey.BOTTOM_BAR, coords.boundsInRoot())
+                            onRegionBounds(ChromeCalloutKey.BOTTOM_BAR, coords.unclippedBoundsInRoot())
                         },
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -616,7 +617,7 @@ private fun CondensedReaderSchematic(
                         .alpha(navAlpha)
                         .background(if (showNavBar) barColor else Color.Transparent)
                         .onGloballyPositioned { coords ->
-                            onRegionBounds(ChromeCalloutKey.NAV_BAR, coords.boundsInRoot())
+                            onRegionBounds(ChromeCalloutKey.NAV_BAR, coords.unclippedBoundsInRoot())
                         },
                 contentAlignment = Alignment.Center,
             ) {
@@ -702,11 +703,12 @@ private fun CalloutLeaderLinesOverlay(
     val activeColor = chrome.accent.copy(alpha = 0.72f)
     val inactiveColor = chrome.inkMuted.copy(alpha = 0.35f)
 
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clipToBounds()) {
         val dashedEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
         specs.forEach { spec ->
             val src = previewBounds[spec.key] ?: return@forEach
             val dst = controlBounds[spec.key] ?: return@forEach
+            if (src.width <= 0f || src.height <= 0f || dst.width <= 0f || dst.height <= 0f) return@forEach
             val start = Offset(src.right - cardOrigin.x, src.center.y - cardOrigin.y)
             val end = Offset(dst.left - cardOrigin.x, dst.center.y - cardOrigin.y)
             val span = ((end.x - start.x) * 0.5f).coerceAtLeast(18f)

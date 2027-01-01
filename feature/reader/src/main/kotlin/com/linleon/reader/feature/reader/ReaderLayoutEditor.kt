@@ -47,8 +47,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,7 +253,7 @@ internal fun ReaderLayoutEditorBody(
                 Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { coords ->
-                        rootOrigin = coords.boundsInRoot().topLeft
+                        rootOrigin = coords.positionInRoot()
                     },
         ) {
             Column(
@@ -357,7 +357,7 @@ private fun MiniReaderPreviewFrame(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { onZoneBounds(ReaderControlPlacement.TOP, it.boundsInRoot()) }
+                        .onGloballyPositioned { onZoneBounds(ReaderControlPlacement.TOP, it.unclippedBoundsInRoot()) }
                         .background(if (topHighlight) chrome.accentSoft else chrome.surface)
                         .border(
                             width = if (topHighlight) 1.5.dp else 0.dp,
@@ -449,7 +449,7 @@ private fun MiniReaderPreviewFrame(
                         Modifier
                             .align(Alignment.TopEnd)
                             .widthIn(min = 166.dp, max = 210.dp)
-                            .onGloballyPositioned { onZoneBounds(ReaderControlPlacement.MENU, it.boundsInRoot()) },
+                            .onGloballyPositioned { onZoneBounds(ReaderControlPlacement.MENU, it.unclippedBoundsInRoot()) },
                     shape = RoundedCornerShape(16.dp),
                     color = if (menuHighlight) chrome.accentSoft else chrome.surface,
                     border =
@@ -511,7 +511,7 @@ private fun MiniReaderPreviewFrame(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { onZoneBounds(ReaderControlPlacement.BOTTOM, it.boundsInRoot()) }
+                        .onGloballyPositioned { onZoneBounds(ReaderControlPlacement.BOTTOM, it.unclippedBoundsInRoot()) }
                         .background(bottomBg)
                         .border(
                             width = if (bottomHighlight && showBottomBar) 1.5.dp else 0.dp,
@@ -606,7 +606,7 @@ private fun TrashDropZone(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                .onGloballyPositioned { onBounds(it.unclippedBoundsInRoot()) }
                 .clip(shape)
                 .background(bgColor)
                 .border(
@@ -683,7 +683,7 @@ private fun DraggableBarChip(
     Row(
         modifier =
             Modifier
-                .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                .onGloballyPositioned { onBounds(it.unclippedBoundsInRoot()) }
                 .graphicsLayer { rotationZ = jiggle }
                 .alpha(if (isDragging) DRAG_SOURCE_ALPHA else chipAlpha)
                 .clip(RoundedCornerShape(10.dp))
@@ -733,7 +733,7 @@ private fun DraggableMenuRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                .onGloballyPositioned { onBounds(it.unclippedBoundsInRoot()) }
                 .graphicsLayer { rotationZ = jiggle }
                 .alpha(if (isDragging) DRAG_SOURCE_ALPHA else 1f)
                 .clip(RoundedCornerShape(10.dp))
