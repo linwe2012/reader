@@ -566,19 +566,12 @@ class PageTurnController(
     }
 
     private fun effectiveAutoSpeedMultiplier(): Float =
-        if (style.interactionMode == PageTurnInteractionMode.TAP_ORIGIN ||
-            style == PageTurnStyle.SAND_GARDEN ||
-            style == PageTurnStyle.TEAR_STRIP
-        ) {
-            speedMultiplier
-                .takeIf { it.isFinite() }
-                ?.coerceIn(
-                    com.linleon.reader.model.ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
-                    com.linleon.reader.model.ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
-                ) ?: 1.0f
-        } else {
-            1.0f
-        }
+        speedMultiplier
+            .takeIf { it.isFinite() }
+            ?.coerceIn(
+                com.linleon.reader.model.ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
+                com.linleon.reader.model.ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+            ) ?: 1.0f
 
     private fun computeFinishDurationSec(
         remaining: Float,
@@ -594,21 +587,21 @@ class PageTurnController(
             val dist2d = hypot(endX - releaseStartPx.x, anchorY - releaseStartPx.y)
             val normDist = (dist2d / (2f * w)).coerceIn(0.25f, 1.15f)
             // Sublinear scaling keeps small flips and big diagonal triangle folds in roughly
-            // the same fall window (~0.20s-0.28s) so larger triangle folds fall faster.
-            return (0.26f * normDist.pow(0.30f) / (safeSpeed * velocityBoost)).coerceIn(0.11f, 0.28f)
+            // the same fall window (~0.20s-0.28s at 1.0x) while scaling cleanly with speedMultiplier.
+            return (0.26f * normDist.pow(0.30f) / (safeSpeed * velocityBoost)).coerceIn(0.08f, 2.8f)
         }
         if (style == PageTurnStyle.TEAR_STRIP) {
             val tearBoost = 1f + (abs(velocityXPxPerSec) / 3600f).coerceIn(0f, 0.45f)
             if (direction == PageTurnDirection.PREVIOUS) {
-                return ((0.24f + 0.16f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.18f, 1.4f)
+                return ((0.24f + 0.16f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.14f, 4.0f)
             }
             // Always reserve time for the severed halves to tumble cleanly even after a 95% drag.
-            return ((0.48f + 0.24f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.34f, 2.2f)
+            return ((0.48f + 0.24f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.24f, 7.2f)
         }
         if (style == PageTurnStyle.PALM_PUSH) {
             val palmBoost = 1f + (abs(velocityXPxPerSec) / 3600f).coerceIn(0f, 0.45f)
-            // Reserve enough follow-through time so the buckled sheet arcs over the spine and exits gracefully.
-            return ((0.38f + 0.28f * remaining.coerceIn(0f, 1f)) / (safeSpeed * palmBoost)).coerceIn(0.30f, 1.4f)
+            // Brisk follow-through so the buckled sheet arcs over the spine and exits cleanly.
+            return ((0.28f + 0.22f * remaining.coerceIn(0f, 1f)) / (safeSpeed * palmBoost)).coerceIn(0.14f, 4.0f)
         }
         val base =
             when (style) {
@@ -616,12 +609,12 @@ class PageTurnController(
                 PageTurnStyle.FLUID_INK_WASH -> 0.80f
                 PageTurnStyle.SAND_GARDEN -> 1.20f
                 PageTurnStyle.RIDGE_PUSH -> 0.46f
-                PageTurnStyle.PALM_PUSH -> 0.66f
+                PageTurnStyle.PALM_PUSH -> 0.50f
                 PageTurnStyle.PHYSICAL_CURL -> 0.26f
                 PageTurnStyle.TEAR_STRIP -> 0.72f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
             }
-        return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.12f, 20.0f)
+        return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.10f, 20.0f)
     }
 
     private fun emitPlaySound() {
@@ -646,10 +639,13 @@ class PageTurnController(
             val returnX = if (direction == PageTurnDirection.NEXT) w else -w
             val dist2d = hypot(returnX - releaseStartPx.x, anchorY - releaseStartPx.y)
             val normDist = (dist2d / (1.5f * w)).coerceIn(0.20f, 1.15f)
-            return (0.25f * normDist.pow(0.30f) / (safeSpeed * velocityBoost)).coerceIn(0.18f, 0.26f)
+            val baseSec = (0.25f * normDist.pow(0.30f) / velocityBoost).coerceIn(0.18f, 0.26f)
+            return (baseSec / safeSpeed).coerceIn(0.08f, 2.6f)
         }
-        return (0.34f * max(0.55f, distance.coerceAtLeast(0f).pow(0.6f)) / (safeSpeed * velocityBoost))
-            .coerceIn(0.17f, 0.34f)
+        val baseSec =
+            (0.34f * max(0.55f, distance.coerceAtLeast(0f).pow(0.6f)) / velocityBoost)
+                .coerceIn(0.17f, 0.34f)
+        return (baseSec / safeSpeed).coerceIn(0.08f, 3.4f)
     }
 
     private fun computeProgrammaticDurationSec(): Float {
@@ -659,13 +655,13 @@ class PageTurnController(
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
                 PageTurnStyle.SAND_GARDEN -> 1.35f
                 PageTurnStyle.TEAR_STRIP -> if (direction == PageTurnDirection.PREVIOUS) 0.42f else 0.78f
-                PageTurnStyle.RIDGE_PUSH -> 0.58f
-                PageTurnStyle.PALM_PUSH -> 0.76f
+                PageTurnStyle.RIDGE_PUSH -> 0.54f
+                PageTurnStyle.PALM_PUSH -> 0.42f
                 PageTurnStyle.PHYSICAL_CURL -> 0.42f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f
             }
         val safeSpeed = effectiveAutoSpeedMultiplier()
-        return (base / safeSpeed).coerceIn(0.18f, 20.0f)
+        return (base / safeSpeed).coerceIn(0.10f, 20.0f)
     }
 
     companion object {

@@ -673,7 +673,7 @@ class PageTurnEngineTest {
     }
 
     @Test
-    fun pageTurnController_speedMultiplier_onlyAffectsAutomaticTapOriginAnimations() {
+    fun pageTurnController_speedMultiplier_scalesAllProceduralStylesAndPalmPushTapIsFast() {
         fun countProgrammaticFrames(
             style: PageTurnStyle,
             speed: Float,
@@ -694,28 +694,33 @@ class PageTurnEngineTest {
             return frames
         }
 
-        // Automatic TAP_ORIGIN animations scale with speedMultiplier.
-        for (autoStyle in listOf(PageTurnStyle.BURN_THROUGH, PageTurnStyle.FLUID_INK_WASH)) {
-            val slowFrames = countProgrammaticFrames(autoStyle, 0.5f)
-            val normalFrames = countProgrammaticFrames(autoStyle, 1.0f)
-            val fastFrames = countProgrammaticFrames(autoStyle, 2.0f)
-            assertTrue("Expected $autoStyle slow ($slowFrames) > normal ($normalFrames)", slowFrames > normalFrames)
-            assertTrue("Expected $autoStyle normal ($normalFrames) > fast ($fastFrames)", normalFrames > fastFrames)
+        val scaledStyles =
+            listOf(
+                PageTurnStyle.PHYSICAL_CURL,
+                PageTurnStyle.RIDGE_PUSH,
+                PageTurnStyle.PALM_PUSH,
+                PageTurnStyle.BURN_THROUGH,
+                PageTurnStyle.FLUID_INK_WASH,
+                PageTurnStyle.SAND_GARDEN,
+                PageTurnStyle.TEAR_STRIP,
+            )
+        for (style in scaledStyles) {
+            val slowFrames = countProgrammaticFrames(style, 0.5f)
+            val normalFrames = countProgrammaticFrames(style, 1.0f)
+            val fastFrames = countProgrammaticFrames(style, 2.0f)
+            assertTrue("Expected $style slow ($slowFrames) > normal ($normalFrames)", slowFrames > normalFrames)
+            assertTrue("Expected $style normal ($normalFrames) > fast ($fastFrames)", normalFrames > fastFrames)
         }
 
-        // Swipe-controlled styles ignore speedMultiplier for programmatic and drag-release turns.
-        for (swipeStyle in listOf(PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.RIDGE_PUSH)) {
-            assertEquals(
-                "Programmatic $swipeStyle should ignore speedMultiplier",
-                countProgrammaticFrames(swipeStyle, 1.0f),
-                countProgrammaticFrames(swipeStyle, 2.0f),
-            )
-            assertEquals(
-                "Programmatic $swipeStyle should ignore slow speedMultiplier",
-                countProgrammaticFrames(swipeStyle, 1.0f),
-                countProgrammaticFrames(swipeStyle, 0.5f),
-            )
-        }
+        // Single-tap Palm push at 1.0x should be brisk (~0.42s, ~25 frames at 60fps).
+        val palmPushNormalFrames = countProgrammaticFrames(PageTurnStyle.PALM_PUSH, 1.0f)
+        assertTrue(
+            "Expected brisk single-tap Palm push (~25 frames at 60fps), got $palmPushNormalFrames",
+            palmPushNormalFrames in 20..30,
+        )
+
+        // Default ReaderSettings page-turn style should be Palm push.
+        assertEquals(PageTurnStyle.PALM_PUSH, com.linleon.reader.model.ReaderSettings().pageTurnStyle)
 
         fun countDragReleaseFrames(speed: Float): Int {
             val controller =
@@ -736,8 +741,11 @@ class PageTurnEngineTest {
             return frames
         }
 
-        assertEquals(countDragReleaseFrames(1.0f), countDragReleaseFrames(2.0f))
-        assertEquals(countDragReleaseFrames(1.0f), countDragReleaseFrames(0.5f))
+        val slowRelease = countDragReleaseFrames(0.5f)
+        val normalRelease = countDragReleaseFrames(1.0f)
+        val fastRelease = countDragReleaseFrames(2.0f)
+        assertTrue("Expected slow release ($slowRelease) > normal ($normalRelease)", slowRelease > normalRelease)
+        assertTrue("Expected normal release ($normalRelease) > fast ($fastRelease)", normalRelease > fastRelease)
     }
 
     @Test

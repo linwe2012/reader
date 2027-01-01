@@ -368,7 +368,7 @@ data class ReaderSettings(
     val gestureConfig: ReaderGestureConfig = ReaderGestureConfig(),
     val verticalGestureConfig: ReaderGestureConfig? = null,
     val animatePageTurns: Boolean = true,
-    val pageTurnStyle: PageTurnStyle = PageTurnStyle.PHYSICAL_CURL,
+    val pageTurnStyle: PageTurnStyle = PageTurnStyle.PALM_PUSH,
     val pageTurnSoundEnabled: Boolean = false,
     val pageTurnSoundVolume: Float = DEFAULT_PAGE_TURN_SOUND_VOLUME,
     val pageTurnBackFaceTextEnabled: Boolean = true,

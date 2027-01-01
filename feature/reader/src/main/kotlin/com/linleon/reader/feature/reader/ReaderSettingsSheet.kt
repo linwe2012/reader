@@ -2020,47 +2020,42 @@ private fun NavigationTabContent(
                         chrome = chrome,
                     )
                 }
-                if (effectiveTurnStyle.interactionMode == PageTurnInteractionMode.TAP_ORIGIN ||
-                    effectiveTurnStyle == PageTurnStyle.SAND_GARDEN ||
-                    effectiveTurnStyle == PageTurnStyle.TEAR_STRIP
-                ) {
-                    QuietHairlineDivider(chrome)
-                    var draftTurnSpeed by remember(settings.sanitizedPageTurnSpeedMultiplier) {
-                        mutableFloatStateOf(settings.sanitizedPageTurnSpeedMultiplier)
-                    }
-                    val speedLabel = stringResource(UiR.string.reader_turn_animation_speed)
-                    val speedLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                    val speedValueStyle = MaterialTheme.typography.labelMedium
-                    val speedLabelWidth = rememberMaxTextWidthDp(listOf(speedLabel), speedLabelStyle)
-                    val speedValueWidth = rememberMaxTextWidthDp(listOf("2.50x"), speedValueStyle)
-                    CompactStepperSliderRow(
-                        label = speedLabel,
-                        valueText = "%.2fx".format(java.util.Locale.US, draftTurnSpeed),
-                        value = draftTurnSpeed,
-                        valueRange = ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER..ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
-                        defaultValue = ReaderSettings.DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
-                        step = 0.1f,
-                        onValueChange = { next ->
-                            draftTurnSpeed = (next * 10f).roundToInt() / 10f
-                        },
-                        onValueChangeFinished = {
-                            val committed = draftTurnSpeed
-                            onUpdateSettings { it.copy(pageTurnSpeedMultiplier = committed) }
-                        },
-                        onStepCommit = { next ->
-                            val snapped =
-                                ((next * 10f).roundToInt() / 10f).coerceIn(
-                                    ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
-                                    ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
-                                )
-                            draftTurnSpeed = snapped
-                            onUpdateSettings { it.copy(pageTurnSpeedMultiplier = snapped) }
-                        },
-                        chrome = chrome,
-                        labelWidth = speedLabelWidth,
-                        valueWidth = speedValueWidth,
-                    )
+                QuietHairlineDivider(chrome)
+                var draftTurnSpeed by remember(settings.sanitizedPageTurnSpeedMultiplier) {
+                    mutableFloatStateOf(settings.sanitizedPageTurnSpeedMultiplier)
                 }
+                val speedLabel = stringResource(UiR.string.reader_turn_animation_speed)
+                val speedLabelStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                val speedValueStyle = MaterialTheme.typography.labelMedium
+                val speedLabelWidth = rememberMaxTextWidthDp(listOf(speedLabel), speedLabelStyle)
+                val speedValueWidth = rememberMaxTextWidthDp(listOf("2.50x"), speedValueStyle)
+                CompactStepperSliderRow(
+                    label = speedLabel,
+                    valueText = "%.2fx".format(java.util.Locale.US, draftTurnSpeed),
+                    value = draftTurnSpeed,
+                    valueRange = ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER..ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+                    defaultValue = ReaderSettings.DEFAULT_PAGE_TURN_SPEED_MULTIPLIER,
+                    step = 0.1f,
+                    onValueChange = { next ->
+                        draftTurnSpeed = (next * 10f).roundToInt() / 10f
+                    },
+                    onValueChangeFinished = {
+                        val committed = draftTurnSpeed
+                        onUpdateSettings { it.copy(pageTurnSpeedMultiplier = committed) }
+                    },
+                    onStepCommit = { next ->
+                        val snapped =
+                            ((next * 10f).roundToInt() / 10f).coerceIn(
+                                ReaderSettings.MIN_PAGE_TURN_SPEED_MULTIPLIER,
+                                ReaderSettings.MAX_PAGE_TURN_SPEED_MULTIPLIER,
+                            )
+                        draftTurnSpeed = snapped
+                        onUpdateSettings { it.copy(pageTurnSpeedMultiplier = snapped) }
+                    },
+                    chrome = chrome,
+                    labelWidth = speedLabelWidth,
+                    valueWidth = speedValueWidth,
+                )
             }
         }
         QuietHairlineDivider(chrome)

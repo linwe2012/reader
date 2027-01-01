@@ -28,8 +28,11 @@ import kotlin.random.Random
  * Uses real CC0 Foley clips for paper turning ([R.raw.sfx_page_turn]), deeper paper tearing
  * ([R.raw.sfx_paper_tear]), and sand-garden bubbling ([R.raw.sfx_sand_bubbles]), while keeping
  * procedural synthesis for thermal burn-through crackle, ink wash, tear-strip drag micro-ticks,
- * and paper-board stacking settle. All playback uses [AudioAttributes.USAGE_MEDIA] scaled by
- * the user's relative sound volume (50% of Media volume by default).
+ * and paper-board stacking settle. Forward ([PageTurnDirection.NEXT]) and backward
+ * ([PageTurnDirection.PREVIOUS]) turns use distinct pitch/timbre contours and subtle stereo cues
+ * so advancing feels crisp and returning feels warmer and more settled. All playback uses
+ * [AudioAttributes.USAGE_MEDIA] scaled by the user's relative sound volume (50% of Media volume
+ * by default).
  */
 class PageSoundSynthesizer(
     context: Context? = null,
@@ -135,23 +138,27 @@ class PageSoundSynthesizer(
         volume: Float,
     ): Boolean {
         val pool = soundPool ?: return false
-        val (clipId, rate) =
+        val clipId =
             when (style) {
                 PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH ->
-                    pageTurnClipId to (0.97f + Random.nextFloat() * 0.06f)
+                    pageTurnClipId
                 PageTurnStyle.TEAR_STRIP ->
                     if (direction == PageTurnDirection.NEXT) {
-                        paperTearClipId to (0.98f + Random.nextFloat() * 0.04f)
+                        paperTearClipId
                     } else {
                         return false
                     }
                 PageTurnStyle.SAND_GARDEN ->
-                    sandBubblesClipId to (0.96f + Random.nextFloat() * 0.08f)
+                    sandBubblesClipId
                 PageTurnStyle.BURN_THROUGH, PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SLIDE, PageTurnStyle.NONE ->
                     return false
             }
         if (clipId == 0 || clipId !in loadedSoundIds) return false
-        val streamId = runCatching { pool.play(clipId, volume, volume, 1, 0, rate) }.getOrDefault(0)
+        val spec = computeClipPlaybackSpec(style, direction, volume, jitterUnit = Random.nextFloat())
+        val streamId =
+            runCatching {
+                pool.play(clipId, spec.leftVolume, spec.rightVolume, 1, 0, spec.rate)
+            }.getOrDefault(0)
         return streamId != 0
     }
 
@@ -257,10 +264,10 @@ class PageSoundSynthesizer(
     ): ShortArray {
         val rng = Random(seed)
         return when (style) {
-            PageTurnStyle.PHYSICAL_CURL -> synthesizePaperSweep(rng, durationSec = 0.26f)
-            PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> synthesizeRidgeBuckleSnap(rng)
-            PageTurnStyle.BURN_THROUGH -> synthesizeThermalCrackle(rng)
-            PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SAND_GARDEN -> synthesizeInkWashSplash(rng)
+            PageTurnStyle.PHYSICAL_CURL -> synthesizePaperSweep(rng, direction = direction)
+            PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> synthesizeRidgeBuckleSnap(rng, direction = direction)
+            PageTurnStyle.BURN_THROUGH -> synthesizeThermalCrackle(rng, direction = direction)
+            PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SAND_GARDEN -> synthesizeInkWashSplash(rng, direction = direction)
             PageTurnStyle.TEAR_STRIP ->
                 if (direction == PageTurnDirection.PREVIOUS) {
                     synthesizePaperBoardSettle(rng)
@@ -308,8 +315,10 @@ class PageSoundSynthesizer(
 
     private fun synthesizePaperSweep(
         rng: Random,
-        durationSec: Float,
+        direction: PageTurnDirection,
     ): ShortArray {
+        val isPrevious = direction == PageTurnDirection.PREVIOUS
+        val durationSec = if (isPrevious) 0.29f else 0.25f
         val count = (SAMPLE_RATE * durationSec).toInt()
         val raw = FloatArray(count)
         var bodyLp = 0f
@@ -319,77 +328,120 @@ class PageSoundSynthesizer(
         for (i in 0 until count) {
             val t = i.toFloat() / count.toFloat()
             val white = rng.nextFloat() * 2f - 1f
-            // Warm paper-body swoosh (main lift & sweep through air).
-            val bodyAlpha = (0.06f + 0.14f * t).coerceIn(0.05f, 0.25f)
+            // Forward turns rise in brightness as the sheet lifts; backward turns sweep warmer
+            // and settle onto the stack with a soft low-mid landing cushion.
+            val bodyAlpha =
+                if (isPrevious) {
+                    (0.14f - 0.08f * t).coerceIn(0.04f, 0.16f)
+                } else {
+                    (0.07f + 0.15f * t).coerceIn(0.06f, 0.26f)
+                }
             bodyLp += bodyAlpha * (white - bodyLp)
-            val liftEnv = sin(t * PI).toFloat() * exp(-t * 1.15f)
-            // Crisp high-frequency paper fiber rustle + soft settle whisper near t = 0.78.
-            val crispAlpha = (0.18f + 0.26f * t).coerceIn(0.12f, 0.55f)
+            val liftEnv = sin(t * PI).toFloat() * exp(-t * if (isPrevious) 0.95f else 1.20f)
+
+            val crispAlpha =
+                if (isPrevious) {
+                    (0.32f - 0.18f * t).coerceIn(0.10f, 0.36f)
+                } else {
+                    (0.20f + 0.28f * t).coerceIn(0.16f, 0.56f)
+                }
             crispLp += crispAlpha * (white - crispLp)
             crispHp = 0.84f * (crispHp + crispLp - prevCrispLp)
             prevCrispLp = crispLp
-            val settleDelta = t - 0.72f
+
+            val settleDelta = t - 0.70f
             val settleEnv =
                 if (settleDelta > 0f) {
-                    sin((settleDelta / 0.28f).coerceAtMost(1f) * PI).toFloat() * 0.45f
+                    sin((settleDelta / 0.30f).coerceAtMost(1f) * PI).toFloat() * if (isPrevious) 0.52f else 0.42f
                 } else {
                     0f
                 }
-            raw[i] = bodyLp * liftEnv * 0.65f + crispHp * (liftEnv * 0.75f + settleEnv)
+            val backCushion =
+                if (isPrevious && t > 0.64f) {
+                    val dt = t - 0.64f
+                    exp(-dt * 18f) * sin(2.0 * PI * 145.0 * (i.toDouble() / SAMPLE_RATE)).toFloat() * 0.24f
+                } else {
+                    0f
+                }
+            val bodyMix = if (isPrevious) 0.78f else 0.62f
+            val crispMix = if (isPrevious) 0.54f else 0.80f
+            raw[i] = bodyLp * liftEnv * bodyMix + crispHp * (liftEnv * crispMix + settleEnv) + backCushion
         }
-        return normalizeToPcm16(raw, targetPeak = 0.82f)
+        return normalizeToPcm16(raw, targetPeak = if (isPrevious) 0.78f else 0.82f)
     }
 
-    private fun synthesizeRidgeBuckleSnap(rng: Random): ShortArray {
-        val count = (SAMPLE_RATE * 0.28f).toInt()
+    private fun synthesizeRidgeBuckleSnap(
+        rng: Random,
+        direction: PageTurnDirection,
+    ): ShortArray {
+        val isPrevious = direction == PageTurnDirection.PREVIOUS
+        val count = (SAMPLE_RATE * if (isPrevious) 0.30f else 0.27f).toInt()
         val raw = FloatArray(count)
         var lp = 0f
+        val lpAlpha = if (isPrevious) 0.11f else 0.18f
+        val snapStart = if (isPrevious) 0.58f else 0.52f
+        val snapFreqHz = if (isPrevious) 245.0 else 355.0
         for (i in 0 until count) {
             val t = i.toFloat() / count.toFloat()
             val white = rng.nextFloat() * 2f - 1f
-            lp += 0.16f * (white - lp)
-            // Soft friction followed by a crisp elastic snap transient near t = 0.55.
-            val frictionEnv = sin(t * PI).toFloat() * 0.45f
-            val snapDelta = (t - 0.55f)
-            val snapEnv = if (snapDelta > 0f) exp(-snapDelta * 32f) * 0.85f else 0f
-            val snapTone = sin(2.0 * PI * 320.0 * (i.toDouble() / SAMPLE_RATE)).toFloat()
+            lp += lpAlpha * (white - lp)
+            val frictionEnv = sin(t * PI).toFloat() * if (isPrevious) 0.48f else 0.44f
+            val snapDelta = t - snapStart
+            val snapEnv = if (snapDelta > 0f) exp(-snapDelta * if (isPrevious) 26f else 34f) * 0.85f else 0f
+            val snapTone = sin(2.0 * PI * snapFreqHz * (i.toDouble() / SAMPLE_RATE)).toFloat()
             raw[i] = lp * frictionEnv + (lp * 0.6f + snapTone * 0.4f) * snapEnv
         }
-        return normalizeToPcm16(raw, targetPeak = 0.80f)
+        return normalizeToPcm16(raw, targetPeak = if (isPrevious) 0.76f else 0.80f)
     }
 
-    private fun synthesizeThermalCrackle(rng: Random): ShortArray {
-        val count = (SAMPLE_RATE * 0.45f).toInt()
+    private fun synthesizeThermalCrackle(
+        rng: Random,
+        direction: PageTurnDirection,
+    ): ShortArray {
+        val isPrevious = direction == PageTurnDirection.PREVIOUS
+        val count = (SAMPLE_RATE * if (isPrevious) 0.48f else 0.44f).toInt()
         val raw = FloatArray(count)
         var rumble = 0f
+        val rumbleAlpha = if (isPrevious) 0.022f else 0.036f
+        val crackleProb = if (isPrevious) 0.005f else 0.0095f
         for (i in 0 until count) {
             val t = i.toFloat() / count.toFloat()
-            val env = sin(t * PI).toFloat()
+            val env = sin(t * PI).toFloat() * if (isPrevious) (1.05f - 0.35f * t) else (0.75f + 0.35f * t)
             val white = rng.nextFloat() * 2f - 1f
-            rumble += 0.03f * (white - rumble)
-            // Sparse crisp ember crackle impulses.
-            val crackle = if (rng.nextFloat() < 0.008f) (rng.nextFloat() * 2f - 1f) * 0.55f else 0f
-            raw[i] = (rumble * 0.65f + crackle) * env
+            rumble += rumbleAlpha * (white - rumble)
+            // Forward burn crackles crisply; backward turn recedes into a warmer ash sweep.
+            val crackle =
+                if (rng.nextFloat() < crackleProb) {
+                    (rng.nextFloat() * 2f - 1f) * if (isPrevious) 0.42f else 0.58f
+                } else {
+                    0f
+                }
+            raw[i] = (rumble * 0.68f + crackle) * env
         }
-        return normalizeToPcm16(raw, targetPeak = 0.78f)
+        return normalizeToPcm16(raw, targetPeak = if (isPrevious) 0.74f else 0.78f)
     }
 
-    private fun synthesizeInkWashSplash(rng: Random): ShortArray {
-        val count = (SAMPLE_RATE * 0.38f).toInt()
+    private fun synthesizeInkWashSplash(
+        rng: Random,
+        direction: PageTurnDirection,
+    ): ShortArray {
+        val isPrevious = direction == PageTurnDirection.PREVIOUS
+        val count = (SAMPLE_RATE * if (isPrevious) 0.40f else 0.37f).toInt()
         val raw = FloatArray(count)
         var pink = 0f
+        val pinkAlpha = if (isPrevious) 0.044f else 0.068f
         for (i in 0 until count) {
             val t = i.toFloat() / count.toFloat()
             val env = sin(t * PI).toFloat() * exp(-t * 1.1f)
             val white = rng.nextFloat() * 2f - 1f
-            // Soft lowpass liquid swell + gentle drop plink at onset.
-            pink += 0.06f * (white - pink)
-            val dropEnv = exp(-t * 28f) * 0.35f
-            val dropFreq = 520.0 + 380.0 * t
+            // Forward ink wash rises into a bright droplet; backward wash recedes downward.
+            pink += pinkAlpha * (white - pink)
+            val dropEnv = exp(-t * if (isPrevious) 24f else 28f) * 0.35f
+            val dropFreq = if (isPrevious) 620.0 - 240.0 * t else 540.0 + 380.0 * t
             val drop = sin(2.0 * PI * dropFreq * (i.toDouble() / SAMPLE_RATE)).toFloat() * dropEnv
             raw[i] = pink * env * 0.7f + drop
         }
-        return normalizeToPcm16(raw, targetPeak = 0.80f)
+        return normalizeToPcm16(raw, targetPeak = if (isPrevious) 0.76f else 0.80f)
     }
 
     /**
@@ -559,17 +611,63 @@ class PageSoundSynthesizer(
         return out
     }
 
+    internal data class ClipPlaybackSpec(
+        val rate: Float,
+        val leftVolume: Float,
+        val rightVolume: Float,
+    )
+
     companion object {
         private const val TAG = "PageSoundSynth"
         internal const val SAMPLE_RATE = 44_100
         private const val TEAR_TICK_MIN_INTERVAL_MS = 52L
         private const val MAX_SOUND_POOL_STREAMS = 4
         private const val TEAR_TICK_VOLUME_SCALE = 0.72f
+        private const val PREVIOUS_GAIN_SCALE = 0.92f
+        private const val STEREO_SECONDARY_CHANNEL_GAIN = 0.86f
 
         internal fun clampVolume(volume: Float): Float =
             if (volume.isFinite()) volume.coerceIn(0f, 1f) else ReaderSettings.DEFAULT_PAGE_TURN_SOUND_VOLUME
 
         internal fun isStaticTrackReadyForWrite(state: Int): Boolean =
             state == AudioTrack.STATE_NO_STATIC_DATA || state == AudioTrack.STATE_INITIALIZED
+
+        /**
+         * Computes subtle directional pitch and stereo-pan parameters for SoundPool Foley clips:
+         * - [PageTurnDirection.NEXT]: slightly crisper pitch (~1.03–1.08x) and subtle right-side lean.
+         * - [PageTurnDirection.PREVIOUS]: slightly warmer/deeper pitch (~0.87–0.92x), slightly softer gain,
+         *   and subtle left-side lean.
+         */
+        internal fun computeClipPlaybackSpec(
+            style: PageTurnStyle,
+            direction: PageTurnDirection,
+            volume: Float,
+            jitterUnit: Float,
+        ): ClipPlaybackSpec {
+            val jitter = jitterUnit.coerceIn(0f, 1f)
+            val baseVolume = clampVolume(volume)
+            val isPrevious = direction == PageTurnDirection.PREVIOUS
+            val rate =
+                when (style) {
+                    PageTurnStyle.PHYSICAL_CURL, PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH ->
+                        if (isPrevious) 0.87f + jitter * 0.05f else 1.02f + jitter * 0.05f
+                    PageTurnStyle.TEAR_STRIP ->
+                        0.98f + jitter * 0.04f
+                    PageTurnStyle.SAND_GARDEN ->
+                        if (isPrevious) 0.88f + jitter * 0.05f else 1.03f + jitter * 0.05f
+                    PageTurnStyle.BURN_THROUGH, PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SLIDE, PageTurnStyle.NONE ->
+                        1.0f
+                }
+            val effectiveVolume = if (isPrevious) baseVolume * PREVIOUS_GAIN_SCALE else baseVolume
+            val leftVolume =
+                if (isPrevious) effectiveVolume else effectiveVolume * STEREO_SECONDARY_CHANNEL_GAIN
+            val rightVolume =
+                if (isPrevious) effectiveVolume * STEREO_SECONDARY_CHANNEL_GAIN else effectiveVolume
+            return ClipPlaybackSpec(
+                rate = rate,
+                leftVolume = leftVolume,
+                rightVolume = rightVolume,
+            )
+        }
     }
 }
