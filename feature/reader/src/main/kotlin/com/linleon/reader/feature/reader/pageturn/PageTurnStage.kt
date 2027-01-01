@@ -384,9 +384,9 @@ internal fun PageTurnStage(
                         soundSynth.playTearTick(tearProgress)
                     }
                 },
-                onPlaySound = { activeStyle ->
+                onPlayDirectionalSound = { activeStyle, activeDirection ->
                     if (latestSoundEnabled) {
-                        soundSynth.play(activeStyle)
+                        soundSynth.play(activeStyle, activeDirection)
                     }
                 },
                 onStateChanged = {

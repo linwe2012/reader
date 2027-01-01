@@ -32,10 +32,13 @@ class PageSoundSynthesizer {
     @Volatile
     private var lastTickPlayMs: Long = 0L
 
-    fun play(style: PageTurnStyle) {
+    fun play(
+        style: PageTurnStyle,
+        direction: PageTurnDirection = PageTurnDirection.NEXT,
+    ) {
         if (!style.isProcedural) return
         scope.launch {
-            val pcm = synthesizePcm(style)
+            val pcm = synthesizePcm(style, direction = direction)
             playPcm(pcm, isTick = false)
         }
     }
@@ -149,6 +152,7 @@ class PageSoundSynthesizer {
     internal fun synthesizePcm(
         style: PageTurnStyle,
         seed: Long = System.nanoTime(),
+        direction: PageTurnDirection = PageTurnDirection.NEXT,
     ): ShortArray {
         val rng = Random(seed)
         return when (style) {
@@ -156,7 +160,12 @@ class PageSoundSynthesizer {
             PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> synthesizeRidgeBuckleSnap(rng)
             PageTurnStyle.BURN_THROUGH -> synthesizeThermalCrackle(rng)
             PageTurnStyle.FLUID_INK_WASH, PageTurnStyle.SAND_GARDEN -> synthesizeInkWashSplash(rng)
-            PageTurnStyle.TEAR_STRIP -> synthesizePaperTear(rng)
+            PageTurnStyle.TEAR_STRIP ->
+                if (direction == PageTurnDirection.PREVIOUS) {
+                    synthesizePaperBoardSettle(rng)
+                } else {
+                    synthesizePaperTear(rng)
+                }
             PageTurnStyle.SLIDE, PageTurnStyle.NONE -> ShortArray(0)
         }
     }
@@ -362,6 +371,61 @@ class PageSoundSynthesizer {
             raw[i] = fiberLayer * 0.85f + bodyLayer * 0.55f
         }
         return normalizeToPcm16(raw, targetPeak = 0.86f, targetRms = 0.25f)
+    }
+
+    /**
+     * Soft paper-board settle sound for placing the previous sheet back onto the stack:
+     * 1. Gentle air glide as the stiff sheet moves over the page.
+     * 2. Muted low-mid paper-on-paper landing thud as the board settles flush.
+     * 3. Brief dry paper-fiber brush tail as the edges align.
+     */
+    private fun synthesizePaperBoardSettle(rng: Random): ShortArray {
+        val durationSec = 0.24f
+        val count = (SAMPLE_RATE * durationSec).toInt()
+        val raw = FloatArray(count)
+        var glideLp = 0f
+        var thudLp = 0f
+        var brushLp = 0f
+        var brushHp = 0f
+        var prevBrushLp = 0f
+        val landT = 0.58f
+
+        for (i in 0 until count) {
+            val t = i.toFloat() / count.toFloat()
+            val white = rng.nextFloat() * 2f - 1f
+
+            // Soft air glide leading up to landing.
+            glideLp += 0.065f * (white - glideLp)
+            val glideEnv =
+                if (t < landT + 0.12f) {
+                    sin((t / (landT + 0.12f)).coerceIn(0f, 1f) * PI).toFloat() * 0.48f
+                } else {
+                    0f
+                }
+
+            // Warm low-mid paper-board thud right as the sheet lands flush.
+            thudLp += 0.045f * (white - thudLp)
+            val dtLand = t - landT
+            val thudEnv = if (dtLand >= 0f) exp(-dtLand * 24f) else 0f
+            val thudTone =
+                sin(2.0 * PI * (155.0 - 45.0 * dtLand.coerceAtLeast(0f)) * (i.toDouble() / SAMPLE_RATE)).toFloat()
+            val thudLayer = (thudLp * 0.72f + thudTone * 0.28f) * thudEnv * 1.15f
+
+            // Brief dry paper-fiber brush as the sheet settles onto the stack.
+            brushLp += 0.22f * (white - brushLp)
+            brushHp = 0.80f * (brushHp + brushLp - prevBrushLp)
+            prevBrushLp = brushLp
+            val brushEnv =
+                if (dtLand >= -0.04f) {
+                    val bt = ((dtLand + 0.04f) / 0.36f).coerceIn(0f, 1f)
+                    sin(bt * PI).toFloat() * exp(-bt * 2.2f) * 0.42f
+                } else {
+                    0f
+                }
+
+            raw[i] = glideLp * glideEnv + thudLayer + brushHp * brushEnv
+        }
+        return normalizeToPcm16(raw, targetPeak = 0.76f, targetRms = 0.21f)
     }
 
     private fun normalizeToPcm16(

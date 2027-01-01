@@ -75,12 +75,18 @@ class TearStripControllerTest {
     }
 
     @Test
-    fun backwardTearUsesMirroredForwardProgressWithoutReversingGeometry() {
+    fun backwardTurnStacksPreviousPaperBoardWithoutPerforationTicks() {
+        var tickCount = 0
+        var haptics = 0
+        var soundDirection: PageTurnDirection? = null
         val controller =
             PageTurnController(
                 initialPage = 2,
                 totalPages = 5,
                 initialStyle = PageTurnStyle.TEAR_STRIP,
+                onHapticTick = { haptics++ },
+                onTearTick = { tickCount++ },
+                onPlayDirectionalSound = { _, dir -> soundDirection = dir },
             )
         controller.updateViewport(1000f, 2000f)
 
@@ -90,14 +96,42 @@ class TearStripControllerTest {
 
         controller.onDragMove(Offset(550f, 900f))
         assertTrue(controller.progress > 0.45f)
+        assertEquals("Stacking previous paper board should not emit tear ticks", 0, tickCount)
+        assertEquals("Stacking previous paper board should not emit tear haptics", 0, haptics)
+
+        controller.onDragEnd(velocityXPxPerSec = 500f)
+        assertEquals(PageTurnDirection.PREVIOUS, soundDirection)
+
+        val start = TearStripRenderer.computePreviousSheetTransform(0f, 1000f, 2000f, 0.35f, 2.75f)
+        assertEquals(-1000f, start.translateX, 1e-3f)
+        assertTrue(start.scale > 1.02f)
+        assertEquals(1f, start.lift, 1e-4f)
+
+        val mid = TearStripRenderer.computePreviousSheetTransform(0.5f, 1000f, 2000f, 0.35f, 2.75f)
+        assertEquals(-500f, mid.translateX, 1e-3f)
+        assertTrue(mid.scale in 1.001f..start.scale)
+        assertTrue(mid.shadowAlpha > 0f)
+
+        val end = TearStripRenderer.computePreviousSheetTransform(1f, 1000f, 2000f, 0.35f, 2.75f)
+        assertEquals(0f, end.translateX, 1e-4f)
+        assertEquals(0f, end.translateY, 1e-4f)
+        assertEquals(1f, end.scale, 1e-4f)
+        assertEquals(0f, end.rotationDeg, 1e-4f)
+        assertEquals(0f, end.lift, 1e-4f)
+        assertEquals(0f, end.shadowAlpha, 1e-4f)
     }
 
     @Test
-    fun tearStripSoundSynthesisProducesNonSilentRipAndTickWaveforms() {
+    fun tearStripSoundSynthesisProducesNonSilentRipTickAndBoardSettleWaveforms() {
         val synth = PageSoundSynthesizer()
-        val rip = synth.synthesizePcm(PageTurnStyle.TEAR_STRIP, seed = 42L)
+        val rip = synth.synthesizePcm(PageTurnStyle.TEAR_STRIP, seed = 42L, direction = PageTurnDirection.NEXT)
         assertTrue("Full tear rip waveform should be non-empty", rip.size > PageSoundSynthesizer.SAMPLE_RATE / 4)
         assertTrue("Full tear rip waveform should be audible", rip.maxOf { abs(it.toInt()) } > 4000)
+
+        val settle = synth.synthesizePcm(PageTurnStyle.TEAR_STRIP, seed = 42L, direction = PageTurnDirection.PREVIOUS)
+        assertTrue("Previous paper-board settle waveform should be non-empty", settle.size > PageSoundSynthesizer.SAMPLE_RATE / 6)
+        assertTrue("Previous paper-board settle waveform should be audible", settle.maxOf { abs(it.toInt()) } > 4000)
+        assertTrue("Previous settle should be shorter than full tear+fall rip", settle.size < rip.size)
 
         val tick = synth.synthesizeTearTickPcm(progress = 0.35f, seed = 42L)
         assertTrue("Live tear tick waveform should be non-empty", tick.size > 500)

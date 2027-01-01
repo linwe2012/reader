@@ -72,6 +72,7 @@ class PageTurnController(
     private val onHapticTick: () -> Unit = {},
     private val onTearTick: (Float) -> Unit = {},
     private val onPlaySound: (PageTurnStyle) -> Unit = {},
+    private val onPlayDirectionalSound: ((PageTurnStyle, PageTurnDirection) -> Unit)? = null,
     private val onStateChanged: () -> Unit = {},
 ) {
     var currentPage: Int = initialPage.coerceAtLeast(0)
@@ -231,7 +232,10 @@ class PageTurnController(
         animMode = PageTurnAnimMode.IDLE
         dragStartPx = startPx
         lastTearTickProgress = 0f
-        if (style == PageTurnStyle.SAND_GARDEN || style == PageTurnStyle.TEAR_STRIP) {
+        if (style == PageTurnStyle.PALM_PUSH) {
+            // Keep the physical touch-down X throughout this turn, including release and spring-back.
+            originNorm = Offset(startPx.x / max(1f, viewportW), startPx.y / max(1f, viewportH))
+        } else if (style == PageTurnStyle.SAND_GARDEN || style == PageTurnStyle.TEAR_STRIP) {
             originNorm =
                 Offset(
                     (startPx.x / max(1f, viewportW)).coerceIn(0.05f, 0.95f),
@@ -322,7 +326,7 @@ class PageTurnController(
         ) {
             ridgeDetentFired = true
             onHapticTick()
-        } else if (style == PageTurnStyle.TEAR_STRIP) {
+        } else if (style == PageTurnStyle.TEAR_STRIP && direction == PageTurnDirection.NEXT) {
             if (progress - lastTearTickProgress >= TEAR_TICK_PROGRESS_STEP) {
                 lastTearTickProgress = progress
                 onHapticTick()
@@ -354,7 +358,7 @@ class PageTurnController(
         if (shouldCommit) {
             animMode = PageTurnAnimMode.FORWARD
             animDurationSec = computeFinishDurationSec(1f - progress, velocityXPxPerSec)
-            onPlaySound(style)
+            emitPlaySound()
         } else {
             animMode = PageTurnAnimMode.SPRING_BACK
             animDurationSec = computeSpringBackDurationSec(progress, velocityXPxPerSec)
@@ -415,7 +419,7 @@ class PageTurnController(
         animElapsedSec = 0f
         animMode = PageTurnAnimMode.FORWARD
         animDurationSec = computeProgrammaticDurationSec()
-        onPlaySound(style)
+        emitPlaySound()
         onStateChanged()
         return true
     }
@@ -456,7 +460,8 @@ class PageTurnController(
                 val easedT =
                     when (style) {
                         PageTurnStyle.PHYSICAL_CURL -> easeOutGentle(rawT)
-                        PageTurnStyle.TEAR_STRIP -> rawT
+                        PageTurnStyle.TEAR_STRIP ->
+                            if (direction == PageTurnDirection.PREVIOUS) easeOutCubic(rawT) else rawT
                         else -> easeOutCubic(rawT)
                     }
                 releaseT = easedT
@@ -593,8 +598,11 @@ class PageTurnController(
             return (0.26f * normDist.pow(0.30f) / (safeSpeed * velocityBoost)).coerceIn(0.11f, 0.28f)
         }
         if (style == PageTurnStyle.TEAR_STRIP) {
-            // Always reserve time for the severed halves to tumble cleanly even after a 95% drag.
             val tearBoost = 1f + (abs(velocityXPxPerSec) / 3600f).coerceIn(0f, 0.45f)
+            if (direction == PageTurnDirection.PREVIOUS) {
+                return ((0.24f + 0.16f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.18f, 1.4f)
+            }
+            // Always reserve time for the severed halves to tumble cleanly even after a 95% drag.
             return ((0.48f + 0.24f * remaining.coerceIn(0f, 1f)) / (safeSpeed * tearBoost)).coerceIn(0.34f, 2.2f)
         }
         val base =
@@ -608,6 +616,15 @@ class PageTurnController(
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.30f
             }
         return (base * max(0.35f, remaining) / (safeSpeed * velocityBoost)).coerceIn(0.12f, 20.0f)
+    }
+
+    private fun emitPlaySound() {
+        val directional = onPlayDirectionalSound
+        if (directional != null) {
+            directional(style, direction)
+        } else {
+            onPlaySound(style)
+        }
     }
 
     private fun computeSpringBackDurationSec(
@@ -635,7 +652,7 @@ class PageTurnController(
                 PageTurnStyle.BURN_THROUGH -> 1.68f
                 PageTurnStyle.FLUID_INK_WASH -> 0.88f
                 PageTurnStyle.SAND_GARDEN -> 1.35f
-                PageTurnStyle.TEAR_STRIP -> 0.78f
+                PageTurnStyle.TEAR_STRIP -> if (direction == PageTurnDirection.PREVIOUS) 0.42f else 0.78f
                 PageTurnStyle.RIDGE_PUSH, PageTurnStyle.PALM_PUSH -> 0.58f
                 PageTurnStyle.PHYSICAL_CURL -> 0.42f
                 PageTurnStyle.SLIDE, PageTurnStyle.NONE -> 0.32f

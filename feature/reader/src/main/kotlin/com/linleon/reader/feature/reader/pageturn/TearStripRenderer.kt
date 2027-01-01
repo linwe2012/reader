@@ -30,6 +30,8 @@ import kotlin.math.sqrt
  * - Releasing before the commit threshold heals the strip smoothly back into place.
  * - Committing zips the remaining strip rapidly to the far margin, then lets the severed upper
  *   and lower halves part and tumble away under gravity alongside the detached paper roll.
+ * - Going to the previous page lays a fresh paper board back down onto the existing stack from
+ *   the left with subtle elevation, tilt, and a tightening cast shadow.
  */
 class TearStripRenderer : PageTurnRenderer {
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -115,6 +117,28 @@ class TearStripRenderer : PageTurnRenderer {
         }
 
         val forward = params.direction == PageTurnDirection.NEXT
+        val palette = derivePalette(params.paperBackColor, params.isDark)
+        if (!forward) {
+            if (activeTurnId != params.turnId || cachedForward) {
+                turnActive = true
+                activeTurnId = params.turnId
+                commitCaptured = false
+                cachedForward = false
+            }
+            drawStackingPreviousFrame(
+                canvas = canvas,
+                width = width,
+                height = height,
+                fromPage = fromPage,
+                toPage = toPage,
+                progress = p,
+                anchorYNorm = params.curlAnchorYNorm,
+                density = density,
+                palette = palette,
+            )
+            return
+        }
+
         val stripHeight = computeTearStripHeight(height, density)
         val stripY = computeTearStripY(params.curlAnchorYNorm, height, stripHeight, density)
 
@@ -143,9 +167,8 @@ class TearStripRenderer : PageTurnRenderer {
 
         ensureDashEffect(density)
         ensureTextureShader(params.paperTextureBitmap)
-        val palette = derivePalette(params.paperBackColor, params.isDark)
 
-        // Always draw the revealed next/previous page underneath.
+        // Always draw the revealed next page underneath.
         srcRect.set(0, 0, toPage.width, toPage.height)
         canvas.drawBitmap(toPage, srcRect, dstRect, bitmapPaint)
 
@@ -224,6 +247,107 @@ class TearStripRenderer : PageTurnRenderer {
         activeTurnId = -1
         commitCaptured = false
         generatedWidth = 0f
+    }
+
+    /**
+     * Renders the physical inverse of tearing away a sheet: laying the previous page ([toPage])
+     * back down onto the stationary current stack ([fromPage]) as a slightly elevated paper board.
+     */
+    private fun drawStackingPreviousFrame(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        fromPage: Bitmap,
+        toPage: Bitmap,
+        progress: Float,
+        anchorYNorm: Float,
+        density: Float,
+        palette: TearPalette,
+    ) {
+        // 1. Stationary existing stack underneath.
+        srcRect.set(0, 0, fromPage.width, fromPage.height)
+        canvas.drawBitmap(fromPage, srcRect, dstRect, bitmapPaint)
+
+        val xform = computePreviousSheetTransform(progress, width, height, anchorYNorm, density)
+        val pivotX = width * 0.5f
+        val pivotY = height * 0.5f
+
+        // 2. Subtle ambient dimming on the underlying sheet as the new board descends over it.
+        val dimAlpha = ((if (palette.isDark) 58f else 34f) * (1f - xform.lift) * xform.lift * 4f).toInt().coerceIn(0, 64)
+        if (dimAlpha > 0) {
+            fillPaint.shader = null
+            fillPaint.color = Color.argb(dimAlpha, 0, 0, 0)
+            canvas.drawRect(0f, 0f, width, height, fillPaint)
+        }
+
+        // 3. Elevated incoming paper board with cast shadow & crisp paper-thickness edge.
+        canvas.save()
+        canvas.translate(pivotX + xform.translateX, pivotY + xform.translateY)
+        canvas.rotate(xform.rotationDeg)
+        canvas.scale(xform.scale, xform.scale)
+        canvas.translate(-pivotX, -pivotY)
+
+        if (xform.lift > 0.005f) {
+            // Layered drop shadow cast onto the underlying stack, tightening as the sheet lands.
+            val broadAlpha = ((if (palette.isDark) 115f else 62f) * xform.shadowAlpha).toInt().coerceIn(0, 140)
+            val contactAlpha = ((if (palette.isDark) 145f else 84f) * xform.shadowAlpha).toInt().coerceIn(0, 165)
+            fillPaint.shader = null
+            fillPaint.color = Color.argb(broadAlpha, 0, 0, 0)
+            canvas.drawRect(
+                xform.shadowDxPx * 0.65f,
+                xform.shadowDyPx * 0.65f,
+                width + xform.shadowDxPx,
+                height + xform.shadowDyPx,
+                fillPaint,
+            )
+            fillPaint.color = Color.argb(contactAlpha, 0, 0, 0)
+            canvas.drawRect(
+                xform.shadowDxPx * 0.25f,
+                xform.shadowDyPx * 0.25f,
+                width + xform.shadowDxPx * 0.35f,
+                height + xform.shadowDyPx * 0.35f,
+                fillPaint,
+            )
+
+            // Soft gradient penumbra extending past the leading right edge.
+            val penumbraW = (10f + 26f * xform.lift) * density
+            fillPaint.shader =
+                LinearGradient(
+                    width,
+                    0f,
+                    width + penumbraW,
+                    0f,
+                    intArrayOf(
+                        Color.argb(contactAlpha, 0, 0, 0),
+                        Color.argb((broadAlpha * 0.45f).toInt(), 0, 0, 0),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            canvas.drawRect(width, 0f, width + penumbraW, height, fillPaint)
+            fillPaint.shader = null
+        }
+
+        // Previous page face.
+        srcRect.set(0, 0, toPage.width, toPage.height)
+        canvas.drawBitmap(toPage, srcRect, dstRect, bitmapPaint)
+
+        // Crisp paper-board thickness rim along the leading right & bottom edges while elevated.
+        if (xform.lift > 0.01f) {
+            val rimAlpha = (220f * xform.shadowAlpha).toInt().coerceIn(0, 235)
+            strokePaint.color = withAlpha(palette.fiberRim, rimAlpha)
+            strokePaint.strokeWidth = 1.8f * density
+            canvas.drawLine(width - 0.9f * density, 0f, width - 0.9f * density, height, strokePaint)
+            canvas.drawLine(0f, height - 0.9f * density, width, height - 0.9f * density, strokePaint)
+
+            val bevelAlpha = ((if (palette.isDark) 95f else 55f) * xform.shadowAlpha).toInt().coerceIn(0, 120)
+            strokePaint.color = Color.argb(bevelAlpha, 0, 0, 0)
+            strokePaint.strokeWidth = 0.8f * density
+            canvas.drawLine(width, 0f, width, height, strokePaint)
+        }
+
+        canvas.restore()
     }
 
     private fun drawTearingFrame(
@@ -810,6 +934,48 @@ class TearStripRenderer : PageTurnRenderer {
         ): Float {
             val margin = stripHeight * 0.5f + 24f * density
             return (curlAnchorYNorm * height).coerceIn(margin, max(margin, height - margin))
+        }
+
+        internal data class PreviousSheetTransform(
+            val translateX: Float,
+            val translateY: Float,
+            val scale: Float,
+            val rotationDeg: Float,
+            val lift: Float,
+            val shadowAlpha: Float,
+            val shadowDxPx: Float,
+            val shadowDyPx: Float,
+        )
+
+        internal fun computePreviousSheetTransform(
+            progress: Float,
+            width: Float,
+            height: Float,
+            anchorYNorm: Float,
+            density: Float,
+        ): PreviousSheetTransform {
+            val t = progress.coerceIn(0f, 1f)
+            val remaining = 1f - t
+            val lift = remaining.pow(1.45f)
+            val clampedAnchorY = anchorYNorm.coerceIn(0.05f, 0.95f)
+            val translateX = -width * remaining
+            val translateY = -28f * density * lift * (0.4f + 0.6f * (1f - clampedAnchorY))
+            val scale = 1f + 0.045f * lift
+            val tiltSign = if (clampedAnchorY < 0.5f) -1f else 0.65f
+            val rotationDeg = 2.6f * lift * tiltSign
+            val shadowAlpha = lift.pow(0.75f).coerceIn(0f, 1f)
+            val shadowDxPx = (6f + 22f * lift) * density
+            val shadowDyPx = (4f + 16f * lift) * density
+            return PreviousSheetTransform(
+                translateX = translateX,
+                translateY = translateY,
+                scale = scale,
+                rotationDeg = rotationDeg,
+                lift = lift,
+                shadowAlpha = shadowAlpha,
+                shadowDxPx = shadowDxPx,
+                shadowDyPx = shadowDyPx,
+            )
         }
 
         internal fun shouldRegenerateTearGeometry(
