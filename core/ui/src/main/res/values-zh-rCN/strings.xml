@@ -826,6 +826,9 @@
     <string name="reader_layout_location">位置</string>
     <string name="reader_layout_earlier">前移</string>
     <string name="reader_layout_later">后移</string>
+    <string name="reader_layout_hidden">已隐藏</string>
+    <string name="reader_layout_drop_trash">拖到此处隐藏</string>
+    <string name="reader_layout_trash_hint">已隐藏（拖回即可恢复）</string>
     <string name="gesture_mode_horizontal">水平翻页</string>
     <string name="gesture_mode_vertical">垂直滚动</string>
     <string name="gesture_vertical_inherit_hint">在自定义垂直滚动前，默认沿用水平翻页设置。</string>

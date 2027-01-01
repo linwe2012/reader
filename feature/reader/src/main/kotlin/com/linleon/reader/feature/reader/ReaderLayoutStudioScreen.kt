@@ -170,6 +170,16 @@ internal fun ReaderSettings.withResetReaderLayoutDefaults(): ReaderSettings =
         readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
         readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
         readerMenuOrder = emptyList(),
+        readerHiddenControls = ReaderSettings.DEFAULT_READER_HIDDEN_CONTROLS,
+    )
+
+/** Resets Menu & bars placement and hidden items back to defaults without changing chrome toggles. */
+internal fun ReaderSettings.withResetReaderControlsDefaults(): ReaderSettings =
+    copy(
+        readerBottomBarItems = ReaderSettings.DEFAULT_READER_BOTTOM_BAR_ITEMS,
+        readerTopBarItems = ReaderSettings.DEFAULT_READER_TOP_BAR_ITEMS,
+        readerMenuOrder = emptyList(),
+        readerHiddenControls = ReaderSettings.DEFAULT_READER_HIDDEN_CONTROLS,
     )
 
 /**

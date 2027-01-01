@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,6 +61,8 @@ import com.composables.icons.lucide.ChevronLeft
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RotateCcw
+import com.composables.icons.lucide.Trash2
 import com.linleon.reader.core.ui.components.QuietAlertDialog
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -96,20 +100,24 @@ internal fun ReaderLayoutEditorBody(
     var tappedItem by remember { mutableStateOf<ReaderControlItem?>(null) }
 
     val topItems =
-        remember(settings.readerTopBarItems, isTextBook) {
+        remember(settings.readerTopBarItems, settings.readerHiddenControls, isTextBook) {
             settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) }
+                .filter { it.id !in settings.readerHiddenControls && (!it.textBookOnly || isTextBook) }
         }
     val bottomItems =
-        remember(settings.readerBottomBarItems, settings.showReaderBottomTabBar, isTextBook) {
+        remember(settings.readerBottomBarItems, settings.readerHiddenControls, settings.showReaderBottomTabBar, isTextBook) {
             if (!settings.showReaderBottomTabBar) {
                 emptyList()
             } else {
                 settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) }
+                    .filter { it.id !in settings.readerHiddenControls && (!it.textBookOnly || isTextBook) }
             }
+        }
+    val hiddenItems =
+        remember(settings.readerHiddenControls, isTextBook) {
+            resolveHiddenControls(settings, isTextBook)
         }
     val foldedBottomIds =
         remember(settings.readerBottomBarItems, settings.showReaderBottomTabBar) {
@@ -137,6 +145,10 @@ internal fun ReaderLayoutEditorBody(
                         latestSettings.readerBottomBarItems.filter { it != active.item.id }
                     ReaderControlPlacement.MENU ->
                         resolveMenuOnlyControls(latestSettings, isTextBook)
+                            .map { it.id }
+                            .filter { it != active.item.id }
+                    ReaderControlPlacement.HIDDEN ->
+                        resolveHiddenControls(latestSettings, isTextBook)
                             .map { it.id }
                             .filter { it != active.item.id }
                 }
@@ -197,21 +209,43 @@ internal fun ReaderLayoutEditorBody(
             }
         }
 
-        Column(
-            modifier = Modifier.padding(horizontal = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = stringResource(UiR.string.reader_layout_controls_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = chrome.ink,
-            )
-            Text(
-                text = stringResource(UiR.string.reader_layout_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.reader_layout_controls_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(UiR.string.reader_layout_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+            }
+            TextButton(
+                onClick = { onUpdateSettings { it.withResetReaderControlsDefaults() } },
+            ) {
+                Icon(
+                    imageVector = Lucide.RotateCcw,
+                    contentDescription = null,
+                    tint = chrome.accent,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = stringResource(UiR.string.action_reset),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = chrome.accent,
+                )
+            }
         }
 
         Box(
@@ -222,28 +256,52 @@ internal fun ReaderLayoutEditorBody(
                         rootOrigin = coords.boundsInRoot().topLeft
                     },
         ) {
-            MiniReaderPreviewFrame(
-                topItems = topItems,
-                bottomItems = bottomItems,
-                overflowItems = overflowItems,
-                foldedBottomIds = foldedBottomIds,
-                showBottomBar = settings.showReaderBottomTabBar,
-                hoveredZone = hoveredZone,
-                draggingId = dragState?.item?.id,
-                chrome = chrome,
-                onZoneBounds = { zone, rect -> zoneBounds[zone] = rect },
-                onItemBounds = { id, rect -> itemBounds[id] = rect },
-                onDragStart = { item ->
-                    val center = itemBounds[item.id]?.center ?: Offset.Zero
-                    dragState = ActiveControlDrag(item, center)
-                },
-                onDragBy = { delta ->
-                    dragState = dragState?.let { it.copy(pointerInRoot = it.pointerInRoot + delta) }
-                },
-                onDragEnd = ::finishDrag,
-                onDragCancel = { dragState = null },
-                onTapItem = { item -> tappedItem = item },
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MiniReaderPreviewFrame(
+                    topItems = topItems,
+                    bottomItems = bottomItems,
+                    overflowItems = overflowItems,
+                    foldedBottomIds = foldedBottomIds,
+                    showBottomBar = settings.showReaderBottomTabBar,
+                    hoveredZone = hoveredZone,
+                    draggingId = dragState?.item?.id,
+                    chrome = chrome,
+                    onZoneBounds = { zone, rect -> zoneBounds[zone] = rect },
+                    onItemBounds = { id, rect -> itemBounds[id] = rect },
+                    onDragStart = { item ->
+                        val center = itemBounds[item.id]?.center ?: Offset.Zero
+                        dragState = ActiveControlDrag(item, center)
+                    },
+                    onDragBy = { delta ->
+                        dragState = dragState?.let { it.copy(pointerInRoot = it.pointerInRoot + delta) }
+                    },
+                    onDragEnd = ::finishDrag,
+                    onDragCancel = { dragState = null },
+                    onTapItem = { item -> tappedItem = item },
+                )
+
+                TrashDropZone(
+                    hiddenItems = hiddenItems,
+                    isHovered = hoveredZone == ReaderControlPlacement.HIDDEN,
+                    draggingId = dragState?.item?.id,
+                    chrome = chrome,
+                    onBounds = { rect -> zoneBounds[ReaderControlPlacement.HIDDEN] = rect },
+                    onItemBounds = { id, rect -> itemBounds[id] = rect },
+                    onDragStart = { item ->
+                        val center = itemBounds[item.id]?.center ?: Offset.Zero
+                        dragState = ActiveControlDrag(item, center)
+                    },
+                    onDragBy = { delta ->
+                        dragState = dragState?.let { it.copy(pointerInRoot = it.pointerInRoot + delta) }
+                    },
+                    onDragEnd = ::finishDrag,
+                    onDragCancel = { dragState = null },
+                    onTapItem = { item -> tappedItem = item },
+                )
+            }
 
             dragState?.let { active ->
                 val localOffset = active.pointerInRoot - rootOrigin
@@ -518,6 +576,95 @@ internal fun rememberJiggleRotation(
     return angle
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrashDropZone(
+    hiddenItems: List<ReaderControlItem>,
+    isHovered: Boolean,
+    draggingId: String?,
+    chrome: QuietChromeTokens,
+    onBounds: (Rect) -> Unit,
+    onItemBounds: (String, Rect) -> Unit,
+    onDragStart: (ReaderControlItem) -> Unit,
+    onDragBy: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onTapItem: (ReaderControlItem) -> Unit,
+) {
+    val errorColor = MaterialTheme.colorScheme.error
+    val bgColor =
+        when {
+            isHovered -> errorColor.copy(alpha = 0.12f)
+            hiddenItems.isNotEmpty() -> chrome.surface
+            else -> chrome.bg
+        }
+    val borderColor = if (isHovered) errorColor else chrome.border
+    val headerTint = if (isHovered) errorColor else chrome.inkMuted
+    val shape = RoundedCornerShape(18.dp)
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+                .clip(shape)
+                .background(bgColor)
+                .border(
+                    width = if (isHovered) 1.5.dp else 1.dp,
+                    color = borderColor,
+                    shape = shape,
+                ).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(
+                imageVector = Lucide.Trash2,
+                contentDescription = null,
+                tint = headerTint,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text =
+                    if (hiddenItems.isEmpty() || isHovered) {
+                        stringResource(UiR.string.reader_layout_drop_trash)
+                    } else {
+                        stringResource(UiR.string.reader_layout_trash_hint)
+                    },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (isHovered) FontWeight.SemiBold else FontWeight.Medium,
+                color = headerTint,
+            )
+        }
+        if (hiddenItems.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (item in hiddenItems) {
+                    DraggableBarChip(
+                        item = item,
+                        isDragging = draggingId == item.id,
+                        jiggleEnabled = false,
+                        chipAlpha = 0.85f,
+                        chrome = chrome,
+                        onBounds = { onItemBounds(item.id, it) },
+                        onDragStart = { onDragStart(item) },
+                        onDragBy = onDragBy,
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragCancel,
+                        onTap = { onTapItem(item) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DraggableBarChip(
     item: ReaderControlItem,
@@ -529,14 +676,16 @@ private fun DraggableBarChip(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     onTap: () -> Unit,
+    jiggleEnabled: Boolean = true,
+    chipAlpha: Float = 1f,
 ) {
-    val jiggle = rememberJiggleRotation(seed = item.id.hashCode(), active = !isDragging, amplitudeDeg = 1.6f)
+    val jiggle = rememberJiggleRotation(seed = item.id.hashCode(), active = jiggleEnabled && !isDragging, amplitudeDeg = 1.6f)
     Row(
         modifier =
             Modifier
                 .onGloballyPositioned { onBounds(it.boundsInRoot()) }
                 .graphicsLayer { rotationZ = jiggle }
-                .alpha(if (isDragging) DRAG_SOURCE_ALPHA else 1f)
+                .alpha(if (isDragging) DRAG_SOURCE_ALPHA else chipAlpha)
                 .clip(RoundedCornerShape(10.dp))
                 .background(chrome.card)
                 .border(1.dp, chrome.borderSubtle, RoundedCornerShape(10.dp))
@@ -677,6 +826,7 @@ private fun ControlQuickMoveDialog(
             ReaderControlPlacement.TOP -> settings.readerTopBarItems
             ReaderControlPlacement.BOTTOM -> settings.readerBottomBarItems
             ReaderControlPlacement.MENU -> resolveMenuOnlyControls(settings, isTextBook).map { it.id }
+            ReaderControlPlacement.HIDDEN -> resolveHiddenControls(settings, isTextBook).map { it.id }
         }
     val idx = zoneIds.indexOf(item.id)
     QuietAlertDialog(
@@ -698,19 +848,22 @@ private fun ControlQuickMoveDialog(
                             stringResource(UiR.string.reader_layout_top),
                             stringResource(UiR.string.reader_layout_bottom),
                             stringResource(UiR.string.reader_layout_menu_dots),
+                            stringResource(UiR.string.reader_layout_hidden),
                         ),
                     selectedIndex =
                         when (placement) {
                             ReaderControlPlacement.TOP -> 0
                             ReaderControlPlacement.BOTTOM -> 1
                             ReaderControlPlacement.MENU -> 2
+                            ReaderControlPlacement.HIDDEN -> 3
                         },
                     onSelect = { nextIdx ->
                         val nextZone =
                             when (nextIdx) {
                                 0 -> ReaderControlPlacement.TOP
                                 1 -> ReaderControlPlacement.BOTTOM
-                                else -> ReaderControlPlacement.MENU
+                                2 -> ReaderControlPlacement.MENU
+                                else -> ReaderControlPlacement.HIDDEN
                             }
                         onUpdateSettings { current ->
                             moveControlTo(current, item.id, nextZone)
@@ -718,7 +871,7 @@ private fun ControlQuickMoveDialog(
                     },
                     chrome = chrome,
                 )
-                if (idx >= 0 && zoneIds.size > 1) {
+                if (placement != ReaderControlPlacement.HIDDEN && idx >= 0 && zoneIds.size > 1) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -764,9 +917,18 @@ private fun resolveDropZone(
 ): ReaderControlPlacement? {
     val candidates =
         if (showBottomBar) {
-            listOf(ReaderControlPlacement.MENU, ReaderControlPlacement.TOP, ReaderControlPlacement.BOTTOM)
+            listOf(
+                ReaderControlPlacement.MENU,
+                ReaderControlPlacement.TOP,
+                ReaderControlPlacement.BOTTOM,
+                ReaderControlPlacement.HIDDEN,
+            )
         } else {
-            listOf(ReaderControlPlacement.MENU, ReaderControlPlacement.TOP)
+            listOf(
+                ReaderControlPlacement.MENU,
+                ReaderControlPlacement.TOP,
+                ReaderControlPlacement.HIDDEN,
+            )
         }
     return candidates.firstOrNull { zone ->
         zoneBounds[zone]?.inflate(DROP_HIT_SLOP_PX)?.contains(pointer) == true

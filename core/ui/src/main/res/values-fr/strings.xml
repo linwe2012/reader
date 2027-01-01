@@ -826,6 +826,9 @@
     <string name="reader_layout_location">Emplacement</string>
     <string name="reader_layout_earlier">Avant</string>
     <string name="reader_layout_later">Après</string>
+    <string name="reader_layout_hidden">Masqué</string>
+    <string name="reader_layout_drop_trash">Glisser ici pour masquer</string>
+    <string name="reader_layout_trash_hint">Masqués (glisser pour restaurer)</string>
     <string name="gesture_mode_horizontal">Horizontal</string>
     <string name="gesture_mode_vertical">Défilement vertical</string>
     <string name="gesture_vertical_inherit_hint">Utilise les réglages horizontaux jusqu\'à personnalisation du défilement vertical.</string>

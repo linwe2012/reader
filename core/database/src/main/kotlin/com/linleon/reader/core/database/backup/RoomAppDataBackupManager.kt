@@ -585,6 +585,7 @@ class RoomAppDataBackupManager(
             .put("readerBottomBarItems", JSONArray(s.readerBottomBarItems))
             .put("readerTopBarItems", JSONArray(s.readerTopBarItems))
             .put("readerMenuOrder", JSONArray(s.readerMenuOrder))
+            .put("readerHiddenControls", JSONArray(s.readerHiddenControls.toList()))
             .put("ttsEngineType", s.ttsEngineType.name)
             .put("ttsEnginePackage", s.ttsEnginePackage ?: JSONObject.NULL)
             .put("ttsMultilingualMode", s.ttsMultilingualMode)
@@ -1038,6 +1039,7 @@ class RoomAppDataBackupManager(
             readerBottomBarItems = o.optStringList("readerBottomBarItems") ?: base.readerBottomBarItems,
             readerTopBarItems = o.optStringList("readerTopBarItems") ?: base.readerTopBarItems,
             readerMenuOrder = o.optStringList("readerMenuOrder") ?: base.readerMenuOrder,
+            readerHiddenControls = o.optStringList("readerHiddenControls")?.toSet() ?: base.readerHiddenControls,
             ttsEngineType = o.optEnum("ttsEngineType", base.ttsEngineType),
             ttsEnginePackage = o.optStringOrNull("ttsEnginePackage"),
             ttsMultilingualMode = o.optBoolean("ttsMultilingualMode", base.ttsMultilingualMode),

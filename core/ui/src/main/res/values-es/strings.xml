@@ -826,6 +826,9 @@
     <string name="reader_layout_location">Ubicación</string>
     <string name="reader_layout_earlier">Antes</string>
     <string name="reader_layout_later">Después</string>
+    <string name="reader_layout_hidden">Oculto</string>
+    <string name="reader_layout_drop_trash">Arrastra aquí para ocultar</string>
+    <string name="reader_layout_trash_hint">Ocultos (arrastra para restaurar)</string>
     <string name="gesture_mode_horizontal">Horizontal</string>
     <string name="gesture_mode_vertical">Desplazamiento vertical</string>
     <string name="gesture_vertical_inherit_hint">Usando ajustes horizontales hasta que personalices el desplazamiento vertical.</string>

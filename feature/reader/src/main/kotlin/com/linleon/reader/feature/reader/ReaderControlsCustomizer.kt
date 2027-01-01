@@ -74,7 +74,7 @@ import com.linleon.reader.core.ui.components.QuietGlassSurface
 import com.linleon.reader.core.ui.components.QuietGlassTier
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
-import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.rememberQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -123,13 +123,14 @@ internal fun ReaderControlItem.localizedLabel(): String =
         ReaderControlItem.HEADINGS -> stringResource(UiR.string.reader_control_headings)
     }
 
-internal enum class ReaderControlPlacement { TOP, BOTTOM, MENU }
+internal enum class ReaderControlPlacement { TOP, BOTTOM, MENU, HIDDEN }
 
 internal fun resolveControlPlacement(
     controlId: String,
     settings: ReaderSettings,
 ): ReaderControlPlacement =
     when {
+        controlId in settings.readerHiddenControls -> ReaderControlPlacement.HIDDEN
         controlId in settings.readerTopBarItems -> ReaderControlPlacement.TOP
         controlId in settings.readerBottomBarItems -> ReaderControlPlacement.BOTTOM
         else -> ReaderControlPlacement.MENU
@@ -141,12 +142,13 @@ internal fun applyControlPlacement(
     placement: ReaderControlPlacement,
 ): ReaderSettings = moveControlTo(settings, controlId, placement, targetIndex = null)
 
-internal val HIDDEN_CONTROL_ITEMS: Set<ReaderControlItem> =
-    setOf(
-        ReaderControlItem.FOCUS,
-        ReaderControlItem.LOOKUP,
-        ReaderControlItem.HEADINGS,
-    )
+internal fun resolveHiddenControls(
+    settings: ReaderSettings,
+    isTextBook: Boolean,
+): List<ReaderControlItem> =
+    ReaderControlItem.entries.filter {
+        it.id in settings.readerHiddenControls && (!it.textBookOnly || isTextBook)
+    }
 
 internal fun resolveMenuOnlyControls(
     settings: ReaderSettings,
@@ -155,7 +157,7 @@ internal fun resolveMenuOnlyControls(
     val placed = (settings.readerTopBarItems + settings.readerBottomBarItems).toSet()
     val available =
         ReaderControlItem.entries.filter {
-            it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) && it.id !in placed
+            it.id !in settings.readerHiddenControls && (!it.textBookOnly || isTextBook) && it.id !in placed
         }
     val byId = available.associateBy { it.id }
     val ordered = settings.readerMenuOrder.mapNotNull { byId[it] }.distinct()
@@ -172,7 +174,7 @@ internal fun resolveOverflowControls(
     val foldedBottom =
         settings.readerBottomBarItems
             .mapNotNull(ReaderControlItem::fromId)
-            .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isTextBook) }
+            .filter { it.id !in settings.readerHiddenControls && (!it.textBookOnly || isTextBook) }
             .distinct()
     val foldedSet = foldedBottom.toSet()
     return foldedBottom + menuItems.filter { it !in foldedSet }
@@ -184,11 +186,12 @@ internal fun moveControlTo(
     target: ReaderControlPlacement,
     targetIndex: Int? = null,
 ): ReaderSettings {
-    val allIds = ReaderControlItem.entries.filterNot { it in HIDDEN_CONTROL_ITEMS }.map { it.id }
+    val allIds = ReaderControlItem.entries.map { it.id }
     if (controlId !in allIds) return settings
     val cleanTop = settings.readerTopBarItems.filterNot { it == controlId }.distinct()
     val cleanBottom = settings.readerBottomBarItems.filterNot { it == controlId }.distinct()
-    val placed = (cleanTop + cleanBottom).toSet()
+    val cleanHidden = settings.readerHiddenControls - controlId
+    val placed = (cleanTop + cleanBottom + cleanHidden).toSet()
     val currentMenuIds =
         buildList {
             for (id in settings.readerMenuOrder) {
@@ -216,18 +219,28 @@ internal fun moveControlTo(
                 readerTopBarItems = insertAt(cleanTop, controlId, targetIndex),
                 readerBottomBarItems = cleanBottom,
                 readerMenuOrder = currentMenuIds,
+                readerHiddenControls = cleanHidden,
             )
         ReaderControlPlacement.BOTTOM ->
             settings.copy(
                 readerTopBarItems = cleanTop,
                 readerBottomBarItems = insertAt(cleanBottom, controlId, targetIndex),
                 readerMenuOrder = currentMenuIds,
+                readerHiddenControls = cleanHidden,
             )
         ReaderControlPlacement.MENU ->
             settings.copy(
                 readerTopBarItems = cleanTop,
                 readerBottomBarItems = cleanBottom,
                 readerMenuOrder = insertAt(currentMenuIds, controlId, targetIndex),
+                readerHiddenControls = cleanHidden,
+            )
+        ReaderControlPlacement.HIDDEN ->
+            settings.copy(
+                readerTopBarItems = cleanTop,
+                readerBottomBarItems = cleanBottom,
+                readerMenuOrder = currentMenuIds,
+                readerHiddenControls = cleanHidden + controlId,
             )
     }
 }
@@ -567,8 +580,8 @@ internal fun CustomizeReaderControlsDialog(
                 }
             }
 
-            QuietSegmentedControl(
-                items =
+            QuietUnderlineTabs(
+                labels =
                     listOf(
                         stringResource(UiR.string.reader_customize_tab_layout),
                         stringResource(UiR.string.reader_customize_tab_gestures),

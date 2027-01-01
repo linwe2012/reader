@@ -836,6 +836,9 @@
     <string name="reader_layout_location">Location</string>
     <string name="reader_layout_earlier">Earlier</string>
     <string name="reader_layout_later">Later</string>
+    <string name="reader_layout_hidden">Hidden</string>
+    <string name="reader_layout_drop_trash">Drag here to hide</string>
+    <string name="reader_layout_trash_hint">Hidden (drag back to restore)</string>
     <string name="gesture_mode_horizontal">Horizontal</string>
     <string name="gesture_mode_vertical">Vertical scroll</string>
     <string name="gesture_vertical_inherit_hint">Using Horizontal settings until you customize Vertical scroll.</string>

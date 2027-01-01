@@ -530,6 +530,10 @@ class DataStoreReaderSettingsRepository(
                 prefs[KEY_READER_MENU_ORDER]?.let { raw ->
                     if (raw.isBlank()) emptyList() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 } ?: defaults.readerMenuOrder,
+            readerHiddenControls =
+                prefs[KEY_READER_HIDDEN_CONTROLS]?.let { raw ->
+                    if (raw.isBlank()) emptySet() else raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                } ?: defaults.readerHiddenControls,
             ttsEngineType =
                 prefs[KEY_TTS_ENGINE_TYPE]
                     ?.let { runCatching { TtsEngineType.valueOf(it) }.getOrNull() }
@@ -865,6 +869,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_READER_BOTTOM_BAR_ITEMS] = settings.readerBottomBarItems.joinToString(",")
         prefs[KEY_READER_TOP_BAR_ITEMS] = settings.readerTopBarItems.joinToString(",")
         prefs[KEY_READER_MENU_ORDER] = settings.readerMenuOrder.joinToString(",")
+        prefs[KEY_READER_HIDDEN_CONTROLS] = settings.readerHiddenControls.joinToString(",")
         prefs[KEY_TTS_ENGINE_TYPE] = settings.ttsEngineType.name
         prefs[KEY_TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage.orEmpty()
         prefs[KEY_TTS_GEMINI_MODEL] =
@@ -1110,6 +1115,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_READER_BOTTOM_BAR_ITEMS = stringPreferencesKey("reader_bottom_bar_items")
         private val KEY_READER_TOP_BAR_ITEMS = stringPreferencesKey("reader_top_bar_items")
         private val KEY_READER_MENU_ORDER = stringPreferencesKey("reader_menu_order")
+        private val KEY_READER_HIDDEN_CONTROLS = stringPreferencesKey("reader_hidden_controls")
         private val KEY_TTS_ENGINE_TYPE = stringPreferencesKey("tts_engine_type")
         private val KEY_TTS_ENGINE_PACKAGE = stringPreferencesKey("tts_engine_package")
         private val KEY_TTS_GEMINI_MODEL = stringPreferencesKey("tts_gemini_model")

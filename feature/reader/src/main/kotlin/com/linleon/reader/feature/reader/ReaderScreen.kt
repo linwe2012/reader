@@ -753,14 +753,15 @@ fun ReaderScreen(
         }
 
     val topControls =
-        remember(state.settings.readerTopBarItems, isPlainTextBook) {
+        remember(state.settings.readerTopBarItems, state.settings.readerHiddenControls, isPlainTextBook) {
             state.settings.readerTopBarItems
                 .mapNotNull(ReaderControlItem::fromId)
-                .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isPlainTextBook) }
+                .filter { it.id !in state.settings.readerHiddenControls && (!it.textBookOnly || isPlainTextBook) }
         }
     val bottomControls =
         remember(
             state.settings.readerBottomBarItems,
+            state.settings.readerHiddenControls,
             state.settings.showReaderBottomTabBar,
             isPlainTextBook,
         ) {
@@ -769,7 +770,7 @@ fun ReaderScreen(
             } else {
                 state.settings.readerBottomBarItems
                     .mapNotNull(ReaderControlItem::fromId)
-                    .filter { it !in HIDDEN_CONTROL_ITEMS && (!it.textBookOnly || isPlainTextBook) }
+                    .filter { it.id !in state.settings.readerHiddenControls && (!it.textBookOnly || isPlainTextBook) }
             }
         }
     val activeReplacementRules =
@@ -785,6 +786,7 @@ fun ReaderScreen(
             bottomControls,
             state.settings.readerMenuOrder,
             state.settings.readerBottomBarItems,
+            state.settings.readerHiddenControls,
             isPlainTextBook,
         ) {
             resolveOverflowControls(
@@ -1259,7 +1261,7 @@ fun ReaderScreen(
             ReaderControlItem.LOOKUP -> callbacks.onOpenLookup("")
             ReaderControlItem.BOOKMARK -> callbacks.onToggleBookmark()
             ReaderControlItem.COLLECTIONS -> callbacks.onSetCollectionsVisible(true)
-            ReaderControlItem.FOCUS -> Unit
+            ReaderControlItem.FOCUS -> callbacks.onSetFocusMode(!state.focusModeEnabled)
             ReaderControlItem.HEADINGS -> callbacks.onSetHeadingRulesVisible(true)
             ReaderControlItem.AUTO_SCROLL -> toggleAutoScroll()
         }

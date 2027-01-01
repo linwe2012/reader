@@ -460,6 +460,7 @@ data class ReaderSettings(
     val readerBottomBarItems: List<String> = DEFAULT_READER_BOTTOM_BAR_ITEMS,
     val readerTopBarItems: List<String> = DEFAULT_READER_TOP_BAR_ITEMS,
     val readerMenuOrder: List<String> = emptyList(),
+    val readerHiddenControls: Set<String> = DEFAULT_READER_HIDDEN_CONTROLS,
     val ttsEngineType: TtsEngineType = TtsEngineType.ANDROID_TTS,
     val ttsEnginePackage: String? = null,
     val ttsGeminiModel: String = TtsCloudConfig.DEFAULT_GEMINI_MODEL,
@@ -1186,6 +1187,7 @@ data class ReaderSettings(
             listOf("chapters", "style", "lighting", "voice")
         val DEFAULT_READER_TOP_BAR_ITEMS: List<String> =
             listOf("search", "bookmark")
+        val DEFAULT_READER_HIDDEN_CONTROLS: Set<String> = emptySet()
         val DEFAULT_CURATED_FONTS: List<String> =
             listOf("System Serif", "System Sans", "Literata", "Monospace")
         const val MIN_FONT_SCALE = 0.6f

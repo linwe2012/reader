@@ -47,21 +47,21 @@ class ReaderControlsLayoutTest {
     }
 
     @Test
-    fun lookupAndHeadingsAreHiddenFromOverflowAndMenuControls() {
-        val settings =
-            ReaderSettings(
-                showReaderBottomTabBar = false,
-                readerBottomBarItems = listOf("lookup", "headings", "chapters"),
-                readerMenuOrder = listOf("lookup", "headings", "search"),
-            )
-        val menuIds = resolveMenuOnlyControls(settings, isTextBook = true).map { it.id }
-        val overflowIds = resolveOverflowControls(settings, isTextBook = true).map { it.id }
-        assertEquals(false, "lookup" in menuIds)
-        assertEquals(false, "headings" in menuIds)
-        assertEquals(false, "lookup" in overflowIds)
-        assertEquals(false, "headings" in overflowIds)
+    fun allControlsVisibleByDefaultAndTrashHidesAndRestores() {
+        val defaults = ReaderSettings()
+        val menuIds = resolveMenuOnlyControls(defaults, isTextBook = true).map { it.id }
+        assertEquals(true, "lookup" in menuIds)
+        assertEquals(true, "headings" in menuIds)
+        assertEquals(true, "focus" in menuIds)
 
-        val unchanged = moveControlTo(settings, "lookup", ReaderControlPlacement.TOP, targetIndex = 0)
-        assertEquals(settings, unchanged)
+        val trashed = moveControlTo(defaults, "lookup", ReaderControlPlacement.HIDDEN)
+        assertEquals(true, "lookup" in trashed.readerHiddenControls)
+        assertEquals(false, "lookup" in resolveMenuOnlyControls(trashed, isTextBook = true).map { it.id })
+        assertEquals(false, "lookup" in resolveOverflowControls(trashed, isTextBook = true).map { it.id })
+        assertEquals(listOf("lookup"), resolveHiddenControls(trashed, isTextBook = true).map { it.id })
+
+        val restored = moveControlTo(trashed, "lookup", ReaderControlPlacement.TOP, targetIndex = 0)
+        assertEquals(false, "lookup" in restored.readerHiddenControls)
+        assertEquals("lookup", restored.readerTopBarItems.first())
     }
 }

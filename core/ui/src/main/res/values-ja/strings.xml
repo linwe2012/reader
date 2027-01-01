@@ -820,6 +820,9 @@
     <string name="reader_layout_location">配置場所</string>
     <string name="reader_layout_earlier">前へ</string>
     <string name="reader_layout_later">後ろへ</string>
+    <string name="reader_layout_hidden">非表示</string>
+    <string name="reader_layout_drop_trash">ここへドラッグして非表示</string>
+    <string name="reader_layout_trash_hint">非表示（戻して再表示）</string>
     <string name="gesture_mode_horizontal">横スクロール</string>
     <string name="gesture_mode_vertical">縦スクロール</string>
     <string name="gesture_vertical_inherit_hint">縦スクロールをカスタマイズするまで横設定を使用します。</string>
