@@ -62,10 +62,12 @@ import com.composables.icons.lucide.KeyRound
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Trash2
+import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
+import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.localizedDescription
@@ -89,6 +91,7 @@ private enum class AiConfigTab {
  * Quiet Reader settings screen for managing local on-device AI backends (System AI / AICore,
  * downloadable or imported LiteRT-LM models) and remote OpenAI-compatible API endpoints.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocalAiSettingsScreen(
@@ -279,8 +282,8 @@ fun LocalAiSettingsScreen(
                 )
             }
 
-            QuietSegmentedControl(
-                items =
+            QuietUnderlineTabs(
+                labels =
                     listOf(
                         stringResource(UiR.string.ai_tab_local),
                         stringResource(UiR.string.ai_tab_remote),
@@ -319,16 +322,24 @@ fun LocalAiSettingsScreen(
                             ?.displayName
                             .orEmpty()
                     }
-                QuietSegmentedControl(
-                    items =
-                        listOf(
-                            stringResource(UiR.string.ai_filter_translation_all_tasks),
-                            stringResource(UiR.string.ai_filter_all_models),
-                        ),
-                    selectedIndex = if (filterTranslationCapable) 0 else 1,
-                    onSelect = { idx -> filterTranslationCapable = idx == 0 },
-                    chrome = chrome,
-                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    QuietChoicePill(
+                        label = stringResource(UiR.string.ai_filter_translation_all_tasks),
+                        selected = filterTranslationCapable,
+                        onClick = { filterTranslationCapable = true },
+                        chrome = chrome,
+                    )
+                    QuietChoicePill(
+                        label = stringResource(UiR.string.ai_filter_all_models),
+                        selected = !filterTranslationCapable,
+                        onClick = { filterTranslationCapable = false },
+                        chrome = chrome,
+                    )
+                }
                 Text(
                     text = stringResource(UiR.string.ai_device_ram_recommended, totalRamGb, recommendedName),
                     style = MaterialTheme.typography.bodySmall,

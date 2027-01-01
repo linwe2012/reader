@@ -455,7 +455,7 @@
     <string name="ai_system_status">系统 AI 状态：%1$s</string>
     <string name="ai_system_not_supported_title">不支持系统 AI</string>
     <string name="ai_system_unavailable_warn">此设备已禁用或不支持系统 AI（%1$s）。选择它将无法工作，请改用自动或 LiteRT-LM。</string>
-    <string name="ai_how_engines_work">引擎工作原理</string>
+    <string name="ai_how_engines_work">关于引擎</string>
     <string name="ai_system_ai_desc">Android 在受支持设备上提供的内置 AI 服务（无需在本应用下载模型）。当系统禁用或不支持时不可用。</string>
     <string name="ai_litert_desc">非系统提供的 AI 服务。LiteRT-LM 是内置于阅读器的 Google 开源端侧大语言模型运行时，可运行下载或导入到应用存储中的 .litertlm 模型文件，即使禁用系统 AI 也能离线工作。</string>
     <string name="ai_downloadable_models">可下载模型</string>

@@ -449,7 +449,7 @@
     <string name="ai_system_status">システム AI 状態：%1$s</string>
     <string name="ai_system_not_supported_title">システム AI は非対応です</string>
     <string name="ai_system_unavailable_warn">この端末ではシステム AI が無効または非対応です（%1$s）。選択しても動作しないため、自動または LiteRT-LM に切り替えてください。</string>
-    <string name="ai_how_engines_work">エンジンの仕組み</string>
+    <string name="ai_how_engines_work">エンジンについて</string>
     <string name="ai_system_ai_desc">対応端末で Android が提供する内蔵 AI サービス（アプリ内でのモデルダウンロード不要）。OS で無効または非対応の場合は利用できません。</string>
     <string name="ai_litert_desc">システム提供のサービスではありません。LiteRT-LM は Reader に内蔵された Google のオープンソース端末内 LLM ランタイムです。ローカルの .litertlm モデルを実行し、システム AI が無効でもオフライン動作します。</string>
     <string name="ai_downloadable_models">ダウンロード可能なモデル</string>

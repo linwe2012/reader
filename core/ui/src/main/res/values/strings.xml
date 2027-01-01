@@ -465,7 +465,7 @@
     <string name="ai_system_status">System AI status: %1$s</string>
     <string name="ai_system_not_supported_title">System AI is not supported</string>
     <string name="ai_system_unavailable_warn">System AI is disabled or unsupported on this device (%1$s). Selecting it won\'t work — switch to Auto or LiteRT-LM instead.</string>
-    <string name="ai_how_engines_work">How engines work</string>
+    <string name="ai_how_engines_work">About engine</string>
     <string name="ai_system_ai_desc">Built-in AI service provided by Android on supported devices (no model download in this app). It is unavailable when disabled or unsupported by the OS.</string>
     <string name="ai_litert_desc">Not a system-provided AI service. LiteRT-LM is Google\'s open-source on-device LLM runtime bundled inside Reader. It runs .litertlm model files that you download or import locally into app storage, so it works offline even when System AI is disabled.</string>
     <string name="ai_downloadable_models">Downloadable models</string>

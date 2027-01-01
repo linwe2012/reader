@@ -455,7 +455,7 @@
     <string name="ai_system_status">Estado de IA del sistema: %1$s</string>
     <string name="ai_system_not_supported_title">La IA del sistema no es compatible</string>
     <string name="ai_system_unavailable_warn">La IA del sistema está desactivada o no es compatible en este dispositivo (%1$s). Seleccionarla no funcionará; cambia a Auto o LiteRT-LM.</string>
-    <string name="ai_how_engines_work">Cómo funcionan los motores</string>
+    <string name="ai_how_engines_work">Acerca del motor</string>
     <string name="ai_system_ai_desc">Servicio de IA integrado en Android en dispositivos compatibles (sin descargar modelos en la app). No está disponible si el sistema lo desactiva.</string>
     <string name="ai_litert_desc">No es un servicio del sistema. LiteRT-LM es el entorno de ejecución LLM local de código abierto de Google integrado en Reader. Ejecuta archivos .litertlm descargados o importados localmente sin conexión.</string>
     <string name="ai_downloadable_models">Modelos descargables</string>

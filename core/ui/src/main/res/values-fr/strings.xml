@@ -455,7 +455,7 @@
     <string name="ai_system_status">État de l\'IA système : %1$s</string>
     <string name="ai_system_not_supported_title">L\'IA système n\'est pas prise en charge</string>
     <string name="ai_system_unavailable_warn">L\'IA système est désactivée ou non prise en charge sur cet appareil (%1$s). Choisissez Auto ou LiteRT-LM à la place.</string>
-    <string name="ai_how_engines_work">Fonctionnement des moteurs</string>
+    <string name="ai_how_engines_work">À propos du moteur</string>
     <string name="ai_system_ai_desc">Service IA intégré fourni par Android sur les appareils compatibles (sans téléchargement de modèle). Indisponible s\'il est désactivé ou non pris en charge.</string>
     <string name="ai_litert_desc">Ce n\'est pas un service système. LiteRT-LM est le moteur LLM local open-source de Google intégré à Reader. Il exécute les fichiers .litertlm téléchargés ou importés hors ligne, même sans IA système.</string>
     <string name="ai_downloadable_models">Modèles téléchargeables</string>
