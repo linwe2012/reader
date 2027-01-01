@@ -2792,7 +2792,24 @@ internal fun FooterStatusBarBuilder(
                 }
             },
             FooterSlot("page", stringResource(UiR.string.reader_footer_page), settings.showFooterPageNumber) { v ->
-                onUpdateSettings { it.copy(showFooterPageNumber = v) }
+                onUpdateSettings {
+                    it.copy(
+                        showFooterPageNumber = v,
+                        showFooterChapterPageNumber = if (v) false else it.showFooterChapterPageNumber,
+                    )
+                }
+            },
+            FooterSlot(
+                "chapter_page",
+                stringResource(UiR.string.reader_footer_chapter_page),
+                settings.showFooterChapterPageNumber,
+            ) { v ->
+                onUpdateSettings {
+                    it.copy(
+                        showFooterChapterPageNumber = v,
+                        showFooterPageNumber = if (v) false else it.showFooterPageNumber,
+                    )
+                }
             },
             FooterSlot("progress_bar", stringResource(UiR.string.reader_footer_bar), settings.showFooterProgressBar) { v ->
                 onUpdateSettings {
@@ -2840,6 +2857,7 @@ internal fun FooterStatusBarBuilder(
     val traySlots = slots.filterNot { it.active }
     val hasRightMetrics =
         settings.showFooterPageNumber ||
+        settings.showFooterChapterPageNumber ||
             settings.showFooterProgress ||
             settings.showFooterChapterProgress ||
             settings.showFooterBattery ||

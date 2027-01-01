@@ -167,4 +167,43 @@ class FooterPageLabelStateTest {
             assertFalse(lastSlice.continuesOnNextPage)
             assertEquals("", lastSlice.continuationPreview)
         }
+
+    @Test
+    fun chapterPagePreferenceAlwaysShowsChapterCountWithoutProgressRing() {
+        val complete =
+            BookPageIndexState
+                .empty("k", totalChapters = 2)
+                .withChapter(ChapterPageSummary(0, pageCount = 4))
+                .withChapter(ChapterPageSummary(1, pageCount = 5))
+
+        val chapterMode =
+            resolvePagedFooterPageState(
+                pageIndex = 2,
+                pageCount = 5,
+                textWindow = null,
+                pageIndexState = complete,
+                currentChapterIndex = 1,
+                chapterLocalPageIndex = 2,
+                isIndexingRunning = true,
+                currentChapterPageCount = 5,
+                preferChapterPageNumber = true,
+            )
+        assertEquals("3 / 5", chapterMode.label)
+        assertEquals(PageIndexIndicator.NONE, chapterMode.indicator)
+
+        val bookMode =
+            resolvePagedFooterPageState(
+                pageIndex = 2,
+                pageCount = 5,
+                textWindow = null,
+                pageIndexState = complete,
+                currentChapterIndex = 1,
+                chapterLocalPageIndex = 2,
+                isIndexingRunning = false,
+                currentChapterPageCount = 5,
+                preferChapterPageNumber = false,
+            )
+        assertEquals("7 / 9", bookMode.label)
+        assertEquals(PageIndexIndicator.NONE, bookMode.indicator)
+    }
 }

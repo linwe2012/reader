@@ -846,12 +846,24 @@ class ReaderViewModel(
             if (indexedResult != null) {
                 indexedResult
                     .onSuccess { (session, window) ->
+                        stopBackgroundPaginator()
+                        activeNativeIrSession?.close()
+                        activeNativeIrSession = null
                         activeTextSession?.close()
                         activeTextSession = session
                         openedLocalPath = book.localFilePath
                         val locator = session.resolveTextLocator(window, restoredLocator, session.progressLine(savedProgress))
                         val corrected = locator !== restoredLocator
                         val tocItems = session.index.toTocItems()
+                        val initLine =
+                            locator
+                                ?.href
+                                ?.takeIf { it.startsWith(LINE_HREF_PREFIX) }
+                                ?.removePrefix(LINE_HREF_PREFIX)
+                                ?.toIntOrNull()
+                                ?: session.progressLine(savedProgress)
+                        val initChunk = session.index.findChunkForLine(initLine)
+                        val initChunkStartLine = session.index.chunkStartLines.getOrElse(initChunk) { 0 }
                         _uiState.update {
                             it.copy(
                                 book = if (keepObservedBook) it.book else book,
@@ -861,6 +873,8 @@ class ReaderViewModel(
                                 detectedTextCharset = session.index.charsetName,
                                 analyzedTextBook = window.analyzedBook,
                                 textWindow = window,
+                                currentChapterIndex = initChunk,
+                                currentChapterStartLine = initChunkStartLine,
                                 headingRuleConfig = savedConfig,
                                 tocItems = tocItems,
                                 showNoChaptersPrompt = false,
@@ -869,6 +883,7 @@ class ReaderViewModel(
                                 currentProgression = (if (corrected) locator?.progression else savedProgress?.progression) ?: 0.0,
                             )
                         }
+                        syncBackgroundPaginatorForText(session)
                         if (persistedConfig == null && savedConfig.detectionMode == HeadingDetectionMode.AUTO) {
                             launchAutoAiPatternExtraction(book, savedConfig)
                         }
@@ -2243,8 +2258,13 @@ class ReaderViewModel(
         val prev = latestPaginationGeometry
         latestPaginationGeometry = geometry
         if (prev == geometry && chapterPaginator != null) return
-        val session = activeNativeIrSession ?: return
-        syncBackgroundPaginator(session)
+        activeNativeIrSession?.let {
+            syncBackgroundPaginator(it)
+            return
+        }
+        activeTextSession?.let {
+            syncBackgroundPaginatorForText(it)
+        }
     }
 
     fun setBackgroundPaginationYield(yielding: Boolean) {
@@ -2263,10 +2283,34 @@ class ReaderViewModel(
     }
 
     private fun syncBackgroundPaginator(session: NativeBookIrSession) {
+        syncBackgroundPaginatorCore(
+            totalChapters = session.chapterCount,
+            loadUnitBlocks = { chIdx ->
+                val currentSession = activeNativeIrSession ?: return@syncBackgroundPaginatorCore null
+                if (currentSession !== session) return@syncBackgroundPaginatorCore null
+                currentSession.loadSingleChapterForPagination(chIdx)
+            },
+        )
+    }
+
+    private fun syncBackgroundPaginatorForText(session: IndexedTextBookSession) {
+        syncBackgroundPaginatorCore(
+            totalChapters = session.index.chunkCount,
+            loadUnitBlocks = { chunkIdx ->
+                val currentSession = activeTextSession ?: return@syncBackgroundPaginatorCore null
+                if (currentSession !== session) return@syncBackgroundPaginatorCore null
+                currentSession.readSingleChunkBlocks(chunkIdx)
+            },
+        )
+    }
+
+    private fun syncBackgroundPaginatorCore(
+        totalChapters: Int,
+        loadUnitBlocks: suspend (Int) -> List<TextBlock>?,
+    ) {
         val geometry = latestPaginationGeometry ?: return
         val book = _uiState.value.book ?: return
         val settings = _uiState.value.settings
-        val totalChapters = session.chapterCount
         if (totalChapters <= 0 || settings.readingMode != ReadingMode.PAGINATED_HORIZONTAL) {
             stopBackgroundPaginator()
             _uiState.update { it.copy(pageIndexState = null) }
@@ -2327,10 +2371,8 @@ class ReaderViewModel(
                     BackgroundChapterPaginator(
                         cache = pageIndexCache,
                         paginateChapter = { chIdx, onChapterProgress ->
-                            val currentSession = activeNativeIrSession ?: return@BackgroundChapterPaginator null
-                            if (currentSession !== session) return@BackgroundChapterPaginator null
                             val activeMetrics = latestBackgroundMetrics ?: return@BackgroundChapterPaginator null
-                            val blocks = currentSession.loadSingleChapterForPagination(chIdx) ?: return@BackgroundChapterPaginator null
+                            val blocks = loadUnitBlocks(chIdx) ?: return@BackgroundChapterPaginator null
                             paginateChapterForIndex(chIdx, blocks, activeMetrics, onProgress = onChapterProgress)
                         },
                         isYieldRequested = { paginationYieldFlag.get() },
@@ -2390,8 +2432,17 @@ class ReaderViewModel(
         val safeStart = minOf(startLine, endLine)
         val safeEnd = maxOf(startLine, endLine)
         val irSession = activeNativeIrSession
-        val resolvedChapter = irSession?.findChapterForLine(safeStart)
-        val resolvedStartLine = resolvedChapter?.let { irSession.chapterStartLine(it) }
+        val txtSession = activeTextSession
+        val resolvedChapter =
+            irSession?.findChapterForLine(safeStart)
+                ?: txtSession?.index?.findChunkForLine(safeStart)
+        val resolvedStartLine =
+            when {
+                irSession != null && resolvedChapter != null -> irSession.chapterStartLine(resolvedChapter)
+                txtSession != null && resolvedChapter != null ->
+                    txtSession.index.chunkStartLines.getOrElse(resolvedChapter) { 0 }
+                else -> null
+            }
         if (resolvedChapter != null) {
             chapterPaginator?.setPriorityChapter(resolvedChapter)
         }

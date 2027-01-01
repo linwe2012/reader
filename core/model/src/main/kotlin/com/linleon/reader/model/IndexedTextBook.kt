@@ -1135,10 +1135,24 @@ class IndexedTextBookSession(
     private val windowRadiusChunks: Int = DEFAULT_WINDOW_RADIUS,
     private val maxWindowChunks: Int = DEFAULT_MAX_WINDOW_CHUNKS,
 ) : Closeable {
+    private val sourceLock = Any()
+
     fun openWindowForChunk(centerChunk: Int): TextBookWindow {
         val start = (centerChunk - windowRadiusChunks).coerceAtLeast(0)
         val end = (centerChunk + windowRadiusChunks).coerceAtMost((index.chunkCount - 1).coerceAtLeast(0))
-        return TextBookIndexer.readWindow(source, index, start, end, format)
+        return synchronized(sourceLock) {
+            TextBookIndexer.readWindow(source, index, start, end, format)
+        }
+    }
+
+    /** Loads a single chunk's [TextBlock] list safely for background whole-book pagination. */
+    fun readSingleChunkBlocks(chunkIndex: Int): List<TextBlock>? {
+        if (chunkIndex !in 0 until index.chunkCount) return null
+        val window =
+            synchronized(sourceLock) {
+                TextBookIndexer.readWindow(source, index, chunkIndex, chunkIndex, format)
+            }
+        return window.analyzedBook.blocks
     }
 
     fun openWindowForLine(lineIndex: Int): TextBookWindow {
@@ -1166,7 +1180,7 @@ class IndexedTextBookSession(
                     current.startChunk,
                     (newEnd - maxWindowChunks + 1).coerceAtLeast(0),
                 ).coerceAtMost(anchorChunk)
-            TextBookIndexer.readWindow(source, index, newStart, newEnd, format)
+            synchronized(sourceLock) { TextBookIndexer.readWindow(source, index, newStart, newEnd, format) }
         } else {
             val newStart = (current.startChunk - 2).coerceAtLeast(0)
             val newEnd =
@@ -1174,7 +1188,7 @@ class IndexedTextBookSession(
                     current.endChunkInclusive,
                     (newStart + maxWindowChunks - 1).coerceAtMost(maxIdx),
                 ).coerceAtLeast(anchorChunk)
-            TextBookIndexer.readWindow(source, index, newStart, newEnd, format)
+            synchronized(sourceLock) { TextBookIndexer.readWindow(source, index, newStart, newEnd, format) }
         }
     }
 
@@ -1194,7 +1208,7 @@ class IndexedTextBookSession(
         )
 
     override fun close() {
-        source.close()
+        synchronized(sourceLock) { source.close() }
     }
 
     companion object {

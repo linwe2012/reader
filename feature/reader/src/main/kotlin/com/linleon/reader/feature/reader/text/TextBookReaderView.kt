@@ -550,7 +550,20 @@ internal fun resolvePagedFooterPageState(
     chapterLocalPageIndex: Int,
     isIndexingRunning: Boolean = true,
     currentChapterPageCount: Int = 0,
+    preferChapterPageNumber: Boolean = false,
 ): FooterPageLabelState {
+    val safeLocal = chapterLocalPageIndex.coerceAtLeast(0)
+    if (preferChapterPageNumber) {
+        val chapterTotal =
+            pageIndexState?.chapterPageCount(currentChapterIndex)
+                ?: currentChapterPageCount.takeIf { it > 0 }
+                ?: pageCount.coerceAtLeast(1)
+        return FooterPageLabelState(
+            label = "${(safeLocal + 1).coerceAtMost(chapterTotal)} / $chapterTotal",
+            indicator = PageIndexIndicator.NONE,
+            indexProgress = 1f,
+        )
+    }
     if (pageIndexState == null || pageIndexState.totalChapters <= 0) {
         return FooterPageLabelState(
             label = pagedTextPageLabel(pageIndex, pageCount, textWindow),
@@ -558,7 +571,6 @@ internal fun resolvePagedFooterPageState(
             indexProgress = 1f,
         )
     }
-    val safeLocal = chapterLocalPageIndex.coerceAtLeast(0)
     val showRing = !pageIndexState.isComplete && isIndexingRunning
     val indicator = if (showRing) PageIndexIndicator.CIRCULAR_PROGRESS else PageIndexIndicator.NONE
     if (pageIndexState.isComplete) {
@@ -2379,6 +2391,8 @@ fun TextBookReaderView(
                             } else {
                                 pages.size
                             }
+                        val showAnyPageNumber =
+                            settings.showFooterPageNumber || settings.showFooterChapterPageNumber
                         val footerPageState =
                             resolvePagedFooterPageState(
                                 pageIndex = activePageIdx,
@@ -2389,11 +2403,12 @@ fun TextBookReaderView(
                                 chapterLocalPageIndex = computedLocalPageIdx,
                                 isIndexingRunning = isBackgroundPaginationRunning,
                                 currentChapterPageCount = computedChapterPageCount,
+                                preferChapterPageNumber = settings.showFooterChapterPageNumber,
                             )
                         val footerRight =
                             buildFooterMetricText(
                                 showProgress = showAnyProgress,
-                                showPageNumber = settings.showFooterPageNumber,
+                                showPageNumber = showAnyPageNumber,
                                 progression = metricProgression,
                                 pageOrLineLabel = footerPageState.label,
                                 clockLabel = clockLabel,
@@ -2407,7 +2422,7 @@ fun TextBookReaderView(
                             showSeparator = settings.showFooterSeparator,
                             progression = barProgression,
                             pageIndexIndicator =
-                                if (settings.showFooterPageNumber) {
+                                if (showAnyPageNumber) {
                                     footerPageState.indicator
                                 } else {
                                     PageIndexIndicator.NONE

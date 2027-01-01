@@ -610,6 +610,7 @@ class RoomAppDataBackupManager(
             .put("showFooterProgress", s.showFooterProgress)
             .put("showFooterChapterProgress", s.showFooterChapterProgress)
             .put("showFooterPageNumber", s.showFooterPageNumber)
+            .put("showFooterChapterPageNumber", s.showFooterChapterPageNumber)
             .put("showFooterProgressBar", s.showFooterProgressBar)
             .put("showFooterChapterProgressBar", s.showFooterChapterProgressBar)
             .put("showFooterBattery", s.showFooterBattery)
@@ -1086,7 +1087,14 @@ class RoomAppDataBackupManager(
                 },
             showFooterChapterProgress =
                 o.optBoolean("showFooterChapterProgress", base.showFooterChapterProgress),
-            showFooterPageNumber = o.optBoolean("showFooterPageNumber", base.showFooterPageNumber),
+            showFooterPageNumber =
+                if (o.optBoolean("showFooterChapterPageNumber", base.showFooterChapterPageNumber)) {
+                    false
+                } else {
+                    o.optBoolean("showFooterPageNumber", base.showFooterPageNumber)
+                },
+            showFooterChapterPageNumber =
+                o.optBoolean("showFooterChapterPageNumber", base.showFooterChapterPageNumber),
             showFooterProgressBar =
                 if (o.optBoolean("showFooterChapterProgressBar", base.showFooterChapterProgressBar)) {
                     false

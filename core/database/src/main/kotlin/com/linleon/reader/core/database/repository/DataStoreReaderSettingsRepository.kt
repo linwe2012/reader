@@ -597,7 +597,14 @@ class DataStoreReaderSettingsRepository(
                 },
             showFooterChapterProgress =
                 prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS] ?: defaults.showFooterChapterProgress,
-            showFooterPageNumber = prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber,
+            showFooterPageNumber =
+                if (prefs[KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER] == true) {
+                    false
+                } else {
+                    prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] ?: defaults.showFooterPageNumber
+                },
+            showFooterChapterPageNumber =
+                prefs[KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER] ?: defaults.showFooterChapterPageNumber,
             showFooterProgressBar =
                 if (prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR] == true) {
                     false
@@ -939,7 +946,8 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_SHOW_FOOTER_CHAPTER] = settings.showFooterChapter
         prefs[KEY_SHOW_FOOTER_PROGRESS] = settings.showFooterProgress && !settings.showFooterChapterProgress
         prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS] = settings.showFooterChapterProgress
-        prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber
+        prefs[KEY_SHOW_FOOTER_PAGE_NUMBER] = settings.showFooterPageNumber && !settings.showFooterChapterPageNumber
+        prefs[KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER] = settings.showFooterChapterPageNumber
         prefs[KEY_SHOW_FOOTER_PROGRESS_BAR] = settings.showFooterProgressBar && !settings.showFooterChapterProgressBar
         prefs[KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR] = settings.showFooterChapterProgressBar
         prefs[KEY_SHOW_FOOTER_BATTERY] = settings.showFooterBattery
@@ -1191,6 +1199,7 @@ class DataStoreReaderSettingsRepository(
         private val KEY_SHOW_FOOTER_PROGRESS = booleanPreferencesKey("show_footer_progress")
         private val KEY_SHOW_FOOTER_CHAPTER_PROGRESS = booleanPreferencesKey("show_footer_chapter_progress")
         private val KEY_SHOW_FOOTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_page_number")
+        private val KEY_SHOW_FOOTER_CHAPTER_PAGE_NUMBER = booleanPreferencesKey("show_footer_chapter_page_number")
         private val KEY_SHOW_FOOTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_progress_bar")
         private val KEY_SHOW_FOOTER_CHAPTER_PROGRESS_BAR = booleanPreferencesKey("show_footer_chapter_progress_bar")
         private val KEY_SHOW_FOOTER_BATTERY = booleanPreferencesKey("show_footer_battery")

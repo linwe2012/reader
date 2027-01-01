@@ -358,7 +358,9 @@ private fun MiniSampleReaderPreview(
                         if (settings.showFooterProgress || settings.showFooterChapterProgress) {
                             add(if (settings.showFooterChapterProgress) "64%" else progressPercentLabel)
                         }
-                        if (settings.showFooterPageNumber) add(pageCounterLabel)
+                        if (settings.showFooterPageNumber || settings.showFooterChapterPageNumber) {
+                            add(if (settings.showFooterChapterPageNumber) "4 / 12" else pageCounterLabel)
+                        }
                     }
                 Column(
                     modifier =
