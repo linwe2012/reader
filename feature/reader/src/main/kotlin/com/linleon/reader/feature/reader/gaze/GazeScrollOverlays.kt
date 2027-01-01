@@ -1,5 +1,7 @@
 package com.linleon.reader.feature.reader.gaze
 
+import com.linleon.reader.core.ui.components.QuietAlertDialog
+
 import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -29,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -563,7 +564,8 @@ internal fun GazeControlSheet(
 
     if (showAddPositionDialog) {
         var nameInput by remember { mutableStateOf(suggestedNames.firstOrNull().orEmpty()) }
-        AlertDialog(
+        QuietAlertDialog(
+            chrome = chrome,
             onDismissRequest = { showAddPositionDialog = false },
             title = { Text(text = stringResource(UiR.string.gaze_profile_add_title)) },
             text = {
@@ -612,7 +614,8 @@ internal fun GazeControlSheet(
     val targetRename = renamingProfile
     if (targetRename != null) {
         var renameInput by remember(targetRename.id) { mutableStateOf(targetRename.label) }
-        AlertDialog(
+        QuietAlertDialog(
+            chrome = chrome,
             onDismissRequest = { renamingProfile = null },
             title = { Text(text = stringResource(UiR.string.gaze_profile_rename_title)) },
             text = {
