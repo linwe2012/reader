@@ -14,10 +14,15 @@ import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
 import com.linleon.reader.feature.reader.ir.NativeBookIrSession
 import com.linleon.reader.feature.reader.ir.NativeIrOpenOutcome
+import com.linleon.reader.feature.reader.pagination.BackgroundChapterPaginator
+import com.linleon.reader.feature.reader.pagination.ChapterPageIndexCache
+import com.linleon.reader.feature.reader.pagination.PaginationGeometry
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.feature.reader.text.PageMetrics
 import com.linleon.reader.feature.reader.text.TextPageRange
+import com.linleon.reader.feature.reader.text.paginateChapterForIndex
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Book
 import com.linleon.reader.model.BookCollection
@@ -25,7 +30,9 @@ import com.linleon.reader.model.BookDownloadManager
 import com.linleon.reader.model.BookFormat
 import com.linleon.reader.model.BookId
 import com.linleon.reader.model.BookMetadataOverride
+import com.linleon.reader.model.BookPageIndexState
 import com.linleon.reader.model.BookRenderEngineMode
+import com.linleon.reader.model.PaginationLayoutKey
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkRepository
@@ -131,6 +138,9 @@ data class ReaderUiState(
     val isConvertingToUtf8: Boolean = false,
     val analyzedTextBook: AnalyzedTextBook? = null,
     val textWindow: TextBookWindow? = null,
+    val pageIndexState: BookPageIndexState? = null,
+    val currentChapterIndex: Int = 0,
+    val currentChapterStartLine: Int = -1,
     val comicArchivePath: String? = null,
     val comicPages: List<String> = emptyList(),
     val comicLoadFailed: Boolean = false,
@@ -301,6 +311,17 @@ class ReaderViewModel(
     private var activeSearchCursorId: Long = 0L
     private var activeTextSession: IndexedTextBookSession? = null
     private var activeNativeIrSession: NativeBookIrSession? = null
+    private val pageIndexCache: ChapterPageIndexCache? by lazy {
+        appContext?.cacheDir?.let { ChapterPageIndexCache(java.io.File(it, "page_index")) }
+    }
+    private val paginationYieldFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var chapterPaginator: BackgroundChapterPaginator? = null
+    private var pageIndexCollectJob: Job? = null
+    @Volatile
+    private var latestPaginationGeometry: PaginationGeometry? = null
+
+    @Volatile
+    private var latestBackgroundMetrics: PageMetrics? = null
     private var embeddedFontsJob: Job? = null
     private val progressWriteMutex = Mutex()
     private val headingChangeMutex = Mutex()
@@ -548,6 +569,7 @@ class ReaderViewModel(
                     when (outcome) {
                         is NativeIrOpenOutcome.Ready -> {
                             embeddedFontsJob?.cancel()
+                            stopBackgroundPaginator()
                             activeNativeIrSession?.close()
                             activeNativeIrSession = outcome.session
                             activeTextSession?.close()
@@ -580,6 +602,17 @@ class ReaderViewModel(
                                 )
                             }
                             val openedSession = outcome.session
+                            val initChapter =
+                                effectiveLocator?.position?.let { openedSession.findChapterForLine(it) }
+                                    ?: outcome.initialWindow.startChunk
+                            val initStartLine = openedSession.chapterStartLine(initChapter)
+                            _uiState.update {
+                                it.copy(
+                                    currentChapterIndex = initChapter,
+                                    currentChapterStartLine = initStartLine,
+                                )
+                            }
+                            syncBackgroundPaginator(openedSession)
                             embeddedFontsJob =
                                 viewModelScope.launch {
                                     val fonts = openedSession.loadEmbeddedFontFamilies()
@@ -614,6 +647,7 @@ class ReaderViewModel(
                 .onSuccess { opened ->
                     ColdLaunchPerf.mark("readium_open_done", "ms=${ColdLaunchPerf.nowMs() - tReadium}")
                     embeddedFontsJob?.cancel()
+                    stopBackgroundPaginator()
                     activeNativeIrSession?.close()
                     activeNativeIrSession = null
                     openedLocalPath = book.localFilePath
@@ -1262,6 +1296,7 @@ class ReaderViewModel(
                 currentLoc?.takeUnless { it.href.startsWith(LINE_HREF_PREFIX) }
             }
         embeddedFontsJob?.cancel()
+        stopBackgroundPaginator()
         activeNativeIrSession?.close()
         activeNativeIrSession = null
         _uiState.update {
@@ -2198,17 +2233,143 @@ class ReaderViewModel(
         }
     }
 
+    fun updateBackgroundPaginationGeometry(geometry: PaginationGeometry) {
+        val prev = latestPaginationGeometry
+        latestPaginationGeometry = geometry
+        if (prev == geometry && chapterPaginator != null) return
+        val session = activeNativeIrSession ?: return
+        syncBackgroundPaginator(session)
+    }
+
+    fun setBackgroundPaginationYield(yielding: Boolean) {
+        paginationYieldFlag.set(yielding)
+    }
+
+    private fun stopBackgroundPaginator() {
+        pageIndexCollectJob?.cancel()
+        pageIndexCollectJob = null
+        chapterPaginator?.close()
+        chapterPaginator = null
+    }
+
+    private fun syncBackgroundPaginator(session: NativeBookIrSession) {
+        val geometry = latestPaginationGeometry ?: return
+        val book = _uiState.value.book ?: return
+        val settings = _uiState.value.settings
+        val totalChapters = session.chapterCount
+        if (totalChapters <= 0 || settings.readingMode != ReadingMode.PAGINATED_HORIZONTAL) {
+            stopBackgroundPaginator()
+            _uiState.update { it.copy(pageIndexState = null) }
+            return
+        }
+        val revision =
+            buildString {
+                append(book.id.value)
+                append(':')
+                append(book.checksumSha256 ?: book.fileSizeBytes)
+                append(':')
+                append(book.addedAtEpochMs)
+            }
+        val key =
+            PaginationLayoutKey(
+                bookRevision = revision,
+                widthPx = geometry.widthPx,
+                heightPx = geometry.heightPx,
+                fontFamily = settings.customFontId ?: settings.fontFamily,
+                fontSizeScaleX100 = kotlin.math.round(settings.sanitizedFontSizeScale * 100f).toInt(),
+                fontWeight = settings.sanitizedFontWeight,
+                lineHeightX100 = kotlin.math.round(settings.sanitizedLineHeight * 100f).toInt(),
+                paragraphSpacingX100 = kotlin.math.round(settings.sanitizedParagraphSpacingEm * 100f).toInt(),
+                letterSpacingX100 = kotlin.math.round(settings.sanitizedLetterSpacingEm * 100f).toInt(),
+                headingSizeScaleX100 = kotlin.math.round(settings.sanitizedHeadingSizeScale * 100f).toInt(),
+                headingBold = settings.headingBold,
+                publisherStyles = settings.publisherStyles,
+                densityX100 = kotlin.math.round(geometry.density * 100f).toInt(),
+                fontScaleX100 = kotlin.math.round(geometry.fontScale * 100f).toInt(),
+                localeTag = geometry.localeTag,
+                chineseScriptMode = settings.chineseScriptMode.name,
+                textAlignment = settings.textAlignment.name,
+                hyphenation = settings.hyphenation,
+                wrapCodeBlocks = settings.wrapCodeBlocks,
+            ).toCanonicalKey()
+        val metrics =
+            PageMetrics(
+                widthUnitsPerLine = geometry.widthUnitsPerLine,
+                usableHeightPx = geometry.usableHeightPx,
+                lineHeightPx = geometry.lineHeightPx,
+                paragraphGapPx = geometry.paragraphGapPx,
+                headingSizeScale = geometry.headingSizeScale,
+                chapterTitleTopMarginLines = geometry.chapterTitleTopMarginLines,
+                chapterTitleBottomMarginLines = geometry.chapterTitleBottomMarginLines,
+                baseFontSizeSp = geometry.baseFontSizeSp,
+                contentWidthPx = geometry.widthPx.toFloat(),
+                density = geometry.density,
+                respectPublisherStyles = geometry.respectPublisherStyles,
+            )
+        latestBackgroundMetrics = metrics
+        val priorityChapter = _uiState.value.currentChapterIndex.coerceIn(0, (totalChapters - 1).coerceAtLeast(0))
+        val existing = chapterPaginator
+        val paginator =
+            if (existing != null) {
+                existing
+            } else {
+                val created =
+                    BackgroundChapterPaginator(
+                        cache = pageIndexCache,
+                        paginateChapter = { chIdx ->
+                            val currentSession = activeNativeIrSession ?: return@BackgroundChapterPaginator null
+                            if (currentSession !== session) return@BackgroundChapterPaginator null
+                            val activeMetrics = latestBackgroundMetrics ?: return@BackgroundChapterPaginator null
+                            val blocks = currentSession.loadSingleChapterForPagination(chIdx) ?: return@BackgroundChapterPaginator null
+                            paginateChapterForIndex(chIdx, blocks, activeMetrics)
+                        },
+                        isYieldRequested = { paginationYieldFlag.get() },
+                    )
+                chapterPaginator = created
+                pageIndexCollectJob?.cancel()
+                pageIndexCollectJob =
+                    viewModelScope.launch {
+                        created.state.collect { idxState ->
+                            if (chapterPaginator === created) {
+                                _uiState.update { cur ->
+                                    if (cur.pageIndexState == idxState) cur else cur.copy(pageIndexState = idxState)
+                                }
+                            }
+                        }
+                    }
+                created
+            }
+        paginator.configure(key, totalChapters, priorityChapter)
+    }
+
     fun onVisibleLineRangeChanged(
         startLine: Int,
         endLine: Int,
     ) {
         val safeStart = minOf(startLine, endLine)
         val safeEnd = maxOf(startLine, endLine)
+        val irSession = activeNativeIrSession
+        val resolvedChapter = irSession?.findChapterForLine(safeStart)
+        val resolvedStartLine = resolvedChapter?.let { irSession.chapterStartLine(it) }
+        if (resolvedChapter != null) {
+            chapterPaginator?.setPriorityChapter(resolvedChapter)
+        }
         _uiState.update { cur ->
-            if (cur.visibleStartLine == safeStart && cur.visibleEndLine == safeEnd) {
+            val nextChapter = resolvedChapter ?: cur.currentChapterIndex
+            val nextChStart = resolvedStartLine ?: cur.currentChapterStartLine
+            if (cur.visibleStartLine == safeStart &&
+                cur.visibleEndLine == safeEnd &&
+                cur.currentChapterIndex == nextChapter &&
+                cur.currentChapterStartLine == nextChStart
+            ) {
                 cur
             } else {
-                cur.copy(visibleStartLine = safeStart, visibleEndLine = safeEnd)
+                cur.copy(
+                    visibleStartLine = safeStart,
+                    visibleEndLine = safeEnd,
+                    currentChapterIndex = nextChapter,
+                    currentChapterStartLine = nextChStart,
+                )
             }
         }
     }
@@ -3036,6 +3197,7 @@ class ReaderViewModel(
         flushProgressNow()
         activeTextSession?.close()
         activeTextSession = null
+        stopBackgroundPaginator()
         activeNativeIrSession?.clearSearchCursor()
         activeNativeIrSession?.close()
         activeNativeIrSession = null
@@ -3101,6 +3263,7 @@ class ReaderViewModel(
             if (!isIrEligible) return@launch
             val currentProg = _uiState.value.currentProgression
             val currentLoc = _uiState.value.currentLocator
+            stopBackgroundPaginator()
             activeNativeIrSession?.close()
             activeNativeIrSession = null
             _openedPublication.value = null
@@ -3129,6 +3292,7 @@ class ReaderViewModel(
             settingsRepository.update { it.copy(bookRenderEngineModes = it.bookRenderEngineModes + (bookId.value to mode)) }
             val currentProg = _uiState.value.currentProgression
             val currentLoc = _uiState.value.currentLocator
+            stopBackgroundPaginator()
             activeNativeIrSession?.close()
             activeNativeIrSession = null
             _openedPublication.value = null

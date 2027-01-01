@@ -761,6 +761,8 @@ fun TextBookReaderView(
     pageIndexState: com.linleon.reader.model.BookPageIndexState? = null,
     currentChapterIndex: Int = 0,
     chapterLocalPageIndex: Int = 0,
+    currentChapterStartLine: Int = -1,
+    onBackgroundPaginationGeometryChanged: ((com.linleon.reader.feature.reader.pagination.PaginationGeometry) -> Unit)? = null,
 ) {
     val stageHasSettled = remember { booleanArrayOf(isStageSettled) }
     SideEffect {
@@ -1418,6 +1420,40 @@ fun TextBookReaderView(
                                 respectPublisherStyles = settings.publisherStyles,
                             )
                         }
+
+                    val latestOnBgPaginationGeometry by rememberUpdatedState(onBackgroundPaginationGeometryChanged)
+                    val activeLocaleTag =
+                        androidx.compose.ui.platform.LocalConfiguration.current.locales
+                            .let { locales -> if (locales.isEmpty) "" else locales[0].toLanguageTag() }
+                    LaunchedEffect(
+                        metrics,
+                        contentWidthPx,
+                        pageContentHeightPx,
+                        density.fontScale,
+                        activeLocaleTag,
+                    ) {
+                        val cb = latestOnBgPaginationGeometry ?: return@LaunchedEffect
+                        if (contentWidthPx >= 120f && pageContentHeightPx >= 120f) {
+                            cb(
+                                com.linleon.reader.feature.reader.pagination.PaginationGeometry(
+                                    widthPx = contentWidthPx.toInt(),
+                                    heightPx = pageContentHeightPx.toInt(),
+                                    widthUnitsPerLine = metrics.widthUnitsPerLine,
+                                    usableHeightPx = metrics.usableHeightPx,
+                                    lineHeightPx = metrics.lineHeightPx,
+                                    paragraphGapPx = metrics.paragraphGapPx,
+                                    headingSizeScale = metrics.headingSizeScale,
+                                    chapterTitleTopMarginLines = metrics.chapterTitleTopMarginLines,
+                                    chapterTitleBottomMarginLines = metrics.chapterTitleBottomMarginLines,
+                                    baseFontSizeSp = metrics.baseFontSizeSp,
+                                    density = metrics.density,
+                                    fontScale = density.fontScale,
+                                    respectPublisherStyles = metrics.respectPublisherStyles,
+                                    localeTag = activeLocaleTag,
+                                ),
+                            )
+                        }
+                    }
 
                     var anchorLine by rememberSaveable(initialLocator?.href) {
                         mutableIntStateOf(
@@ -2220,6 +2256,18 @@ fun TextBookReaderView(
                             settings.showFooterProgressBar || settings.showFooterChapterProgressBar
                         val barProgression =
                             if (settings.showFooterChapterProgressBar) chapterProgression else pageProgression
+                        val computedLocalPageIdx =
+                            if (currentChapterStartLine >= 0) {
+                                var count = 0
+                                for (pIdx in 0 until activePageIdx) {
+                                    if (pages[pIdx].firstLineIndex >= currentChapterStartLine) {
+                                        count += 1
+                                    }
+                                }
+                                count
+                            } else {
+                                chapterLocalPageIndex
+                            }
                         val footerPageState =
                             resolvePagedFooterPageState(
                                 pageIndex = activePageIdx,
@@ -2227,7 +2275,7 @@ fun TextBookReaderView(
                                 textWindow = textWindow,
                                 pageIndexState = pageIndexState,
                                 currentChapterIndex = currentChapterIndex,
-                                chapterLocalPageIndex = chapterLocalPageIndex,
+                                chapterLocalPageIndex = computedLocalPageIdx,
                             )
                         val footerRight =
                             buildFooterMetricText(
@@ -5336,6 +5384,29 @@ private fun applyInlineAnnotations(
  * and splits paragraphs at exact line boundaries so there are no giant blank bottom gaps.
  * Tracks `charOffsetInLine` on every page so font changes and chunk window shifts preserve exact position.
  */
+/** Paginates a single chapter's blocks independently into a durable [com.linleon.reader.model.ChapterPageSummary]. */
+internal suspend fun paginateChapterForIndex(
+    chapterIndex: Int,
+    blocks: List<TextBlock>,
+    metrics: PageMetrics,
+): com.linleon.reader.model.ChapterPageSummary {
+    val pages = paginateBlocksForViewport(blocks, metrics)
+    val starts =
+        pages.map { page ->
+            val firstBlockIdx = page.blocks.firstOrNull()?.index ?: 0
+            com.linleon.reader.model.PageStartAnchor(
+                chapterIndex = chapterIndex,
+                blockIndex = firstBlockIdx.coerceAtLeast(0),
+                charOffset = page.charOffsetInLine.coerceAtLeast(0),
+            )
+        }
+    return com.linleon.reader.model.ChapterPageSummary(
+        chapterIndex = chapterIndex,
+        pageCount = pages.size.coerceAtLeast(1),
+        pageStarts = starts,
+    )
+}
+
 internal suspend fun paginateBlocksForViewport(
     blocks: List<TextBlock>,
     metrics: PageMetrics,

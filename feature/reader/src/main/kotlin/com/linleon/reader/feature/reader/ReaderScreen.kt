@@ -358,6 +358,8 @@ data class ReaderScreenCallbacks(
     val onRequestWindowForLine: (Int) -> Unit = {},
     val onRequestWindowForProgression: (Double) -> Unit = {},
     val onRequestWindowShift: (direction: Int, anchorLine: Int) -> Unit = { _, _ -> },
+    val onBackgroundPaginationGeometryChanged: (com.linleon.reader.feature.reader.pagination.PaginationGeometry) -> Unit = {},
+    val onSetBackgroundPaginationYield: (Boolean) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onOpenThemeStudio: (bookId: String?) -> Unit = {},
     val onOpenGestureStudio: () -> Unit = {},
@@ -1999,7 +2001,14 @@ fun ReaderScreen(
                                     initialLocator = state.currentLocator,
                                     controller = textNavigatorController,
                                     isStageSettled = isStageSettled,
-                                    onPageTurnActiveChanged = { active -> isPageTurnActive = active },
+                                    onPageTurnActiveChanged = { active ->
+                                        isPageTurnActive = active
+                                        callbacks.onSetBackgroundPaginationYield(active || isGhostingLayout)
+                                    },
+                                    pageIndexState = state.pageIndexState,
+                                    currentChapterIndex = state.currentChapterIndex,
+                                    currentChapterStartLine = state.currentChapterStartLine,
+                                    onBackgroundPaginationGeometryChanged = callbacks.onBackgroundPaginationGeometryChanged,
                                     onLocatorChanged = ::handleReaderLocatorChanged,
                                     onToggleOverlay = callbacks.onToggleOverlay,
                                     onBrightnessDelta = { delta ->

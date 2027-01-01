@@ -4011,6 +4011,8 @@ class MainActivity : AppCompatActivity() {
                         onRequestWindowForLine = readerViewModel::requestTextWindowForLine,
                         onRequestWindowForProgression = readerViewModel::requestTextWindowForProgression,
                         onRequestWindowShift = readerViewModel::requestTextWindowShift,
+                        onBackgroundPaginationGeometryChanged = readerViewModel::updateBackgroundPaginationGeometry,
+                        onSetBackgroundPaginationYield = readerViewModel::setBackgroundPaginationYield,
                         onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                         onOpenThemeStudio = { targetBookId ->
                             val route =

@@ -20,6 +20,24 @@ import kotlinx.coroutines.launch
 import java.io.Closeable
 import java.util.concurrent.atomic.AtomicInteger
 
+/** Public immutable snapshot of viewport/text geometry forwarded from the reader to [BackgroundChapterPaginator]. */
+data class PaginationGeometry(
+    val widthPx: Int,
+    val heightPx: Int,
+    val widthUnitsPerLine: Double,
+    val usableHeightPx: Float,
+    val lineHeightPx: Float,
+    val paragraphGapPx: Float,
+    val headingSizeScale: Float,
+    val chapterTitleTopMarginLines: Float,
+    val chapterTitleBottomMarginLines: Float,
+    val baseFontSizeSp: Float,
+    val density: Float,
+    val fontScale: Float,
+    val respectPublisherStyles: Boolean,
+    val localeTag: String,
+)
+
 /**
  * Single-worker cancellable background scheduler that paginates chapters in priority order
  * (current -> adjacent -> earlier missing -> remaining), publishes immutable [BookPageIndexState]
