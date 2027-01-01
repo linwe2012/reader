@@ -67,7 +67,6 @@ class PageSoundSynthesizer {
         isTick: Boolean = false,
     ) {
         if (pcm.isEmpty()) return
-        val byteLen = pcm.size * 2
         val minBuf =
             AudioTrack
                 .getMinBufferSize(
@@ -75,7 +74,9 @@ class PageSoundSynthesizer {
                     AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                 ).coerceAtLeast(0)
-        val bufferSize = maxOf(byteLen, minBuf)
+        val minSamples = (minBuf + 1) / 2
+        val payload = if (pcm.size < minSamples) pcm.copyOf(minSamples) else pcm
+        val bufferSize = payload.size * 2
         runCatching {
             val track =
                 AudioTrack
@@ -97,15 +98,20 @@ class PageSoundSynthesizer {
                     .setBufferSizeInBytes(bufferSize)
                     .build()
 
-            if (track.state != AudioTrack.STATE_INITIALIZED) {
-                Log.w(TAG, "AudioTrack failed to initialize (state=${track.state}, bytes=$byteLen)")
+            // MODE_STATIC tracks start in STATE_NO_STATIC_DATA (2) and transition to
+            // STATE_INITIALIZED (1) only after write() loads the PCM buffer.
+            if (!isStaticTrackReadyForWrite(track.state)) {
+                Log.w(TAG, "AudioTrack failed to initialize (state=${track.state}, bytes=$bufferSize)")
                 track.release()
                 return
             }
 
-            val written = track.write(pcm, 0, pcm.size)
-            if (written <= 0) {
-                Log.w(TAG, "AudioTrack.write returned $written for ${pcm.size} samples")
+            val written = track.write(payload, 0, payload.size)
+            if (written <= 0 || track.state != AudioTrack.STATE_INITIALIZED) {
+                Log.w(
+                    TAG,
+                    "AudioTrack.write failed (written=$written, state=${track.state}, samples=${payload.size})",
+                )
                 track.release()
                 return
             }
@@ -462,5 +468,8 @@ class PageSoundSynthesizer {
         private const val TAG = "PageSoundSynth"
         internal const val SAMPLE_RATE = 44_100
         private const val TEAR_TICK_MIN_INTERVAL_MS = 52L
+
+        internal fun isStaticTrackReadyForWrite(state: Int): Boolean =
+            state == AudioTrack.STATE_NO_STATIC_DATA || state == AudioTrack.STATE_INITIALIZED
     }
 }
