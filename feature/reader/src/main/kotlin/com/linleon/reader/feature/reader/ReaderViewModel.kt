@@ -311,6 +311,7 @@ class ReaderViewModel(
     private var keepAwakeJob: Job? = null
     private var readingTimerJob: Job? = null
     private var windowJob: Job? = null
+    private var pendingWindowShift: Pair<Int, Int>? = null
     private var searchJob: Job? = null
     private var loadMoreSearchJob: Job? = null
     private var activeSearchCursorId: Long = 0L
@@ -1215,6 +1216,7 @@ class ReaderViewModel(
         val current = _uiState.value.textWindow
         if (current?.coversProgressionTarget(lineIndex) == true) return
         windowJob?.cancel()
+        pendingWindowShift = null
         windowJob =
             viewModelScope.launch {
                 val window =
@@ -1238,6 +1240,7 @@ class ReaderViewModel(
         val irSession = activeNativeIrSession
         if (textSession == null && irSession == null) return
         windowJob?.cancel()
+        pendingWindowShift = null
         windowJob =
             viewModelScope.launch {
                 val window =
@@ -1272,23 +1275,45 @@ class ReaderViewModel(
         val current = _uiState.value.textWindow ?: return
         if (direction > 0 && !current.hasMoreAfter) return
         if (direction < 0 && !current.hasMoreBefore) return
-        if (windowJob?.isActive == true) return
+        if (windowJob?.isActive == true) {
+            // Coalesce instead of dropping so a compensating shift emitted while the previous
+            // shift is finishing (e.g. across tiny front-matter chapters) is never lost.
+            pendingWindowShift = direction to anchorLine
+            return
+        }
+        pendingWindowShift = null
         windowJob =
             viewModelScope.launch {
-                val shifted =
-                    withContext(Dispatchers.IO) {
-                        textSession?.shiftWindow(current, direction, anchorLine)
-                            ?: irSession?.shiftWindow(current, direction, anchorLine)
-                    } ?: return@launch
-                if (irSession != null && irSession.lateFallbackReason.requiresFallback) {
-                    fallbackToReadiumPreservingPosition(
-                        reason = irSession.lateFallbackReason,
-                        detail = irSession.lateFallbackDetail,
-                    )
-                    return@launch
-                }
-                if (shifted.startChunk != current.startChunk || shifted.endChunkInclusive != current.endChunkInclusive) {
-                    _uiState.update { it.copy(textWindow = shifted, analyzedTextBook = shifted.analyzedBook) }
+                try {
+                    val shifted =
+                        withContext(Dispatchers.IO) {
+                            textSession?.shiftWindow(current, direction, anchorLine)
+                                ?: irSession?.shiftWindow(current, direction, anchorLine)
+                        } ?: return@launch
+                    if (irSession != null && irSession.lateFallbackReason.requiresFallback) {
+                        pendingWindowShift = null
+                        fallbackToReadiumPreservingPosition(
+                            reason = irSession.lateFallbackReason,
+                            detail = irSession.lateFallbackDetail,
+                        )
+                        return@launch
+                    }
+                    if (shifted.startChunk != current.startChunk || shifted.endChunkInclusive != current.endChunkInclusive) {
+                        _uiState.update { it.copy(textWindow = shifted, analyzedTextBook = shifted.analyzedBook) }
+                    }
+                } finally {
+                    val queued = pendingWindowShift
+                    pendingWindowShift = null
+                    if (queued != null && currentCoroutineContext().isActive) {
+                        val (qDir, qAnchor) = queued
+                        val latest = _uiState.value.textWindow
+                        if (latest != null &&
+                            ((qDir > 0 && latest.hasMoreAfter) || (qDir < 0 && latest.hasMoreBefore)) &&
+                            (latest.startChunk != current.startChunk || latest.endChunkInclusive != current.endChunkInclusive || qDir != direction)
+                        ) {
+                            viewModelScope.launch { requestTextWindowShift(qDir, qAnchor) }
+                        }
+                    }
                 }
             }
     }

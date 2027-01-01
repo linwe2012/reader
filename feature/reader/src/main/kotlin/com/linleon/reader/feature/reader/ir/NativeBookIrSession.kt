@@ -375,19 +375,24 @@ class NativeBookIrSession private constructor(
         val anchorChapter = findChapterForLine(anchorLine)
         return if (direction > 0) {
             val newEnd = (current.endChunkInclusive + WINDOW_SHIFT_STEP).coerceAtMost(lastIdx)
+            val maxStart = (anchorChapter - 1).coerceAtLeast(0)
             val newStart =
                 maxOf(
                     current.startChunk,
                     (newEnd - MAX_WINDOW_CHAPTERS + 1).coerceAtLeast(0),
-                ).coerceAtMost(anchorChapter)
+                ).coerceAtMost(maxStart)
             buildWindow(newStart, newEnd)
         } else {
             val newStart = (current.startChunk - WINDOW_SHIFT_STEP).coerceAtLeast(0)
+            val minEnd = (anchorChapter + 1).coerceAtMost(lastIdx)
             val newEnd =
                 minOf(
                     current.endChunkInclusive,
-                    (newStart + MAX_WINDOW_CHAPTERS - 1).coerceAtMost(lastIdx),
-                ).coerceAtLeast(anchorChapter)
+                    maxOf(
+                        (newStart + MAX_WINDOW_CHAPTERS - 1).coerceAtMost(lastIdx),
+                        minEnd,
+                    ),
+                ).coerceAtLeast(minEnd)
             buildWindow(newStart, newEnd)
         }
     }

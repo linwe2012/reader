@@ -1811,38 +1811,48 @@ fun TextBookReaderView(
                         }
                         controller.stepPage = { delta ->
                             val currentSettings = latestSettings
-                            val target = (pagerState.currentPage + delta).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-                            val reduceMotion =
-                                runCatching {
-                                    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-                                }.getOrDefault(1f) == 0f
-                            val style =
-                                if (!currentSettings.animatePageTurns || reduceMotion || latestIsLayoutDragging) {
-                                    PageTurnStyle.NONE
-                                } else {
-                                    currentSettings.pageTurnStyle
-                                }
-                            if (style.isProcedural) {
-                                val pc = proceduralController
-                                if (pc != null) {
-                                    val dir = if (delta >= 0) PageTurnDirection.NEXT else PageTurnDirection.PREVIOUS
-                                    pc.startProgrammaticTurn(dir, originNorm = lastTapOriginNorm)
-                                } else {
-                                    scope.launch { pagerState.scrollToPage(target) }
-                                }
+                            val currentWindow = textWindow
+                            val atForwardBoundary =
+                                delta > 0 && pagerState.currentPage >= (pages.size - 1).coerceAtLeast(0)
+                            val atBackwardBoundary = delta < 0 && pagerState.currentPage <= 0
+                            if (atForwardBoundary && currentWindow?.hasMoreAfter == true) {
+                                onRequestWindowShift?.invoke(1, pages.lastOrNull()?.firstLineIndex ?: anchorLine)
+                            } else if (atBackwardBoundary && currentWindow?.hasMoreBefore == true) {
+                                onRequestWindowShift?.invoke(-1, pages.firstOrNull()?.firstLineIndex ?: anchorLine)
                             } else {
-                                scope.launch {
-                                    when (style) {
-                                        PageTurnStyle.SLIDE -> pagerState.animateScrollToPage(target)
-                                        PageTurnStyle.NONE -> pagerState.scrollToPage(target)
-                                        PageTurnStyle.PHYSICAL_CURL,
-                                        PageTurnStyle.RIDGE_PUSH,
-                                        PageTurnStyle.PALM_PUSH,
-                                        PageTurnStyle.BURN_THROUGH,
-                                        PageTurnStyle.FLUID_INK_WASH,
-                                        PageTurnStyle.SAND_GARDEN,
-                                        PageTurnStyle.TEAR_STRIP,
-                                        -> pagerState.scrollToPage(target)
+                                val target = (pagerState.currentPage + delta).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                                val reduceMotion =
+                                    runCatching {
+                                        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                                    }.getOrDefault(1f) == 0f
+                                val style =
+                                    if (!currentSettings.animatePageTurns || reduceMotion || latestIsLayoutDragging) {
+                                        PageTurnStyle.NONE
+                                    } else {
+                                        currentSettings.pageTurnStyle
+                                    }
+                                if (style.isProcedural) {
+                                    val pc = proceduralController
+                                    if (pc != null) {
+                                        val dir = if (delta >= 0) PageTurnDirection.NEXT else PageTurnDirection.PREVIOUS
+                                        pc.startProgrammaticTurn(dir, originNorm = lastTapOriginNorm)
+                                    } else {
+                                        scope.launch { pagerState.scrollToPage(target) }
+                                    }
+                                } else {
+                                    scope.launch {
+                                        when (style) {
+                                            PageTurnStyle.SLIDE -> pagerState.animateScrollToPage(target)
+                                            PageTurnStyle.NONE -> pagerState.scrollToPage(target)
+                                            PageTurnStyle.PHYSICAL_CURL,
+                                            PageTurnStyle.RIDGE_PUSH,
+                                            PageTurnStyle.PALM_PUSH,
+                                            PageTurnStyle.BURN_THROUGH,
+                                            PageTurnStyle.FLUID_INK_WASH,
+                                            PageTurnStyle.SAND_GARDEN,
+                                            PageTurnStyle.TEAR_STRIP,
+                                            -> pagerState.scrollToPage(target)
+                                        }
                                     }
                                 }
                             }
