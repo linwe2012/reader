@@ -365,4 +365,22 @@ class TextLookupDialogTest {
         val ranked = ExternalDictionaryStore.rankAndDeduplicateHits(listOf(enHit, zhInflectionHit, zhExactHit), "zh")
         assertEquals(listOf("ecdict", "oewn"), ranked.map { it.dictionaryId })
     }
+
+    @Test
+    fun suggestsEcdictInlineWhenLookingUpEnglishWithChineseTargetLanguage() {
+        composeRule.setContent {
+            MaterialTheme {
+                TextLookupDialog(
+                    initialText = "serendipity",
+                    onDismiss = {},
+                    preferredDefinitionLanguage = "zh",
+                    sourceLanguage = "en",
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("ECDICT (English–Chinese)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("EN → ZH").performScrollTo().assertIsDisplayed()
+    }
 }

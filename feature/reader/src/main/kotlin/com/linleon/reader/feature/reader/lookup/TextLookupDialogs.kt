@@ -74,6 +74,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.X
+import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietPopupMenu
@@ -85,6 +86,9 @@ import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.QuietReaderPalettes
 import com.linleon.reader.feature.reader.lookup.custom.CustomDictionaryStore
 import com.linleon.reader.feature.reader.lookup.custom.DictionaryEntryCard
+import com.linleon.reader.feature.reader.lookup.mdict.CatalogDictionaryItem
+import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadPhase
+import com.linleon.reader.feature.reader.lookup.mdict.CatalogDownloadProgress
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryHit
 import com.linleon.reader.feature.reader.lookup.mdict.ExternalDictionaryStore
 import com.linleon.reader.model.CustomDictionaryRegistry
@@ -194,6 +198,7 @@ fun TextLookupDialog(
     externalAppPlacements: Map<String, ExternalDictionaryPlacement> = emptyMap(),
     onOpenDictionarySettings: (() -> Unit)? = null,
     preferredDefinitionLanguage: String = "",
+    sourceLanguage: String? = null,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -212,6 +217,8 @@ fun TextLookupDialog(
     val openedOnlineMsg = stringResource(UiR.string.lookup_opened_online_translation)
     val noBrowserMsg = stringResource(UiR.string.lookup_no_browser)
     val copiedTranslationMsg = stringResource(UiR.string.lookup_local_ai_copied)
+    val catalogDownloadSuccessTemplate = stringResource(UiR.string.dict_catalog_download_success)
+    val catalogDownloadFailedTemplate = stringResource(UiR.string.dict_catalog_download_failed)
 
     val installedExternalApps =
         remember(context) {
@@ -314,6 +321,22 @@ fun TextLookupDialog(
                 emptyList()
             }
         }
+    val installedCatalogIds =
+        remember(externalState.installed) {
+            externalState.installed.map { it.id }.toSet()
+        }
+    val suggestedCatalogDownloads =
+        remember(trimmedQuery, installedCatalogIds, sourceLanguage, activeCardLangCode) {
+            ExternalDictionaryApps.suggestCatalogDownloads(
+                query = trimmedQuery,
+                installedIds = installedCatalogIds,
+                maxSuggestions = 2,
+                sourceLanguage = sourceLanguage,
+                targetLanguage = activeCardLangCode,
+            )
+        }
+    val hasExternalHitInTargetLanguage =
+        externalHits.any { it.definitionLanguage.equals(activeCardLangCode, ignoreCase = true) }
     val isDictionaryLoading =
         trimmedQuery.isNotEmpty() &&
             ((!registryState.isLoaded && registryState.lastError == null) || isExternalSearching)
@@ -378,6 +401,29 @@ fun TextLookupDialog(
                 hasAnyDirectMatch = hasAnyDirectMatch,
                 hasInstalledExternalDicts = externalState.installed.isNotEmpty(),
                 externalLoaded = externalState.isLoaded,
+                suggestedCatalogDownloads = suggestedCatalogDownloads,
+                hasExternalHitInTargetLanguage = hasExternalHitInTargetLanguage,
+                activeCatalogDownloads = externalState.activeDownloads,
+                onDownloadCatalogItem = { item ->
+                    ExternalDictionaryStore.downloadCatalogDictionary(
+                        context = context,
+                        item = item,
+                        onComplete = { result ->
+                            scope.launch {
+                                result
+                                    .onSuccess { dict ->
+                                        resultMessage = catalogDownloadSuccessTemplate.format(dict.title, dict.entryCount)
+                                    }.onFailure { err ->
+                                        resultMessage =
+                                            catalogDownloadFailedTemplate.format(
+                                                err.message ?: err::class.simpleName.orEmpty(),
+                                            )
+                                    }
+                            }
+                        },
+                    )
+                },
+                onCancelCatalogDownload = { dictId -> ExternalDictionaryStore.cancelDownload(dictId) },
                 suggestedMatches = suggestedMatches,
                 wordChips = wordChips,
                 isDictionaryLoading = isDictionaryLoading,
@@ -613,6 +659,11 @@ private fun ExpandedLookupSheetContent(
     hasAnyDirectMatch: Boolean,
     hasInstalledExternalDicts: Boolean,
     externalLoaded: Boolean,
+    suggestedCatalogDownloads: List<CatalogDictionaryItem>,
+    hasExternalHitInTargetLanguage: Boolean,
+    activeCatalogDownloads: Map<String, CatalogDownloadProgress>,
+    onDownloadCatalogItem: (CatalogDictionaryItem) -> Unit,
+    onCancelCatalogDownload: (String) -> Unit,
     suggestedMatches: List<DictionaryMatch>,
     wordChips: List<String>,
     isDictionaryLoading: Boolean,
@@ -827,46 +878,164 @@ private fun ExpandedLookupSheetContent(
                     }
                 }
 
-                if (!hasInstalledExternalDicts && externalLoaded && onOpenDictionarySettings != null) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = chrome.groupBg,
-                        border = BorderStroke(1.dp, chrome.borderSubtle),
-                        modifier = Modifier.fillMaxWidth(),
+            }
+
+            val showCatalogSuggestions =
+                externalLoaded &&
+                    suggestedCatalogDownloads.isNotEmpty() &&
+                    (!hasAnyDirectMatch || (externalHits.isNotEmpty() && !hasExternalHitInTargetLanguage))
+            if (showCatalogSuggestions) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = chrome.groupBg,
+                    border = BorderStroke(1.dp, chrome.borderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Icon(
                                 imageVector = Lucide.Download,
                                 contentDescription = null,
                                 tint = chrome.accent,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
-                            Column(
+                            Text(
+                                text = stringResource(UiR.string.lookup_download_dictionary),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.ink,
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            )
+                            if (onOpenDictionarySettings != null) {
+                                TextButton(onClick = onOpenDictionarySettings) {
+                                    Text(
+                                        text = stringResource(UiR.string.lookup_manage_dictionaries),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = chrome.accent,
+                                    )
+                                }
+                            }
+                        }
+                        suggestedCatalogDownloads.forEachIndexed { idx, item ->
+                            if (idx > 0) {
+                                HorizontalDivider(thickness = 0.5.dp, color = chrome.borderSubtle)
+                            }
+                            val progress = activeCatalogDownloads[item.id]
+                            val isIndexing = progress?.phase == CatalogDownloadPhase.INDEXING
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = stringResource(UiR.string.lookup_download_dictionary),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = chrome.ink,
-                                )
-                                Text(
-                                    text = stringResource(UiR.string.lookup_no_dict_for_pair),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = chrome.inkMuted,
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = chrome.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .clip(CircleShape)
+                                                    .background(chrome.accentSoft)
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        ) {
+                                            Text(
+                                                text = item.languagePair,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = chrome.accent,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${item.approximateEntriesLabel} · ${item.approximateSizeLabel}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = chrome.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                QuietDownloadButton(
+                                    isDownloading = progress != null,
+                                    progress =
+                                        if (progress == null || isIndexing) {
+                                            null
+                                        } else {
+                                            progress.fraction.coerceIn(0f, 1f)
+                                        },
+                                    indeterminate = isIndexing || (progress?.fraction ?: 0f) <= 0f,
+                                    statusLabel =
+                                        if (isIndexing) {
+                                            stringResource(UiR.string.dict_catalog_indexing, "").trim()
+                                        } else {
+                                            null
+                                        },
+                                    chrome = chrome,
+                                    onClick = { onDownloadCatalogItem(item) },
+                                    onCancel = { onCancelCatalogDownload(item.id) },
                                 )
                             }
-                            TextButton(onClick = onOpenDictionarySettings) {
-                                Text(
-                                    text = stringResource(UiR.string.lookup_manage_dictionaries),
-                                    color = chrome.accent,
-                                )
-                            }
+                        }
+                    }
+                }
+            } else if (!hasAnyDirectMatch && !hasInstalledExternalDicts && externalLoaded && onOpenDictionarySettings != null) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = chrome.groupBg,
+                    border = BorderStroke(1.dp, chrome.borderSubtle),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Download,
+                            contentDescription = null,
+                            tint = chrome.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.lookup_download_dictionary),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.ink,
+                            )
+                            Text(
+                                text = stringResource(UiR.string.lookup_no_dict_for_pair),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = chrome.inkMuted,
+                            )
+                        }
+                        TextButton(onClick = onOpenDictionarySettings) {
+                            Text(
+                                text = stringResource(UiR.string.lookup_manage_dictionaries),
+                                color = chrome.accent,
+                            )
                         }
                     }
                 }

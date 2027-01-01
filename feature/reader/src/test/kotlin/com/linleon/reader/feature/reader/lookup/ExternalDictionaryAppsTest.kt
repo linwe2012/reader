@@ -83,6 +83,57 @@ class ExternalDictionaryAppsTest {
     }
 
     @Test
+    fun suggestCatalogDownloadsUsesSourceAndTargetLanguages() {
+        val enToZh =
+            ExternalDictionaryApps.suggestCatalogDownloads(
+                query = "serendipity",
+                installedIds = emptySet(),
+                sourceLanguage = "en",
+                targetLanguage = "zh-CN",
+            )
+        assertEquals(listOf("catalog_ecdict_full", "catalog_oewn_2026"), enToZh.map { it.id })
+
+        val enToEn =
+            ExternalDictionaryApps.suggestCatalogDownloads(
+                query = "serendipity",
+                installedIds = emptySet(),
+                sourceLanguage = "en",
+                targetLanguage = "en-US",
+            )
+        assertEquals("catalog_oewn_2026", enToEn.first().id)
+
+        val jaKanji =
+            ExternalDictionaryApps.suggestCatalogDownloads(
+                query = "漢字",
+                installedIds = emptySet(),
+                sourceLanguage = "ja",
+                targetLanguage = "en",
+            )
+        assertEquals("catalog_jmdict_eng_common", jaKanji.first().id)
+
+        val jaToFr =
+            ExternalDictionaryApps.suggestCatalogDownloads(
+                query = "食べる",
+                installedIds = emptySet(),
+                sourceLanguage = "ja",
+                targetLanguage = "fr-FR",
+            )
+        assertEquals("catalog_jmdict_fre", jaToFr.first().id)
+
+        val frWord =
+            ExternalDictionaryApps.suggestCatalogDownloads(
+                query = "bonjour",
+                installedIds = emptySet(),
+                sourceLanguage = "fr",
+                targetLanguage = "en",
+            )
+        assertEquals("catalog_kaikki_fr", frWord.first().id)
+
+        val ruWord = ExternalDictionaryApps.suggestCatalogDownloads("привет", emptySet())
+        assertEquals("catalog_kaikki_ru", ruWord.first().id)
+    }
+
+    @Test
     fun resolveVisibleAppsFiltersBySurfacePlacement() {
         val installed = listOf(eudic, pleco, translate)
         val pinned = setOf(eudic.id, pleco.id, translate.id)

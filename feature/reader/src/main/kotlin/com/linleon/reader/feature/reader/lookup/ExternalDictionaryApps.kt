@@ -176,30 +176,101 @@ object ExternalDictionaryApps {
         }.getOrDefault(false)
     }
 
-    /** Suggests not-yet-installed open-license catalog dictionaries matching the script of [query]. */
+    /**
+     * Suggests not-yet-installed open-license catalog dictionaries matching the script/language of
+     * [query], optional [sourceLanguage] (e.g. book metadata language), and [targetLanguage]
+     * (e.g. system/interface or preferred definition language).
+     */
     fun suggestCatalogDownloads(
         query: String,
         installedIds: Set<String>,
         maxSuggestions: Int = 2,
+        sourceLanguage: String? = null,
+        targetLanguage: String? = null,
     ): List<CatalogDictionaryItem> {
         val clean = query.trim()
-        val hasKana = clean.any { it in '\u3040'..'\u30FF' }
-        val hasHangul = clean.any { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' }
-        val hasHan = clean.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        val normSource = normalizeLanguageCode(sourceLanguage)
+        val normTarget = normalizeLanguageCode(targetLanguage)
+        val effectiveSource = resolveSourceLanguage(clean, normSource)
         val preferredIds =
-            when {
-                hasKana -> listOf("catalog_jmdict_eng_common", "catalog_kanjidic2_en", "catalog_jmdict_eng")
-                hasHangul -> listOf("catalog_kaikki_ko", "catalog_oewn_2026")
-                hasHan -> listOf("catalog_cc_cedict", "catalog_cc_canto")
-                clean.isNotEmpty() -> listOf("catalog_oewn_2026", "catalog_cc_cedict")
-                else -> listOf("catalog_cc_cedict", "catalog_oewn_2026")
+            when (effectiveSource) {
+                "en" ->
+                    if (normTarget == "zh") {
+                        listOf("catalog_ecdict_full", "catalog_oewn_2026")
+                    } else {
+                        listOf("catalog_oewn_2026", "catalog_ecdict_full")
+                    }
+                "zh" -> listOf("catalog_cc_cedict", "catalog_cc_canto")
+                "ja" ->
+                    when (normTarget) {
+                        "fr" -> listOf("catalog_jmdict_fre", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        "es" -> listOf("catalog_jmdict_spa", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        "de" -> listOf("catalog_jmdict_ger", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        "ru" -> listOf("catalog_jmdict_rus", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        "nl" -> listOf("catalog_jmdict_dut", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        "hu" -> listOf("catalog_jmdict_hun", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        "sv" -> listOf("catalog_jmdict_swe", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        "sl" -> listOf("catalog_jmdict_slv", "catalog_jmdict_eng_common", "catalog_kanjidic2_en")
+                        else -> listOf("catalog_jmdict_eng_common", "catalog_kanjidic2_en", "catalog_jmdict_eng")
+                    }
+                "ko" -> listOf("catalog_kaikki_ko", "catalog_oewn_2026")
+                "vi" -> listOf("catalog_kaikki_vi", "catalog_oewn_2026")
+                "fr" -> listOf("catalog_kaikki_fr", "catalog_oewn_2026")
+                "pt" -> listOf("catalog_kaikki_pt", "catalog_oewn_2026")
+                "ar" -> listOf("catalog_kaikki_ar", "catalog_oewn_2026")
+                "it" -> listOf("catalog_kaikki_it", "catalog_oewn_2026")
+                "ru" -> listOf("catalog_kaikki_ru", "catalog_oewn_2026")
+                "de" -> listOf("catalog_kaikki_de", "catalog_oewn_2026")
+                "es" -> listOf("catalog_kaikki_es", "catalog_oewn_2026")
+                else ->
+                    if (normTarget == "zh") {
+                        listOf("catalog_ecdict_full", "catalog_cc_cedict", "catalog_oewn_2026")
+                    } else {
+                        listOf("catalog_cc_cedict", "catalog_oewn_2026")
+                    }
             }
         val byId = FreeDictionaryCatalog.items.associateBy { it.id }
         return preferredIds
             .asSequence()
+            .distinct()
             .filter { it !in installedIds }
             .mapNotNull { byId[it] }
             .take(maxSuggestions)
             .toList()
+    }
+
+    private fun resolveSourceLanguage(
+        cleanQuery: String,
+        normalizedHint: String,
+    ): String {
+        val hasKana = cleanQuery.any { it in '\u3040'..'\u30FF' }
+        val hasHangul = cleanQuery.any { it in '\uAC00'..'\uD7AF' || it in '\u1100'..'\u11FF' }
+        val hasHan = cleanQuery.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        val hasCyrillic = cleanQuery.any { it in '\u0400'..'\u04FF' }
+        val hasArabic = cleanQuery.any { it in '\u0600'..'\u06FF' }
+        return when {
+            hasKana -> "ja"
+            hasHangul -> "ko"
+            hasHan -> if (normalizedHint == "ja") "ja" else "zh"
+            hasCyrillic -> "ru"
+            hasArabic -> "ar"
+            normalizedHint.isNotEmpty() -> normalizedHint
+            cleanQuery.isNotEmpty() -> "en"
+            else -> ""
+        }
+    }
+
+    private fun normalizeLanguageCode(raw: String?): String {
+        val base =
+            raw
+                ?.trim()
+                ?.lowercase()
+                ?.substringBefore('-')
+                ?.substringBefore('_')
+                .orEmpty()
+        return when (base) {
+            "yue", "cmn", "wuu" -> "zh"
+            else -> base
+        }
     }
 }
