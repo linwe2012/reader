@@ -175,7 +175,7 @@ fun resolveQuietGlassDecision(
                 QuietGlassDecision(
                     effectivePath = QuietGlassEffectivePath.FROSTED_LAYER,
                     needsVitroCapture = false,
-                    needsFrostedCapture = !frozen,
+                    needsFrostedCapture = true,
                     needsWindowBlur = false,
                     allowActiveLens = false,
                     allowAdaptiveTint = false,
@@ -208,7 +208,7 @@ fun resolveQuietGlassDecision(
                     QuietGlassDecision(
                         effectivePath = QuietGlassEffectivePath.FROSTED_LAYER,
                         needsVitroCapture = false,
-                        needsFrostedCapture = !frozen,
+                        needsFrostedCapture = true,
                         needsWindowBlur = false,
                         allowActiveLens = false,
                         allowAdaptiveTint = false,

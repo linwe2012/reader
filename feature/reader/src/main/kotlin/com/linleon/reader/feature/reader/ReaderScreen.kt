@@ -459,31 +459,41 @@ fun ReaderScreen(
         }
     }
 
+    fun activeTtsTargetLocator(): LocatorData? {
+        val sentenceLocator = activeTtsSentence?.locator ?: return null
+        val wordStart = activeTtsWordStart?.coerceAtLeast(0) ?: return sentenceLocator
+        return if (sentenceLocator.href.startsWith("line:") && sentenceLocator.position != null) {
+            sentenceLocator.copy(position = sentenceLocator.position!! + wordStart)
+        } else {
+            sentenceLocator
+        }
+    }
+
     fun jumpToActiveTtsSentence() {
-        val sentenceLocator = activeTtsSentence?.locator ?: return
+        val targetLocator = activeTtsTargetLocator() ?: return
         ttsAutoFollow = true
         lastProgrammaticTtsJumpMs = System.currentTimeMillis()
         if (state.analyzedTextBook != null) {
-            textNavigatorController.followSpeech(sentenceLocator, onlyIfOffscreen = false)
+            textNavigatorController.followSpeech(targetLocator, onlyIfOffscreen = false)
         } else {
-            navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
+            navigatorController.goToLocatorJson(targetLocator.toJson(), animated = true)
         }
     }
     LaunchedEffect(activeTtsSentence?.locator, isTtsPlayerActive, ttsAutoFollow, state.analyzedTextBook != null) {
         if (!isTtsPlayerActive || !ttsAutoFollow) return@LaunchedEffect
-        val sentenceLocator = activeTtsSentence?.locator ?: return@LaunchedEffect
+        val targetLocator = activeTtsTargetLocator() ?: return@LaunchedEffect
         lastProgrammaticTtsJumpMs = System.currentTimeMillis()
         if (state.analyzedTextBook != null) {
-            textNavigatorController.followSpeech(sentenceLocator, onlyIfOffscreen = true)
+            textNavigatorController.followSpeech(targetLocator, onlyIfOffscreen = true)
         } else {
-            navigatorController.goToLocatorJson(sentenceLocator.toJson(), animated = true)
+            navigatorController.goToLocatorJson(targetLocator.toJson(), animated = true)
         }
     }
 
     fun handleReaderLocatorChanged(locator: LocatorData) {
         callbacks.onLocatorChanged(locator)
         if (isTtsPlayerActive && ttsAutoFollow && System.currentTimeMillis() - lastProgrammaticTtsJumpMs > 650L) {
-            val sentenceLoc = activeTtsSentence?.locator
+            val sentenceLoc = activeTtsTargetLocator() ?: activeTtsSentence?.locator
             if (sentenceLoc != null) {
                 val isPaginated = state.settings.readingMode != ReadingMode.CONTINUOUS_VERTICAL
                 val movedAway =

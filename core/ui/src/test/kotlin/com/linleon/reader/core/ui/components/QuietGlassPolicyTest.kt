@@ -242,6 +242,20 @@ class QuietGlassPolicyTest {
         assertFalse(combined.needsVitroCapture)
         assertFalse(combined.needsFrostedCapture)
         assertFalse(combined.hasActiveLens)
+
+        // Frosted capture stays allocated while frozen so bars never flash unblurred during page flips.
+        val frostedBar =
+            resolveQuietGlassDecision(
+                request =
+                    QuietGlassConsumerRequest(
+                        role = QuietMaterialRole.CHROME_BAR,
+                        style = QuietGlassStyleMode.FROSTED,
+                        transitionFrozen = true,
+                    ),
+                capability = liquidCapable,
+            )
+        assertTrue(frostedBar.freezeSampling)
+        assertTrue(frostedBar.needsFrostedCapture)
     }
 
     @Test
