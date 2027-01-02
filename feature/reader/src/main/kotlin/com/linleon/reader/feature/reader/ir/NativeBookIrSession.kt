@@ -1401,6 +1401,25 @@ class NativeBookIrSession private constructor(
      * Accepts either a raw archive resource path or a `media:audio:<path>` / `media:video:<path>`
      * marker emitted by the IR parser.
      */
+    suspend fun loadMediaOverlays(): List<IrMediaOverlaySyncPoint> {
+        if (closed || handle == 0L || !NativeBookIrBridge.isAvailable) return emptyList()
+        return withContext(Dispatchers.IO) {
+            if (closed) return@withContext emptyList()
+            awaitForegroundIdle()
+            val bytes =
+                synchronized(this@NativeBookIrSession) {
+                    if (closed || handle == 0L) {
+                        null
+                    } else {
+                        runCatching {
+                            NativeBookIrBridge.nativeLoadMediaOverlaysBinary(handle)
+                        }.getOrNull()
+                    }
+                } ?: return@withContext emptyList()
+            parseMediaOverlaysRbsm(bytes)
+        }
+    }
+
     suspend fun extractMediaToCache(resourcePath: String): File? {
         if (closed) return null
         val sanitizedPath = sanitizeMediaResourcePath(resourcePath) ?: return null
@@ -1458,15 +1477,15 @@ class NativeBookIrSession private constructor(
         return withContext(Dispatchers.IO) {
             if (closed) return@withContext emptyMap()
             awaitForegroundIdle()
-            val json =
+            val rbfnBytes =
                 synchronized(this@NativeBookIrSession) {
                     if (closed || handle == 0L || !NativeBookIrBridge.isAvailable) {
                         null
                     } else {
-                        NativeBookIrBridge.nativeListFontFaces(handle)
+                        NativeBookIrBridge.nativeListFontFacesBinary(handle)
                     }
                 } ?: return@withContext emptyMap()
-            val specs = parseEmbeddedFontFaceSpecs(json)
+            val specs = parseEmbeddedFontFaceSpecsRbfn(rbfnBytes)
             if (specs.isEmpty()) {
                 cachedEmbeddedFonts = emptyMap()
                 return@withContext emptyMap()
@@ -2998,6 +3017,110 @@ class NativeBookIrSession private constructor(
             val resourcePath: String,
             val weight: Int,
             val italic: Boolean,
+        )
+
+        internal fun parseEmbeddedFontFaceSpecsRbfn(bytes: ByteArray): List<EmbeddedFontFaceSpec> {
+            if (bytes.size < 12) return emptyList()
+            if (bytes[0] != 'R'.code.toByte() ||
+                bytes[1] != 'B'.code.toByte() ||
+                bytes[2] != 'F'.code.toByte() ||
+                bytes[3] != 'N'.code.toByte()
+            ) {
+                return emptyList()
+            }
+            return runCatching {
+                val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                buf.position(4)
+                val version = buf.short.toInt() and 0xFFFF
+                if (version != 1) return@runCatching emptyList()
+                buf.short
+                val count = buf.int.coerceIn(0, 1024)
+                fun readStr(): String {
+                    if (buf.remaining() < 4) return ""
+                    val len = buf.int
+                    if (len <= 0 || len > buf.remaining()) return ""
+                    val arr = ByteArray(len)
+                    buf.get(arr)
+                    return String(arr, Charsets.UTF_8)
+                }
+                buildList(count) {
+                    repeat(count) {
+                        if (buf.remaining() < 11) return@repeat
+                        val family = readStr()
+                        val path = readStr()
+                        if (buf.remaining() < 3) return@repeat
+                        val weight = buf.short.toInt() and 0xFFFF
+                        val italic = buf.get().toInt() != 0
+                        if (family.isNotBlank() && path.isNotBlank()) {
+                            add(
+                                EmbeddedFontFaceSpec(
+                                    family = family,
+                                    resourcePath = path,
+                                    weight = weight.coerceIn(100, 900),
+                                    italic = italic,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        internal fun parseMediaOverlaysRbsm(bytes: ByteArray): List<IrMediaOverlaySyncPoint> {
+            if (bytes.size < 12) return emptyList()
+            if (bytes[0] != 'R'.code.toByte() ||
+                bytes[1] != 'B'.code.toByte() ||
+                bytes[2] != 'S'.code.toByte() ||
+                bytes[3] != 'M'.code.toByte()
+            ) {
+                return emptyList()
+            }
+            return runCatching {
+                val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                buf.position(4)
+                val version = buf.short.toInt() and 0xFFFF
+                if (version != 1) return@runCatching emptyList()
+                buf.short
+                val count = buf.int.coerceIn(0, 50_000)
+                fun readStr(): String {
+                    if (buf.remaining() < 4) return ""
+                    val len = buf.int
+                    if (len <= 0 || len > buf.remaining()) return ""
+                    val arr = ByteArray(len)
+                    buf.get(arr)
+                    return String(arr, Charsets.UTF_8)
+                }
+                buildList(count) {
+                    repeat(count) {
+                        if (buf.remaining() < 28) return@repeat
+                        val textHref = readStr()
+                        val anchorId = readStr()
+                        val audioHref = readStr()
+                        if (buf.remaining() < 16) return@repeat
+                        val clipBeginMs = buf.long
+                        val clipEndMs = buf.long
+                        if (textHref.isNotBlank() && audioHref.isNotBlank()) {
+                            add(
+                                IrMediaOverlaySyncPoint(
+                                    textHref = textHref,
+                                    anchorId = anchorId,
+                                    audioHref = audioHref,
+                                    clipBeginMs = clipBeginMs.coerceAtLeast(0L),
+                                    clipEndMs = clipEndMs.coerceAtLeast(clipBeginMs.coerceAtLeast(0L)),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        data class IrMediaOverlaySyncPoint(
+            val textHref: String,
+            val anchorId: String,
+            val audioHref: String,
+            val clipBeginMs: Long,
+            val clipEndMs: Long,
         )
 
         internal fun parseEmbeddedFontFaceSpecs(json: String): List<EmbeddedFontFaceSpec> =

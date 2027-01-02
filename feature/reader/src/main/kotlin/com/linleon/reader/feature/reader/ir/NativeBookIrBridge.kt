@@ -43,9 +43,6 @@ object NativeBookIrBridge {
     ): ByteArray?
 
     @JvmStatic
-    external fun nativeListFontFaces(handle: Long): String?
-
-    @JvmStatic
     external fun nativeListFontFacesBinary(handle: Long): ByteArray?
 
     @JvmStatic
