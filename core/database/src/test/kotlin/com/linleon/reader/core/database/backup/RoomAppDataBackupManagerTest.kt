@@ -106,7 +106,10 @@ class RoomAppDataBackupManagerTest {
                                 bookId = "book-old",
                             ),
                         ),
-                    scrollBackgroundTextureWithText = true,
+                    paperTextureOptions =
+                        com.linleon.reader.model.PaperTextureOptions(
+                            scrollWithText = true,
+                        ),
                     readerOverlayBlurEnabled = true,
                     readerOverlayGlassStyle = TtsPlayerGlassStyle.LIQUID_GLASS,
                     floatingLibraryBottomBar = true,

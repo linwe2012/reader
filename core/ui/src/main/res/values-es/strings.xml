@@ -285,6 +285,9 @@
     <string name="theme_studio_caption_clay_brown">Marrón arcilla</string>
     <string name="theme_studio_paper_texture">Textura de papel</string>
     <string name="theme_studio_texture_strength">Intensidad de textura</string>
+    <string name="theme_studio_texture_scale">Tamaño del grano</string>
+    <string name="theme_studio_texture_scale_fine">Fino</string>
+    <string name="theme_studio_texture_scale_coarse">Grueso</string>
     <string name="theme_studio_scroll_texture_with_text">Desplazar textura con el texto</string>
     <string name="theme_studio_scroll_texture_with_text_sub">Mueve la textura del papel junto con el texto en modo de desplazamiento vertical</string>
     <string name="theme_studio_contrast_check">Comprobación de contraste</string>
@@ -327,7 +330,11 @@
     <string name="theme_preset_sage_slate_name">Papel salvia</string>
     <string name="theme_preset_sage_slate_sub">Salvia botánica suave y carbón</string>
     <string name="texture_none">Sólido</string>
-    <string name="texture_paper_grain">Papel</string>
+    <string name="texture_paper_grain">Papel fino</string>
+    <string name="texture_washi">Papel de arroz</string>
+    <string name="texture_cotton">Algodón</string>
+    <string name="texture_laid">Verjurado</string>
+    <string name="texture_kraft">Kraft</string>
     <string name="texture_linen">Lino</string>
     <string name="texture_newsprint">Prensa</string>
     <string name="texture_ruled">Rayado</string>

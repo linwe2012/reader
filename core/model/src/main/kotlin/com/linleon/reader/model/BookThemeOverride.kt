@@ -21,6 +21,7 @@ data class BookThemeOverride(
     val oledPureBlack: Boolean = false,
     val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
     val backgroundTextureIntensity: Float = ReaderSettings.DEFAULT_TEXTURE_INTENSITY,
+    val backgroundTextureScale: Float = ReaderSettings.DEFAULT_TEXTURE_SCALE,
     val scrollBackgroundTextureWithText: Boolean = false,
     val activeCustomTextureId: String? = null,
 ) {
@@ -39,6 +40,7 @@ data class BookThemeOverride(
                 oledPureBlack = settings.oledPureBlack,
                 backgroundTexture = settings.backgroundTexture,
                 backgroundTextureIntensity = settings.backgroundTextureIntensity,
+                backgroundTextureScale = settings.backgroundTextureScale,
                 scrollBackgroundTextureWithText = settings.scrollBackgroundTextureWithText,
                 activeCustomTextureId = settings.activeCustomTextureId,
             )
@@ -68,6 +70,7 @@ object BookThemeOverrideCodec {
     private const val IDX_TEXTURE_INTENSITY = 12
     private const val IDX_SCROLL_TEXTURE = 13
     private const val IDX_ACTIVE_TEXTURE_ID = 14
+    private const val IDX_TEXTURE_SCALE = 15
 
     fun encodeMap(overrides: Map<String, BookThemeOverride>): String {
         if (overrides.isEmpty()) return ""
@@ -94,6 +97,12 @@ object BookThemeOverrideCodec {
                         ).toString(),
                     override.scrollBackgroundTextureWithText.toString(),
                     escapeNullable(override.activeCustomTextureId),
+                    override.backgroundTextureScale
+                        .takeIf { it.isFinite() }
+                        ?.coerceIn(
+                            ReaderSettings.MIN_TEXTURE_SCALE,
+                            ReaderSettings.MAX_TEXTURE_SCALE,
+                        )?.toString() ?: ReaderSettings.DEFAULT_TEXTURE_SCALE.toString(),
                 ).joinToString("\t")
             }
     }
@@ -127,6 +136,15 @@ object BookThemeOverrideCodec {
                     ReaderSettings.MIN_TEXTURE_INTENSITY,
                     ReaderSettings.MAX_TEXTURE_INTENSITY,
                 ) ?: ReaderSettings.DEFAULT_TEXTURE_INTENSITY
+        val textureScale =
+            parts
+                .getOrNull(IDX_TEXTURE_SCALE)
+                ?.toFloatOrNull()
+                ?.takeIf { it.isFinite() }
+                ?.coerceIn(
+                    ReaderSettings.MIN_TEXTURE_SCALE,
+                    ReaderSettings.MAX_TEXTURE_SCALE,
+                ) ?: ReaderSettings.DEFAULT_TEXTURE_SCALE
         val customBg = ReaderSettings.normalizeHexColor(unescape(parts[IDX_CUSTOM_BG]), "#FFFFFF")
         val customText = ReaderSettings.normalizeHexColor(unescape(parts[IDX_CUSTOM_TEXT]), "#1A1A1A")
         val override =
@@ -143,6 +161,7 @@ object BookThemeOverrideCodec {
                 oledPureBlack = parts[IDX_OLED].toBooleanStrictOrNull() ?: false,
                 backgroundTexture = texture,
                 backgroundTextureIntensity = intensity,
+                backgroundTextureScale = textureScale,
                 scrollBackgroundTextureWithText = parts[IDX_SCROLL_TEXTURE].toBooleanStrictOrNull() ?: false,
                 activeCustomTextureId = unescapeNullable(parts[IDX_ACTIVE_TEXTURE_ID]),
             )

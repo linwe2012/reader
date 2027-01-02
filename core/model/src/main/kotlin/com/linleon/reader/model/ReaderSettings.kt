@@ -175,12 +175,16 @@ enum class BackgroundTexture(
     val label: String,
 ) {
     NONE("Solid"),
-    PAPER_GRAIN("Paper"),
-    LINEN("Linen"),
+    PAPER_GRAIN("Fine paper"),
+    WASHI("Rice paper"),
+    COTTON("Cotton"),
+    LAID("Laid"),
     NEWSPRINT("Newsprint"),
+    KRAFT("Kraft"),
+    LINEN("Linen"),
+    PARCHMENT_VIGNETTE("Parchment"),
     RULED("Ruled"),
     DOT_GRID("Dot grid"),
-    PARCHMENT_VIGNETTE("Parchment"),
     CUSTOM("Custom"),
 }
 
@@ -283,6 +287,12 @@ data class CustomBackgroundTexture(
     val tileRepeat: Boolean = true,
 )
 
+/** Bundled fine-tuning options for procedural paper textures (keeps ReaderSettings under JVM's 255-arg limit). */
+data class PaperTextureOptions(
+    val scale: Float = ReaderSettings.DEFAULT_TEXTURE_SCALE,
+    val scrollWithText: Boolean = false,
+)
+
 /** Configurable 3D reading-lamp point light used by PBR book covers across shelf, detail, and 3D open/close. */
 data class CoverLightConfig(
     val x: Float = DEFAULT_X,
@@ -332,7 +342,7 @@ data class ReaderSettings(
     val oledPureBlack: Boolean = false,
     val backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
     val backgroundTextureIntensity: Float = DEFAULT_TEXTURE_INTENSITY,
-    val scrollBackgroundTextureWithText: Boolean = false,
+    val paperTextureOptions: PaperTextureOptions = PaperTextureOptions(),
     val customBackgroundTextures: List<CustomBackgroundTexture> = emptyList(),
     val activeCustomTextureId: String? = null,
     val savedThemePresets: List<CustomThemePreset> = emptyList(),
@@ -598,6 +608,19 @@ data class ReaderSettings(
 
     val sanitizedTextureIntensity: Float
         get() = backgroundTextureIntensity.coerceIn(MIN_TEXTURE_INTENSITY, MAX_TEXTURE_INTENSITY)
+
+    val backgroundTextureScale: Float
+        get() = paperTextureOptions.scale
+
+    val scrollBackgroundTextureWithText: Boolean
+        get() = paperTextureOptions.scrollWithText
+
+    val sanitizedTextureScale: Float
+        get() =
+            paperTextureOptions.scale
+                .takeIf { it.isFinite() }
+                ?.coerceIn(MIN_TEXTURE_SCALE, MAX_TEXTURE_SCALE)
+                ?: DEFAULT_TEXTURE_SCALE
 
     val activeCustomTexture: CustomBackgroundTexture?
         get() =
@@ -981,7 +1004,11 @@ data class ReaderSettings(
             oledPureBlack = override.oledPureBlack,
             backgroundTexture = override.backgroundTexture,
             backgroundTextureIntensity = override.backgroundTextureIntensity,
-            scrollBackgroundTextureWithText = override.scrollBackgroundTextureWithText,
+            paperTextureOptions =
+                PaperTextureOptions(
+                    scale = override.backgroundTextureScale,
+                    scrollWithText = override.scrollBackgroundTextureWithText,
+                ),
             activeCustomTextureId = override.activeCustomTextureId,
         )
     }
@@ -1153,9 +1180,13 @@ data class ReaderSettings(
 
         fun snapBookAnimationSpeedMultiplier(multiplier: Float): Float = BOOK_ANIMATION_SPEED_STOPS[bookAnimationSpeedStopIndex(multiplier)]
 
-        const val MIN_TEXTURE_INTENSITY = 0.1f
+        const val MIN_TEXTURE_INTENSITY = 0.05f
         const val MAX_TEXTURE_INTENSITY = 1.0f
-        const val DEFAULT_TEXTURE_INTENSITY = 0.45f
+        const val DEFAULT_TEXTURE_INTENSITY = 0.35f
+
+        const val MIN_TEXTURE_SCALE = 0.4f
+        const val MAX_TEXTURE_SCALE = 1.8f
+        const val DEFAULT_TEXTURE_SCALE = 0.75f
 
         const val MIN_EXTRA_DIM_LEVEL = 0.05f
         const val MAX_EXTRA_DIM_LEVEL = 0.80f

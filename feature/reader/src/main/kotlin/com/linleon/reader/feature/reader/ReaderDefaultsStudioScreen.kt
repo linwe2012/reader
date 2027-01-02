@@ -270,6 +270,7 @@ private fun MiniSampleReaderPreview(
                     intensity = settings.sanitizedTextureIntensity,
                     isDark = palette.isDark,
                     customTexture = settings.activeCustomTexture,
+                    textureScale = settings.sanitizedTextureScale,
                 ).border(1.dp, chrome.border, shape),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -512,6 +513,7 @@ private fun MiniComicReaderPreview(
                     intensity = settings.sanitizedTextureIntensity,
                     isDark = palette.isDark,
                     customTexture = settings.activeCustomTexture,
+                    textureScale = settings.sanitizedTextureScale,
                 ).border(1.dp, chrome.border, shape),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

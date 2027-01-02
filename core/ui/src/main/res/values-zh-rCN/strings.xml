@@ -292,6 +292,9 @@
     <string name="theme_studio_caption_clay_brown">陶土棕</string>
     <string name="theme_studio_paper_texture">纸张纹理</string>
     <string name="theme_studio_texture_strength">纹理强度</string>
+    <string name="theme_studio_texture_scale">颗粒细腻度</string>
+    <string name="theme_studio_texture_scale_fine">细腻</string>
+    <string name="theme_studio_texture_scale_coarse">粗犷</string>
     <string name="theme_studio_scroll_texture_with_text">纹理随文字滚动</string>
     <string name="theme_studio_scroll_texture_with_text_sub">在垂直滚动模式下，纸张纹理固定于文字并同步移动</string>
     <string name="theme_studio_contrast_check">对比度检测</string>
@@ -334,7 +337,11 @@
     <string name="theme_preset_sage_slate_name">鼠尾草纸</string>
     <string name="theme_preset_sage_slate_sub">舒缓草本绿与炭黑墨</string>
     <string name="texture_none">纯色</string>
-    <string name="texture_paper_grain">纸纹</string>
+    <string name="texture_paper_grain">细纹纸</string>
+    <string name="texture_washi">宣纸</string>
+    <string name="texture_cotton">棉纸</string>
+    <string name="texture_laid">莱尼纹</string>
+    <string name="texture_kraft">牛皮纸</string>
     <string name="texture_linen">亚麻</string>
     <string name="texture_newsprint">新闻纸</string>
     <string name="texture_ruled">横线</string>

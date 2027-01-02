@@ -614,6 +614,7 @@ private fun ThemeStudioPinnedPreview(
             accentHex = activeAccentHex,
             texture = settings.backgroundTexture,
             textureIntensity = settings.sanitizedTextureIntensity,
+            textureScale = settings.sanitizedTextureScale,
             customTexture = settings.activeCustomTexture,
             isDarkSlot = editingDark,
             illustrationId = illustrationId,
@@ -1484,6 +1485,7 @@ private fun ThemeStudioTextureCard(
             )
         }
         var intensity by remember(settings.sanitizedTextureIntensity) { mutableFloatStateOf(settings.sanitizedTextureIntensity) }
+        var textureScale by remember(settings.sanitizedTextureScale) { mutableFloatStateOf(settings.sanitizedTextureScale) }
         if (settings.backgroundTexture != BackgroundTexture.NONE) {
             SliderHeaderRow(stringResource(UiR.string.theme_studio_texture_strength), "${(intensity * 100f).roundToInt()}%", chrome)
             QuietThinSlider(
@@ -1499,12 +1501,34 @@ private fun ThemeStudioTextureCard(
                 chrome = chrome,
                 valueRange = ReaderSettings.MIN_TEXTURE_INTENSITY..ReaderSettings.MAX_TEXTURE_INTENSITY,
             )
+            if (settings.backgroundTexture != BackgroundTexture.CUSTOM) {
+                SliderHeaderRow(stringResource(UiR.string.theme_studio_texture_scale), "${(textureScale * 100f).roundToInt()}%", chrome)
+                QuietThinSlider(
+                    value = textureScale,
+                    onValueChange = {
+                        textureScale = it
+                        onUpdateSettings { cur -> cur.copy(paperTextureOptions = cur.paperTextureOptions.copy(scale = it)) }
+                    },
+                    onValueChangeFinished = {
+                        val value = textureScale
+                        onUpdateSettings { cur -> cur.copy(paperTextureOptions = cur.paperTextureOptions.copy(scale = value)) }
+                    },
+                    chrome = chrome,
+                    valueRange = ReaderSettings.MIN_TEXTURE_SCALE..ReaderSettings.MAX_TEXTURE_SCALE,
+                )
+                SliderCaptionRow(
+                    left = stringResource(UiR.string.theme_studio_texture_scale_fine),
+                    center = "",
+                    right = stringResource(UiR.string.theme_studio_texture_scale_coarse),
+                    chrome = chrome,
+                )
+            }
             QuietSwitchRow(
                 title = stringResource(UiR.string.theme_studio_scroll_texture_with_text),
                 subtitle = stringResource(UiR.string.theme_studio_scroll_texture_with_text_sub),
                 checked = settings.scrollBackgroundTextureWithText,
                 onCheckedChange = { enabled ->
-                    onUpdateSettings { it.copy(scrollBackgroundTextureWithText = enabled) }
+                    onUpdateSettings { cur -> cur.copy(paperTextureOptions = cur.paperTextureOptions.copy(scrollWithText = enabled)) }
                 },
                 chrome = chrome,
             )
@@ -2152,6 +2176,7 @@ private fun PaletteLivePreviewSurface(
     accentHex: String,
     texture: BackgroundTexture,
     textureIntensity: Float,
+    textureScale: Float = ReaderSettings.DEFAULT_TEXTURE_SCALE,
     customTexture: CustomBackgroundTexture?,
     isDarkSlot: Boolean,
     illustrationId: String,
@@ -2203,57 +2228,17 @@ private fun PaletteLivePreviewSurface(
                     modifier = Modifier.matchParentSize(),
                 )
             } else if (texture != BackgroundTexture.NONE && texture != BackgroundTexture.CUSTOM) {
-                val strength = (textureIntensity / WARM_NIGHT_TEXTURE_INTENSITY).coerceIn(0.45f, 1.35f)
+                val strength = textureIntensity.coerceIn(ReaderSettings.MIN_TEXTURE_INTENSITY, 1f)
+                val grain = textureScale.coerceIn(ReaderSettings.MIN_TEXTURE_SCALE, ReaderSettings.MAX_TEXTURE_SCALE)
                 Canvas(modifier = Modifier.matchParentSize()) {
-                    when (texture) {
-                        BackgroundTexture.PAPER_GRAIN, BackgroundTexture.NEWSPRINT -> {
-                            val density = if (texture == BackgroundTexture.NEWSPRINT) 140 else 110
-                            var seed = if (texture == BackgroundTexture.NEWSPRINT) 73 else 31
-                            repeat(density) {
-                                seed = (seed * 1103515245 + 12345) and 0x7fffffff
-                                val x = (seed % 1000) / 1000f * size.width
-                                seed = (seed * 1103515245 + 12345) and 0x7fffffff
-                                val y = (seed % 1000) / 1000f * size.height
-                                val alpha = ((if (it % 3 == 0) 0.18f else 0.10f) * strength).coerceAtMost(0.32f)
-                                val radius = if (it % 5 == 0) 1.3f else 0.8f
-                                drawCircle(markColor.copy(alpha = alpha), radius = radius, center = Offset(x, y))
-                            }
-                        }
-                        BackgroundTexture.DOT_GRID -> {
-                            val step = 11.dp.toPx()
-                            val alpha = (0.18f * strength).coerceAtMost(0.30f)
-                            var x = step * 0.5f
-                            while (x < size.width) {
-                                var y = step * 0.5f
-                                while (y < size.height) {
-                                    drawCircle(markColor.copy(alpha = alpha), radius = 1f, center = Offset(x, y))
-                                    y += step
-                                }
-                                x += step
-                            }
-                        }
-                        BackgroundTexture.LINEN, BackgroundTexture.RULED -> {
-                            val step = 10.dp.toPx()
-                            val hAlpha = (0.14f * strength).coerceAtMost(0.26f)
-                            var y = step
-                            while (y < size.height) {
-                                drawLine(markColor.copy(alpha = hAlpha), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                                y += step
-                            }
-                            if (texture == BackgroundTexture.LINEN) {
-                                val vAlpha = (0.09f * strength).coerceAtMost(0.18f)
-                                var x = step
-                                while (x < size.width) {
-                                    drawLine(markColor.copy(alpha = vAlpha), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                                    x += step
-                                }
-                            }
-                        }
-                        BackgroundTexture.NONE, BackgroundTexture.CUSTOM -> Unit
-                        else -> {
-                            drawRect(color = markColor.copy(alpha = (0.10f * strength).coerceAtMost(0.20f)))
-                        }
-                    }
+                    drawStudioTexturePattern(
+                        texture = texture,
+                        markColor = markColor,
+                        isDark = isPaperBgDark,
+                        strength = strength,
+                        scale = grain,
+                        compact = false,
+                    )
                 }
             }
 
@@ -2351,50 +2336,172 @@ private fun TexturePreviewThumbnail(
                 .background(paperColor)
                 .border(0.75.dp, borderColor, RoundedCornerShape(7.dp)),
     ) {
-        when (texture) {
-            BackgroundTexture.NONE, BackgroundTexture.CUSTOM -> Unit
-            BackgroundTexture.PAPER_GRAIN, BackgroundTexture.NEWSPRINT -> {
-                val density = if (texture == BackgroundTexture.NEWSPRINT) 54 else 42
-                var seed = if (texture == BackgroundTexture.NEWSPRINT) 73 else 31
-                repeat(density) {
-                    seed = (seed * 1103515245 + 12345) and 0x7fffffff
-                    val x = (seed % 1000) / 1000f * size.width
-                    seed = (seed * 1103515245 + 12345) and 0x7fffffff
-                    val y = (seed % 1000) / 1000f * size.height
-                    val alpha = if (it % 3 == 0) 0.22f else 0.13f
-                    val radius = if (it % 5 == 0) 1.4f else 0.85f
-                    drawCircle(markColor.copy(alpha = alpha), radius = radius, center = Offset(x, y))
-                }
+        drawStudioTexturePattern(
+            texture = texture,
+            markColor = markColor,
+            isDark = isDark,
+            strength = 0.72f,
+            scale = 1f,
+            compact = true,
+        )
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioTexturePattern(
+    texture: BackgroundTexture,
+    markColor: Color,
+    isDark: Boolean,
+    strength: Float,
+    scale: Float,
+    compact: Boolean,
+) {
+    val alphaBoost = if (compact) 1.0f else (0.35f + strength * 0.95f).coerceIn(0.25f, 1.3f)
+    when (texture) {
+        BackgroundTexture.NONE, BackgroundTexture.CUSTOM -> Unit
+        BackgroundTexture.PAPER_GRAIN -> {
+            val count = if (compact) 70 else 170
+            var seed = 31
+            repeat(count) {
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val x = (seed % 1000) / 1000f * size.width
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val y = (seed % 1000) / 1000f * size.height
+                val a = (0.09f * alphaBoost).coerceAtMost(0.20f)
+                drawCircle(markColor.copy(alpha = a), radius = (0.65f * scale).coerceIn(0.45f, 1.25f), center = Offset(x, y))
             }
-            BackgroundTexture.DOT_GRID -> {
-                val step = 7.dp.toPx()
-                var x = step * 0.5f
+        }
+        BackgroundTexture.WASHI -> {
+            val silkColor = if (isDark) Color(0xFFF0E6D0) else Color(0xFF9C886C)
+            val count = if (compact) 9 else 22
+            var seed = 109
+            repeat(count) {
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val x = (seed % 1000) / 1000f * size.width
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val y = (seed % 1000) / 1000f * size.height
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val dx = (((seed % 200) - 100) / 100f) * (if (compact) 14.dp.toPx() else 28.dp.toPx()) * scale
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val dy = (((seed % 200) - 100) / 100f) * (if (compact) 10.dp.toPx() else 20.dp.toPx()) * scale
+                val a = ((if (it % 2 == 0) 0.24f else 0.14f) * alphaBoost).coerceAtMost(0.36f)
+                drawLine(silkColor.copy(alpha = a), Offset(x, y), Offset(x + dx, y + dy), strokeWidth = 1.05f)
+            }
+        }
+        BackgroundTexture.COTTON -> {
+            val step = (if (compact) 5.5f else 9f).dp.toPx() * scale.coerceIn(0.6f, 1.5f)
+            val highlightColor = if (isDark) Color(0xFFEBE1D1) else Color(0xFFFFFFFF)
+            val r = (step * 0.28f).coerceIn(1.1f, 3.6f)
+            var y = step * 0.5f
+            var row = 0
+            while (y < size.height) {
+                var x = if (row % 2 == 0) step * 0.5f else step
                 while (x < size.width) {
-                    var y = step * 0.5f
-                    while (y < size.height) {
-                        drawCircle(markColor.copy(alpha = 0.22f), radius = 1f, center = Offset(x, y))
-                        y += step
-                    }
+                    drawCircle(markColor.copy(alpha = (0.13f * alphaBoost).coerceAtMost(0.24f)), radius = r, center = Offset(x + 0.6f, y + 0.6f))
+                    drawCircle(highlightColor.copy(alpha = (0.18f * alphaBoost).coerceAtMost(0.32f)), radius = r * 0.85f, center = Offset(x - 0.5f, y - 0.5f))
                     x += step
                 }
+                y += step * 0.85f
+                row++
             }
-            BackgroundTexture.LINEN, BackgroundTexture.RULED -> {
-                val step = 6.dp.toPx()
-                var y = step
+        }
+        BackgroundTexture.LAID -> {
+            val ribStep = (if (compact) 2.6f else 3.8f).dp.toPx() * scale.coerceIn(0.6f, 1.5f)
+            var y = ribStep * 0.5f
+            while (y < size.height) {
+                drawLine(markColor.copy(alpha = (0.15f * alphaBoost).coerceAtMost(0.26f)), Offset(0f, y), Offset(size.width, y), strokeWidth = 0.8f)
+                y += ribStep
+            }
+            val chainStep = (if (compact) 16f else 28f).dp.toPx() * scale.coerceIn(0.6f, 1.5f)
+            var x = chainStep * 0.5f
+            while (x < size.width) {
+                drawLine(markColor.copy(alpha = (0.24f * alphaBoost).coerceAtMost(0.38f)), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.15f)
+                x += chainStep
+            }
+        }
+        BackgroundTexture.NEWSPRINT -> {
+            val inkGray = if (isDark) Color(0xFFB8C2CC) else Color(0xFF3A3F45)
+            val streakCount = if (compact) 14 else 32
+            var seed = 73
+            repeat(streakCount) {
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val x = (seed % 1000) / 1000f * size.width
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val y = (seed % 1000) / 1000f * size.height
+                val len = (if (compact) 7f else 14f).dp.toPx() * scale
+                drawLine(inkGray.copy(alpha = (0.18f * alphaBoost).coerceAtMost(0.32f)), Offset(x, y), Offset(x + len, y), strokeWidth = 0.9f)
+            }
+            val fleckCount = if (compact) 36 else 95
+            repeat(fleckCount) {
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val x = (seed % 1000) / 1000f * size.width
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val y = (seed % 1000) / 1000f * size.height
+                val a = ((if (it % 4 == 0) 0.28f else 0.14f) * alphaBoost).coerceAtMost(0.40f)
+                drawCircle(inkGray.copy(alpha = a), radius = (if (it % 4 == 0) 1.25f else 0.75f) * scale.coerceIn(0.6f, 1.4f), center = Offset(x, y))
+            }
+        }
+        BackgroundTexture.KRAFT -> {
+            val kraftInk = if (isDark) Color(0xFFD2A675) else Color(0xFF5A381B)
+            val streakCount = if (compact) 22 else 52
+            var seed = 157
+            repeat(streakCount) {
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val x = (seed % 1000) / 1000f * size.width
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val y = (seed % 1000) / 1000f * size.height
+                val len = (if (compact) 10f else 22f).dp.toPx() * scale
+                drawLine(kraftInk.copy(alpha = (0.20f * alphaBoost).coerceAtMost(0.34f)), Offset(x, y), Offset(x + len, y + 1.2f), strokeWidth = 1.0f)
+            }
+            repeat(if (compact) 14 else 38) {
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val x = (seed % 1000) / 1000f * size.width
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val y = (seed % 1000) / 1000f * size.height
+                drawCircle(kraftInk.copy(alpha = (0.26f * alphaBoost).coerceAtMost(0.38f)), radius = 1.05f, center = Offset(x, y))
+            }
+        }
+        BackgroundTexture.LINEN -> {
+            val step = (if (compact) 4.5f else 7.5f).dp.toPx() * scale.coerceIn(0.6f, 1.5f)
+            var y = step * 0.5f
+            while (y < size.height) {
+                drawLine(markColor.copy(alpha = (0.16f * alphaBoost).coerceAtMost(0.28f)), Offset(0f, y), Offset(size.width, y), strokeWidth = 0.9f)
+                y += step
+            }
+            var x = step * 0.5f
+            while (x < size.width) {
+                drawLine(markColor.copy(alpha = (0.13f * alphaBoost).coerceAtMost(0.24f)), Offset(x, 0f), Offset(x, size.height), strokeWidth = 0.9f)
+                x += step
+            }
+        }
+        BackgroundTexture.PARCHMENT_VIGNETTE -> {
+            val edgeColor = if (isDark) Color(0xFF130E09) else Color(0xFF7B4B24)
+            drawRect(
+                brush =
+                    Brush.radialGradient(
+                        colors = listOf(Color.Transparent, edgeColor.copy(alpha = (0.24f * alphaBoost).coerceAtMost(0.38f))),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = maxOf(size.width, size.height) * 0.72f,
+                    ),
+            )
+        }
+        BackgroundTexture.RULED -> {
+            val step = (if (compact) 6.5f else 11f).dp.toPx() * scale.coerceIn(0.6f, 1.5f)
+            var y = step
+            while (y < size.height) {
+                drawLine(markColor.copy(alpha = (0.18f * alphaBoost).coerceAtMost(0.28f)), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                y += step
+            }
+        }
+        BackgroundTexture.DOT_GRID -> {
+            val step = (if (compact) 6.5f else 11f).dp.toPx() * scale.coerceIn(0.6f, 1.5f)
+            var x = step * 0.5f
+            while (x < size.width) {
+                var y = step * 0.5f
                 while (y < size.height) {
-                    drawLine(markColor.copy(alpha = 0.18f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    drawCircle(markColor.copy(alpha = (0.22f * alphaBoost).coerceAtMost(0.34f)), radius = 1f, center = Offset(x, y))
                     y += step
                 }
-                if (texture == BackgroundTexture.LINEN) {
-                    var x = step
-                    while (x < size.width) {
-                        drawLine(markColor.copy(alpha = 0.12f), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                        x += step
-                    }
-                }
-            }
-            else -> {
-                drawRect(color = markColor.copy(alpha = 0.12f))
+                x += step
             }
         }
     }

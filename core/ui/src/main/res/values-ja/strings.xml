@@ -279,6 +279,9 @@
     <string name="theme_studio_caption_clay_brown">クレイブラウン</string>
     <string name="theme_studio_paper_texture">紙の質感</string>
     <string name="theme_studio_texture_strength">質感の強さ</string>
+    <string name="theme_studio_texture_scale">粒子の細かさ</string>
+    <string name="theme_studio_texture_scale_fine">細かい</string>
+    <string name="theme_studio_texture_scale_coarse">粗い</string>
     <string name="theme_studio_scroll_texture_with_text">テキストと一緒に質感をスクロール</string>
     <string name="theme_studio_scroll_texture_with_text_sub">縦スクロール時に紙の質感を本文に固定して動かします</string>
     <string name="theme_studio_contrast_check">コントラスト確認</string>
@@ -321,7 +324,11 @@
     <string name="theme_preset_sage_slate_name">セージペーパー</string>
     <string name="theme_preset_sage_slate_sub">落ち着いたセージとチャコール</string>
     <string name="texture_none">無地</string>
-    <string name="texture_paper_grain">紙目</string>
+    <string name="texture_paper_grain">上質紙</string>
+    <string name="texture_washi">和紙</string>
+    <string name="texture_cotton">コットン</string>
+    <string name="texture_laid">レイド</string>
+    <string name="texture_kraft">クラフト</string>
     <string name="texture_linen">リネン</string>
     <string name="texture_newsprint">新聞紙</string>
     <string name="texture_ruled">罫線</string>

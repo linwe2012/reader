@@ -607,10 +607,14 @@ fun BackgroundTexture.localizedLabel(): String =
     when (this) {
         BackgroundTexture.NONE -> stringResource(R.string.texture_none)
         BackgroundTexture.PAPER_GRAIN -> stringResource(R.string.texture_paper_grain)
-        BackgroundTexture.LINEN -> stringResource(R.string.texture_linen)
+        BackgroundTexture.WASHI -> stringResource(R.string.texture_washi)
+        BackgroundTexture.COTTON -> stringResource(R.string.texture_cotton)
+        BackgroundTexture.LAID -> stringResource(R.string.texture_laid)
         BackgroundTexture.NEWSPRINT -> stringResource(R.string.texture_newsprint)
+        BackgroundTexture.KRAFT -> stringResource(R.string.texture_kraft)
+        BackgroundTexture.LINEN -> stringResource(R.string.texture_linen)
+        BackgroundTexture.PARCHMENT_VIGNETTE -> stringResource(R.string.texture_parchment_vignette)
         BackgroundTexture.RULED -> stringResource(R.string.texture_ruled)
         BackgroundTexture.DOT_GRID -> stringResource(R.string.texture_dot_grid)
-        BackgroundTexture.PARCHMENT_VIGNETTE -> stringResource(R.string.texture_parchment_vignette)
         BackgroundTexture.CUSTOM -> stringResource(R.string.theme_studio_tab_custom)
     }

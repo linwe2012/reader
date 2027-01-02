@@ -1569,6 +1569,7 @@ fun TextBookReaderView(
                             } else {
                                 null
                             },
+                        textureScale = settings.sanitizedTextureScale,
                     )
                     // Non-blocking Initial-pass tap detector:
                     // - Normal mode: single tap fires immediately (no competing drag consumption).
@@ -2664,6 +2665,7 @@ fun TextBookReaderView(
                                             intensity = settings.sanitizedTextureIntensity,
                                             isDark = palette.isDark,
                                             customTexture = settings.activeCustomTexture,
+                                            textureScale = settings.sanitizedTextureScale,
                                         ),
                             ) {
                                 Column(
@@ -2831,6 +2833,7 @@ fun TextBookReaderView(
                                         intensity = settings.sanitizedTextureIntensity,
                                         isDark = palette.isDark,
                                         customTexture = settings.activeCustomTexture,
+                                        textureScale = settings.sanitizedTextureScale,
                                     ),
                         ) { pageIdx ->
                             if (!pageLayoutReady) return@HorizontalPager

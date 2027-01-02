@@ -484,6 +484,7 @@ internal fun ReaderThemeTabContent(
                 }
             }
         var intensity by remember(settings.sanitizedTextureIntensity) { mutableFloatStateOf(settings.sanitizedTextureIntensity) }
+        var textureScale by remember(settings.sanitizedTextureScale) { mutableFloatStateOf(settings.sanitizedTextureScale) }
         val builtInTextures = remember { BackgroundTexture.entries.filter { it != BackgroundTexture.CUSTOM } }
         val activeCustomTex = settings.activeCustomTexture
         Column(
@@ -605,10 +606,11 @@ internal fun ReaderThemeTabContent(
                                         .height(34.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .readerBackgroundTexture(
-                                            active.backgroundColor,
-                                            texture,
-                                            intensity,
-                                            active.isDark,
+                                            baseColor = active.backgroundColor,
+                                            texture = texture,
+                                            intensity = intensity.coerceAtLeast(0.55f),
+                                            isDark = active.isDark,
+                                            textureScale = textureScale,
                                         ).border(0.75.dp, chrome.border, RoundedCornerShape(8.dp)),
                             )
                             Text(
@@ -764,7 +766,10 @@ internal fun ReaderThemeTabContent(
                 }
                 QuietThinSlider(
                     value = intensity,
-                    onValueChange = { intensity = it },
+                    onValueChange = {
+                        intensity = it
+                        updateThemeSettings { cur -> cur.copy(backgroundTextureIntensity = it) }
+                    },
                     onValueChangeFinished = {
                         val value = intensity
                         updateThemeSettings { it.copy(backgroundTextureIntensity = value) }
@@ -772,12 +777,58 @@ internal fun ReaderThemeTabContent(
                     chrome = chrome,
                     valueRange = ReaderSettings.MIN_TEXTURE_INTENSITY..ReaderSettings.MAX_TEXTURE_INTENSITY,
                 )
+                if (settings.backgroundTexture != BackgroundTexture.CUSTOM) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.theme_studio_texture_scale),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.inkMuted,
+                        )
+                        Text(
+                            text = "${(textureScale * PERCENT_SCALE).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                    QuietThinSlider(
+                        value = textureScale,
+                        onValueChange = {
+                            textureScale = it
+                            updateThemeSettings { cur -> cur.copy(paperTextureOptions = cur.paperTextureOptions.copy(scale = it)) }
+                        },
+                        onValueChangeFinished = {
+                            val value = textureScale
+                            updateThemeSettings { cur -> cur.copy(paperTextureOptions = cur.paperTextureOptions.copy(scale = value)) }
+                        },
+                        chrome = chrome,
+                        valueRange = ReaderSettings.MIN_TEXTURE_SCALE..ReaderSettings.MAX_TEXTURE_SCALE,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.theme_studio_texture_scale_fine),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                        )
+                        Text(
+                            text = stringResource(UiR.string.theme_studio_texture_scale_coarse),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.inkMuted,
+                        )
+                    }
+                }
                 QuietSwitchRow(
                     title = stringResource(UiR.string.theme_studio_scroll_texture_with_text),
                     subtitle = stringResource(UiR.string.theme_studio_scroll_texture_with_text_sub),
                     checked = settings.scrollBackgroundTextureWithText,
                     onCheckedChange = { enabled ->
-                        updateThemeSettings { it.copy(scrollBackgroundTextureWithText = enabled) }
+                        updateThemeSettings { cur -> cur.copy(paperTextureOptions = cur.paperTextureOptions.copy(scrollWithText = enabled)) }
                     },
                     chrome = chrome,
                     fullBleedInCard = false,

@@ -116,11 +116,13 @@ object ReaderStyleMapper {
                 nonRepeatingCustom -> "no-repeat"
                 else -> "repeat"
             }
+        val proceduralTilePx = (512f * settings.sanitizedTextureScale).toInt().coerceIn(192, 1024)
         val bgSize =
             when {
                 nonRepeatingCustom && scrollTextureWithText -> "100% auto"
                 nonRepeatingCustom -> "cover"
-                else -> "512px 512px"
+                activeCustomTexture != null -> "512px 512px"
+                else -> "${proceduralTilePx}px ${proceduralTilePx}px"
             }
         val hasTexture = texture != com.linleon.reader.model.BackgroundTexture.NONE
         val selectedFont = settings.customFonts.firstOrNull { it.id == settings.customFontId }

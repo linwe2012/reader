@@ -7425,6 +7425,7 @@ private fun OpeningPagePaperPlaceholder(
                     intensity = settings.sanitizedTextureIntensity,
                     isDark = isDark,
                     customTexture = settings.activeCustomTexture,
+                    textureScale = settings.sanitizedTextureScale,
                 ).padding(horizontal = 28.dp, vertical = 56.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {

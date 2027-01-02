@@ -292,6 +292,9 @@
     <string name="theme_studio_caption_clay_brown">Clay brown</string>
     <string name="theme_studio_paper_texture">Paper texture</string>
     <string name="theme_studio_texture_strength">Texture strength</string>
+    <string name="theme_studio_texture_scale">Grain fineness</string>
+    <string name="theme_studio_texture_scale_fine">Fine</string>
+    <string name="theme_studio_texture_scale_coarse">Coarse</string>
     <string name="theme_studio_scroll_texture_with_text">Scroll texture with text</string>
     <string name="theme_studio_scroll_texture_with_text_sub">Move the paper texture along with text in vertical scroll mode</string>
     <string name="theme_studio_contrast_check">Contrast check</string>
@@ -334,7 +337,11 @@
     <string name="theme_preset_sage_slate_name">Sage Paper</string>
     <string name="theme_preset_sage_slate_sub">Calm botanical sage &amp; charcoal</string>
     <string name="texture_none">Solid</string>
-    <string name="texture_paper_grain">Paper</string>
+    <string name="texture_paper_grain">Fine paper</string>
+    <string name="texture_washi">Rice paper</string>
+    <string name="texture_cotton">Cotton</string>
+    <string name="texture_laid">Laid</string>
+    <string name="texture_kraft">Kraft</string>
     <string name="texture_linen">Linen</string>
     <string name="texture_newsprint">Newsprint</string>
     <string name="texture_ruled">Ruled</string>

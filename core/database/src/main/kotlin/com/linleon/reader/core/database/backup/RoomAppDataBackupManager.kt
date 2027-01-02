@@ -443,6 +443,7 @@ class RoomAppDataBackupManager(
             .put("oledPureBlack", s.oledPureBlack)
             .put("backgroundTexture", s.backgroundTexture.name)
             .put("backgroundTextureIntensity", s.backgroundTextureIntensity.toDouble())
+            .put("backgroundTextureScale", s.backgroundTextureScale.toDouble())
             .put("scrollBackgroundTextureWithText", s.scrollBackgroundTextureWithText)
             .put("activeCustomTextureId", s.activeCustomTextureId ?: JSONObject.NULL)
             .put("customBackgroundTextures", customTexturesJson)
@@ -709,7 +710,11 @@ class RoomAppDataBackupManager(
             oledPureBlack = o.optBoolean("oledPureBlack", base.oledPureBlack),
             backgroundTexture = o.optEnum("backgroundTexture", base.backgroundTexture),
             backgroundTextureIntensity = o.optFloat("backgroundTextureIntensity", base.backgroundTextureIntensity),
-            scrollBackgroundTextureWithText = o.optBoolean("scrollBackgroundTextureWithText", base.scrollBackgroundTextureWithText),
+            paperTextureOptions =
+                com.linleon.reader.model.PaperTextureOptions(
+                    scale = o.optFloat("backgroundTextureScale", base.backgroundTextureScale),
+                    scrollWithText = o.optBoolean("scrollBackgroundTextureWithText", base.scrollBackgroundTextureWithText),
+                ),
             activeCustomTextureId = o.optStringOrNull("activeCustomTextureId") ?: base.activeCustomTextureId,
             customBackgroundTextures =
                 o.optJSONArray("customBackgroundTextures")?.let { arr ->

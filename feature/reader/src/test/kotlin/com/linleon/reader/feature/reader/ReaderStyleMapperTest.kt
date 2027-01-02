@@ -134,8 +134,14 @@ class ReaderStyleMapperTest {
 
         assertTrue(css.contains("background-image: url(\"data:image/png;base64,"))
         assertTrue(css.contains("background-repeat: repeat !important;"))
-        assertTrue(css.contains("background-size: 512px 512px !important;"))
+        assertTrue(css.contains("background-size: 384px 384px !important;"))
         assertTrue(css.contains("#000000"))
+
+        val fullScaleCss =
+            ReaderStyleMapper.generateScopedCss(
+                settings.copy(paperTextureOptions = com.linleon.reader.model.PaperTextureOptions(scale = 1.0f)),
+            )
+        assertTrue(fullScaleCss.contains("background-size: 512px 512px !important;"))
     }
 
     @Test
@@ -158,7 +164,7 @@ class ReaderStyleMapperTest {
                 ReaderSettings(
                     readingMode = ReadingMode.CONTINUOUS_VERTICAL,
                     backgroundTexture = BackgroundTexture.PAPER_GRAIN,
-                    scrollBackgroundTextureWithText = false,
+                    paperTextureOptions = com.linleon.reader.model.PaperTextureOptions(scrollWithText = false),
                 ),
             )
         val scrollingCss =
@@ -166,7 +172,7 @@ class ReaderStyleMapperTest {
                 ReaderSettings(
                     readingMode = ReadingMode.CONTINUOUS_VERTICAL,
                     backgroundTexture = BackgroundTexture.PAPER_GRAIN,
-                    scrollBackgroundTextureWithText = true,
+                    paperTextureOptions = com.linleon.reader.model.PaperTextureOptions(scrollWithText = true),
                 ),
             )
         assertTrue(fixedCss.contains("background-attachment: fixed !important;"))

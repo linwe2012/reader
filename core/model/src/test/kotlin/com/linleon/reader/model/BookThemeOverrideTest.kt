@@ -65,6 +65,7 @@ class BookThemeOverrideTest {
                 oledPureBlack = true,
                 backgroundTexture = BackgroundTexture.LINEN,
                 backgroundTextureIntensity = 0.62f,
+                backgroundTextureScale = 1.25f,
                 scrollBackgroundTextureWithText = true,
                 activeCustomTextureId = "tex-42",
             )
@@ -90,6 +91,7 @@ class BookThemeOverrideTest {
         assertTrue(resolved.oledPureBlack)
         assertEquals(BackgroundTexture.LINEN, resolved.backgroundTexture)
         assertEquals(0.62f, resolved.backgroundTextureIntensity, 0.0001f)
+        assertEquals(1.25f, resolved.backgroundTextureScale, 0.0001f)
         assertTrue(resolved.scrollBackgroundTextureWithText)
         assertEquals("tex-42", resolved.activeCustomTextureId)
 
@@ -113,9 +115,13 @@ class BookThemeOverrideTest {
                 accentColorHex = "#8A5A2B",
                 activeCustomPresetId = "preset\twith\\special\nchars",
                 oledPureBlack = true,
-                backgroundTexture = BackgroundTexture.CUSTOM,
+                backgroundTexture = BackgroundTexture.WASHI,
                 backgroundTextureIntensity = 0.72f,
-                scrollBackgroundTextureWithText = true,
+                paperTextureOptions =
+                    PaperTextureOptions(
+                        scale = 0.55f,
+                        scrollWithText = true,
+                    ),
                 activeCustomTextureId = "tex\\id",
             )
         val firstOverride = BookThemeOverride.fromSettings(sample)
@@ -162,6 +168,7 @@ class BookThemeOverrideTest {
         assertTrue(entry.oledPureBlack)
         assertEquals(BackgroundTexture.NONE, entry.backgroundTexture)
         assertEquals(ReaderSettings.MAX_TEXTURE_INTENSITY, entry.backgroundTextureIntensity, 0.0001f)
+        assertEquals(ReaderSettings.DEFAULT_TEXTURE_SCALE, entry.backgroundTextureScale, 0.0001f)
         assertTrue(entry.scrollBackgroundTextureWithText)
         assertNull(entry.activeCustomTextureId)
     }

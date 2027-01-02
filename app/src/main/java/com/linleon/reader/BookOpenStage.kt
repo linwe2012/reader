@@ -840,6 +840,7 @@ fun BookOpenStage(
     modifier: Modifier = Modifier,
     backgroundTexture: BackgroundTexture = BackgroundTexture.NONE,
     backgroundTextureIntensity: Float = ReaderSettings.DEFAULT_TEXTURE_INTENSITY,
+    backgroundTextureScale: Float = ReaderSettings.DEFAULT_TEXTURE_SCALE,
     customBackgroundTexture: CustomBackgroundTexture? = null,
     readerIsDark: Boolean = appIsDark,
     coverStyle: BookCoverStyle = BookCoverStyle(),
@@ -874,6 +875,7 @@ fun BookOpenStage(
         PaperTextureSpec(
             texture = backgroundTexture,
             intensity = backgroundTextureIntensity,
+            scale = backgroundTextureScale,
             customTexture = customBackgroundTexture,
             isDark = readerIsDark,
         )
@@ -925,6 +927,7 @@ fun BookOpenStage(
                             intensity = paperTexture.intensity,
                             isDark = paperTexture.isDark,
                             customTexture = paperTexture.customTexture,
+                            textureScale = paperTexture.scale,
                         ).transitionTouchInterceptor(
                             bookId = book.id.value,
                             phase = phase,
@@ -1216,6 +1219,7 @@ private fun GridOrListBook3DOverlay(
                             intensity = paperTexture.intensity,
                             isDark = paperTexture.isDark,
                             customTexture = paperTexture.customTexture,
+                            textureScale = paperTexture.scale,
                         ),
             ) {
                 val useDirectReaderRender = atRest || isOpeningInteractive
@@ -1750,6 +1754,7 @@ private fun SpineBook3DOverlay(
                             intensity = paperTexture.intensity,
                             isDark = paperTexture.isDark,
                             customTexture = paperTexture.customTexture,
+                            textureScale = paperTexture.scale,
                         ),
             ) {
                 val useDirectReaderRender = atRest || isOpeningInteractive
@@ -2021,6 +2026,7 @@ private fun SpineBook3DOverlay(
 private data class PaperTextureSpec(
     val texture: BackgroundTexture,
     val intensity: Float,
+    val scale: Float = ReaderSettings.DEFAULT_TEXTURE_SCALE,
     val customTexture: CustomBackgroundTexture?,
     val isDark: Boolean,
 )
@@ -3096,6 +3102,7 @@ private fun InsideCoverLining(
                     intensity = paperTexture.intensity,
                     isDark = paperTexture.isDark,
                     customTexture = paperTexture.customTexture,
+                    textureScale = paperTexture.scale,
                 ),
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -3146,6 +3153,7 @@ private fun BookFirstPagePlaceholder(
                     intensity = paperTexture.intensity,
                     isDark = paperTexture.isDark,
                     customTexture = paperTexture.customTexture,
+                    textureScale = paperTexture.scale,
                 ).padding(horizontal = 28.dp, vertical = 56.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {

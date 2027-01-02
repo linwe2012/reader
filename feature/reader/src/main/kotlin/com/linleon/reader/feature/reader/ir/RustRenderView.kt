@@ -340,6 +340,7 @@ fun RustRenderView(
                     intensity = settings.sanitizedTextureIntensity,
                     isDark = isDark,
                     customTexture = settings.activeCustomTexture,
+                    textureScale = settings.sanitizedTextureScale,
                 ),
     ) {
         val widthPx = with(density) { maxWidth.toPx().roundToInt().coerceAtLeast(1) }
@@ -1350,6 +1351,7 @@ fun RustRenderView(
                             intensity = settings.sanitizedTextureIntensity,
                             isDark = isDark,
                             customTexture = settings.activeCustomTexture,
+                            textureScale = settings.sanitizedTextureScale,
                         ).then(interactiveModifier),
             ) {
                 if (effectiveDisplayList != null) {

@@ -3607,6 +3607,7 @@ class MainActivity : AppCompatActivity() {
                                 reduceMotion = shouldReduceMotion(),
                                 backgroundTexture = stagedSettings.backgroundTexture,
                                 backgroundTextureIntensity = stagedSettings.sanitizedTextureIntensity,
+                                backgroundTextureScale = stagedSettings.sanitizedTextureScale,
                                 customBackgroundTexture = stagedSettings.activeCustomTexture,
                                 readerIsDark = readerPalette.isDark,
                                 coverStyle =

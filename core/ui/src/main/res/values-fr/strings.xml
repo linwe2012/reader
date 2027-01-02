@@ -285,6 +285,9 @@
     <string name="theme_studio_caption_clay_brown">Brun argile</string>
     <string name="theme_studio_paper_texture">Texture du papier</string>
     <string name="theme_studio_texture_strength">Intensité de texture</string>
+    <string name="theme_studio_texture_scale">Finesse du grain</string>
+    <string name="theme_studio_texture_scale_fine">Fin</string>
+    <string name="theme_studio_texture_scale_coarse">Épais</string>
     <string name="theme_studio_scroll_texture_with_text">Faire défiler la texture avec le texte</string>
     <string name="theme_studio_scroll_texture_with_text_sub">Déplace la texture du papier avec le texte en mode défilement vertical</string>
     <string name="theme_studio_contrast_check">Vérification du contraste</string>
@@ -327,7 +330,11 @@
     <string name="theme_preset_sage_slate_name">Papier sauge</string>
     <string name="theme_preset_sage_slate_sub">Sauge botanique apaisante et fusain</string>
     <string name="texture_none">Uni</string>
-    <string name="texture_paper_grain">Papier</string>
+    <string name="texture_paper_grain">Papier fin</string>
+    <string name="texture_washi">Papier de riz</string>
+    <string name="texture_cotton">Coton</string>
+    <string name="texture_laid">Vergé</string>
+    <string name="texture_kraft">Kraft</string>
     <string name="texture_linen">Lin</string>
     <string name="texture_newsprint">Journal</string>
     <string name="texture_ruled">Ligné</string>
