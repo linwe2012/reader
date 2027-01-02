@@ -1,11 +1,27 @@
 package com.linleon.reader.feature.reader
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.text.TextUtils
+import android.view.View
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchFields
 import com.linleon.reader.feature.reader.ir.IrSearchMode
@@ -21,8 +37,13 @@ import com.linleon.reader.feature.reader.pagination.extractForegroundChapterSumm
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.session.ReadiumPublicationSession
 import com.linleon.reader.feature.reader.style.CustomFontImporter
+import com.linleon.reader.feature.reader.style.SystemFontCatalog
+import com.linleon.reader.feature.reader.text.BASE_FONT_SIZE_SP
 import com.linleon.reader.feature.reader.text.PageMetrics
+import com.linleon.reader.feature.reader.text.ParagraphTextMeasurer
+import com.linleon.reader.feature.reader.text.ReaderPublisherColorConfig
 import com.linleon.reader.feature.reader.text.TextPageRange
+import com.linleon.reader.feature.reader.text.exactTextPageMaxHeightPx
 import com.linleon.reader.feature.reader.text.paginateChapterForIndex
 import com.linleon.reader.model.AnalyzedTextBook
 import com.linleon.reader.model.Book
@@ -104,6 +125,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -337,6 +359,98 @@ class ReaderViewModel(
 
     @Volatile
     private var latestBackgroundMetrics: PageMetrics? = null
+
+    @Volatile
+    private var latestBackgroundMaxHeightPx: Float? = null
+
+    @Volatile
+    private var latestBackgroundMeasurerConfig: BackgroundMeasurerConfig? = null
+
+    private data class BackgroundMeasurerConfig(
+        val layoutKey: String,
+        val settings: ReaderSettings,
+        val geometry: PaginationGeometry,
+        val embeddedFonts: Map<String, FontFamily>,
+        val bookId: String,
+    )
+
+    private fun buildBackgroundParagraphMeasurer(config: BackgroundMeasurerConfig): ParagraphTextMeasurer? {
+        val context = appContext ?: return null
+        val settings = config.settings
+        val geometry = config.geometry
+        val systemIsDark =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val palette = ReaderThemeResolver.resolve(settings, systemIsDark = systemIsDark)
+        val selectedCustomFont = settings.customFonts.firstOrNull { it.id == settings.customFontId }
+        val fontFamily = SystemFontCatalog.resolveComposeFontFamily(settings.fontFamily, selectedCustomFont)
+        val baseFontSizeSp = geometry.baseFontSizeSp.takeIf { it > 0f } ?: (BASE_FONT_SIZE_SP * settings.sanitizedFontSizeScale)
+        val lineHeightSp = baseFontSizeSp * settings.sanitizedLineHeight
+        val baseWeight = FontWeight(settings.sanitizedFontWeight.coerceIn(100, 900))
+        val bodyStyle =
+            TextStyle(
+                color = palette.textColor,
+                fontFamily = fontFamily,
+                fontSize = baseFontSizeSp.sp,
+                fontWeight = baseWeight,
+                lineHeight = lineHeightSp.sp,
+                letterSpacing = settings.sanitizedLetterSpacingEm.em,
+                hyphens = if (settings.hyphenation) Hyphens.Auto else Hyphens.None,
+                textDirection = TextDirection.Content,
+                lineBreak = LineBreak.Paragraph,
+                textAlign =
+                    when (settings.textAlignment) {
+                        TextAlignment.START -> TextAlign.Start
+                        TextAlignment.JUSTIFIED -> TextAlign.Justify
+                        TextAlignment.CENTER -> TextAlign.Center
+                        TextAlignment.END -> TextAlign.End
+                    },
+            )
+        val publisherColorConfig =
+            ReaderPublisherColorConfig(
+                mode = settings.publisherColorMode,
+                backgroundColor = palette.backgroundColor,
+                defaultTextColor = palette.textColor,
+                isDarkTheme = palette.isDark,
+            )
+        val accentColor = palette.textColor.copy(alpha = 0.72f)
+        val codeBg = palette.textColor.copy(alpha = 0.08f)
+        val layoutDirection =
+            if (geometry.localeTag.isNotBlank() &&
+                TextUtils.getLayoutDirectionFromLocale(Locale.forLanguageTag(geometry.localeTag)) == View.LAYOUT_DIRECTION_RTL
+            ) {
+                LayoutDirection.Rtl
+            } else {
+                LayoutDirection.Ltr
+            }
+        val replacementRules = settings.activeReplacementRulesForBook(config.bookId)
+        val isolatedTextMeasurer =
+            TextMeasurer(
+                defaultFontFamilyResolver = createFontFamilyResolver(context),
+                defaultDensity = Density(density = geometry.density, fontScale = geometry.fontScale),
+                defaultLayoutDirection = layoutDirection,
+                cacheSize = 32,
+            )
+        return ParagraphTextMeasurer(
+            textMeasurer = isolatedTextMeasurer,
+            bodyStyle = bodyStyle,
+            baseFontSizeSp = baseFontSizeSp,
+            contentWidthPx = geometry.widthPx.coerceAtLeast(1),
+            respectPublisherStyles = geometry.respectPublisherStyles,
+            headingBold = settings.headingBold,
+            headingSizeScale = geometry.headingSizeScale,
+            chapterTitleTopMarginLines = geometry.chapterTitleTopMarginLines,
+            chapterTitleBottomMarginLines = geometry.chapterTitleBottomMarginLines,
+            embeddedFonts = config.embeddedFonts,
+            chineseScriptMode = settings.chineseScriptMode,
+            textReplacementRules = replacementRules,
+            textColor = palette.textColor,
+            accentColor = accentColor,
+            codeBg = codeBg,
+            densityFactor = geometry.density,
+            publisherColorConfig = publisherColorConfig,
+            wrapCodeBlocks = settings.wrapCodeBlocks,
+        )
+    }
     private var embeddedFontsJob: Job? = null
     private var unsupportedFlagsJob: Job? = null
     private val progressWriteMutex = Mutex()
@@ -2336,6 +2450,8 @@ class ReaderViewModel(
         chapterPaginator?.close()
         chapterPaginator = null
         latestPaginationLayoutKey = null
+        latestBackgroundMaxHeightPx = null
+        latestBackgroundMeasurerConfig = null
         activeNativeIrSession?.releasePaginationHandle()
     }
 
@@ -2419,7 +2535,23 @@ class ReaderViewModel(
                 density = geometry.density,
                 respectPublisherStyles = geometry.respectPublisherStyles,
             )
+        val exactMaxHeightPx =
+            exactTextPageMaxHeightPx(
+                usableHeightPx = geometry.usableHeightPx,
+                lineHeightPx = geometry.lineHeightPx,
+                density = geometry.density,
+                footerVisible = settings.showFooterBar && !_uiState.value.focusModeEnabled,
+            )
         latestBackgroundMetrics = metrics
+        latestBackgroundMaxHeightPx = exactMaxHeightPx
+        latestBackgroundMeasurerConfig =
+            BackgroundMeasurerConfig(
+                layoutKey = key,
+                settings = settings,
+                geometry = geometry,
+                embeddedFonts = _uiState.value.irEmbeddedFonts,
+                bookId = book.id.value,
+            )
         latestPaginationLayoutKey = key
         val priorityChapter = _uiState.value.currentChapterIndex.coerceIn(0, (totalChapters - 1).coerceAtLeast(0))
         val existing = chapterPaginator
@@ -2427,13 +2559,30 @@ class ReaderViewModel(
             if (existing != null) {
                 existing
             } else {
+                // Single-threaded measurer owned exclusively by BackgroundChapterPaginator's worker
+                // coroutine so there is zero TextMeasurer cache contention with foreground rendering.
+                var workerMeasurerConfig: BackgroundMeasurerConfig? = null
+                var workerMeasurer: ParagraphTextMeasurer? = null
                 val created =
                     BackgroundChapterPaginator(
                         cache = pageIndexCache,
                         paginateChapter = { chIdx, onChapterProgress ->
                             val activeMetrics = latestBackgroundMetrics ?: return@BackgroundChapterPaginator null
+                            val activeMaxHeightPx = latestBackgroundMaxHeightPx ?: activeMetrics.usableHeightPx
+                            val measurerCfg = latestBackgroundMeasurerConfig
+                            if (measurerCfg != null && measurerCfg != workerMeasurerConfig) {
+                                workerMeasurer = runCatching { buildBackgroundParagraphMeasurer(measurerCfg) }.getOrNull()
+                                workerMeasurerConfig = measurerCfg
+                            }
                             val blocks = loadUnitBlocks(chIdx) ?: return@BackgroundChapterPaginator null
-                            paginateChapterForIndex(chIdx, blocks, activeMetrics, onProgress = onChapterProgress)
+                            paginateChapterForIndex(
+                                chapterIndex = chIdx,
+                                blocks = blocks,
+                                metrics = activeMetrics,
+                                onProgress = onChapterProgress,
+                                paragraphMeasurer = workerMeasurer,
+                                maxHeightPx = activeMaxHeightPx,
+                            )
                         },
                         isYieldRequested = { paginationYieldFlag.get() },
                         onLog = { msg -> android.util.Log.i("BgPagination", msg) },
