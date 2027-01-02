@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,9 +61,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -91,9 +86,11 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.computeReaderFooterReservePx
+import com.linleon.reader.feature.reader.pageturn.LocalOnPageMediaLoaded
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
+import com.linleon.reader.model.ReadingMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,6 +100,55 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
+
+/**
+ * Sentinel passed to [RustRenderView.initialPageIndex] (and emitted by [RustRenderView]'s
+ * `onChapterStep` callback on backward chapter swipes) meaning "land on the last page of the
+ * target chapter once its page count is known".
+ */
+const val RUST_LAST_PAGE_SENTINEL = -1
+
+/**
+ * Resolves a requested [initialPageIndex] (including [RUST_LAST_PAGE_SENTINEL]) against
+ * [pageCount], always returning a valid index in `0 until pageCount` (or `0` when empty).
+ */
+internal fun resolveRustTargetPage(
+    initialPageIndex: Int,
+    pageCount: Int,
+): Int {
+    if (pageCount <= 0) return 0
+    if (initialPageIndex == RUST_LAST_PAGE_SENTINEL) return pageCount - 1
+    return initialPageIndex.coerceIn(0, pageCount - 1)
+}
+
+/**
+ * Detects whether [text] is predominantly right-to-left (Arabic/Hebrew) script.
+ */
+internal fun isRtlScriptText(text: String): Boolean {
+    var rtlCount = 0
+    var ltrCount = 0
+    for (ch in text) {
+        when (Character.getDirectionality(ch)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            -> rtlCount++
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> ltrCount++
+        }
+    }
+    return rtlCount > 0 && rtlCount >= ltrCount
+}
+
+/**
+ * Snapshot of the previously visible page kept on screen during chapter/layout transitions until
+ * the target page of the new layout finishes rendering, preventing blank flashes.
+ */
+internal data class RustHeldPageSnapshot(
+    val displayList: RustDisplayList?,
+    val bitmap: Bitmap?,
+) {
+    val hasContent: Boolean
+        get() = displayList != null || (bitmap != null && !bitmap.isRecycled)
+}
 
 /**
  * Text overlay span passed into the Rust page engine for highlights, underlines, TTS, or search.
@@ -214,7 +260,7 @@ fun RustRenderView(
     onToggleOverlay: () -> Unit = {},
     onLinkTap: (href: String, isFootnote: Boolean, text: String) -> Unit = { _, _, _ -> },
     onPageChanged: (chapterIndex: Int, pageIndex: Int, pageCount: Int) -> Unit = { _, _, _ -> },
-    onChapterStep: (delta: Int) -> Unit = {},
+    onChapterStep: (delta: Int, targetPage: Int) -> Unit = { _, _ -> },
     onCopySelection: (String) -> Unit = {},
     onDefineSelection: (String) -> Unit = {},
     onHighlightSelection: (blockIndex: Int, startChar: Int, endChar: Int, text: String) -> Unit = { _, _, _, _ -> },
@@ -222,10 +268,12 @@ fun RustRenderView(
     onBookPageCountsReady: (chapterPageCounts: IntArray, totalPages: Int) -> Unit = { _, _ -> },
     guideLineYPx: Float? = null,
     verticalMode: Boolean = false,
+    isRtl: Boolean = false,
     bookCacheKey: String = "",
     navigator: RustRenderNavigatorController? = null,
     focusModeEnabled: Boolean = false,
     isTtsPlayerActive: Boolean = false,
+    onPageTurnActiveChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val systemIsDark = isSystemInDarkTheme()
@@ -296,6 +344,7 @@ fun RustRenderView(
     ) {
         val widthPx = with(density) { maxWidth.toPx().roundToInt().coerceAtLeast(1) }
         val heightPx = with(density) { maxHeight.toPx().roundToInt().coerceAtLeast(1) }
+        val pageHeightDp = maxHeight
         val insetLeftPx = readerInsets.getLeft(density, LayoutDirection.Ltr).toFloat()
         val insetRightPx = readerInsets.getRight(density, LayoutDirection.Ltr).toFloat()
         val insetTopPx = readerInsets.getTop(density).toFloat()
@@ -437,8 +486,11 @@ fun RustRenderView(
             }
 
         var layoutHandle by remember { mutableLongStateOf(0L) }
+        var layoutChapterIndex by remember { mutableIntStateOf(-1) }
+        var syncedLayoutHandle by remember { mutableLongStateOf(0L) }
         var layoutIsVertical by remember { mutableStateOf(false) }
         var pageCount by remember { mutableIntStateOf(0) }
+        var activePageIndex by remember { mutableIntStateOf(0) }
         var layoutFailed by remember { mutableStateOf(false) }
         var bookPagePrefixSums by remember(bookPageCountKey, cachedDiskEntry) {
             mutableStateOf(cachedDiskEntry?.second)
@@ -454,6 +506,7 @@ fun RustRenderView(
         val pageImageBitmaps = remember(bookHandle) { mutableStateMapOf<String, Bitmap>() }
         val pagePlainTexts = remember { mutableStateMapOf<Int, String>() }
         val lruOrder = remember { ArrayDeque<Int>() }
+        var heldPageSnapshot by remember { mutableStateOf<RustHeldPageSnapshot?>(null) }
         var renderedOverlays by remember { mutableStateOf<List<RustOverlaySpan>?>(null) }
         var activeSelection by remember { mutableStateOf<ActiveRustSelection?>(null) }
         var zoomedImage by remember { mutableStateOf<RustZoomedImage?>(null) }
@@ -540,12 +593,19 @@ fun RustRenderView(
             onDispose {
                 val oldHandle = layoutHandle
                 val oldIsVertical = layoutIsVertical
+                val oldHeldBitmap = heldPageSnapshot?.bitmap
                 layoutHandle = 0L
+                layoutChapterIndex = -1
+                syncedLayoutHandle = 0L
                 layoutIsVertical = false
+                heldPageSnapshot = null
                 pageBitmaps.values.forEach { bmp ->
                     if (!bmp.isRecycled) bmp.recycle()
                 }
                 pageBitmaps.clear()
+                if (oldHeldBitmap != null && !oldHeldBitmap.isRecycled) {
+                    oldHeldBitmap.recycle()
+                }
                 pageDisplayLists.clear()
                 pageImageBitmaps.values.forEach { bmp ->
                     if (!bmp.isRecycled) bmp.recycle()
@@ -565,6 +625,8 @@ fun RustRenderView(
                 val prev = layoutHandle
                 val prevIsVertical = layoutIsVertical
                 layoutHandle = 0L
+                layoutChapterIndex = -1
+                syncedLayoutHandle = 0L
                 layoutIsVertical = false
                 pageCount = 0
                 layoutFailed = true
@@ -574,7 +636,6 @@ fun RustRenderView(
             layoutFailed = false
             val previousHandle = layoutHandle
             val previousIsVertical = layoutIsVertical
-            val previousBitmaps = pageBitmaps.values.toList()
             val targetVertical = layoutKey.verticalMode
 
             val (newHandle, newCount) =
@@ -636,11 +697,39 @@ fun RustRenderView(
                     handle to count
                 }
 
+            // Bug 2 fix: snapshot the currently visible page before clearing caches so it remains
+            // on screen until the new chapter's target page finishes rendering.
+            val currentVisibleDisplayList = pageDisplayLists[activePageIndex]
+            val currentVisibleBitmap = pageBitmaps[activePageIndex]?.takeIf { !it.isRecycled }
+            val previousHeldBitmap = heldPageSnapshot?.bitmap
+            val newSnapshot =
+                if (currentVisibleDisplayList != null || currentVisibleBitmap != null) {
+                    RustHeldPageSnapshot(
+                        displayList = currentVisibleDisplayList,
+                        bitmap = currentVisibleBitmap,
+                    )
+                } else {
+                    heldPageSnapshot?.takeIf { it.hasContent }
+                }
+            heldPageSnapshot = newSnapshot
+
+            val keptHeldBitmap = newSnapshot?.bitmap
+            val previousBitmaps =
+                buildList {
+                    pageBitmaps.values.forEach { bmp ->
+                        if (bmp !== keptHeldBitmap) add(bmp)
+                    }
+                    if (previousHeldBitmap != null && previousHeldBitmap !== keptHeldBitmap) {
+                        add(previousHeldBitmap)
+                    }
+                }
+
             pageBitmaps.clear()
             pageDisplayLists.clear()
             pagePlainTexts.clear()
             lruOrder.clear()
             layoutHandle = newHandle
+            layoutChapterIndex = layoutKey.chapterIndex
             layoutIsVertical = targetVertical
             pageCount = newCount
             layoutFailed = newHandle <= 0L || newCount <= 0
@@ -651,62 +740,53 @@ fun RustRenderView(
             if (previousBitmaps.isNotEmpty()) {
                 withFrameNanos { }
                 previousBitmaps.forEach { bmp ->
-                    if (!bmp.isRecycled && bmp !in pageBitmaps.values) {
+                    if (!bmp.isRecycled && bmp !== heldPageSnapshot?.bitmap && bmp !in pageBitmaps.values) {
                         bmp.recycle()
                     }
                 }
             }
         }
 
-        val safePageCount = pageCount.coerceAtLeast(1)
-        val clampedInitialPage = initialPageIndex.coerceIn(0, safePageCount - 1)
-        val pagerState =
-            rememberPagerState(
-                initialPage = clampedInitialPage,
-                pageCount = { safePageCount },
-            )
-
-        LaunchedEffect(layoutHandle, pageCount, chapterIndex) {
-            if (layoutHandle > 0L && pageCount > 0) {
-                val target = initialPageIndex.coerceIn(0, pageCount - 1)
-                if (pagerState.currentPage != target) {
-                    pagerState.scrollToPage(target)
+        // Prefetch page 0 plain text when layout changes so RTL detection is available immediately.
+        LaunchedEffect(layoutHandle, layoutIsVertical, pageCount) {
+            if (layoutHandle <= 0L || pageCount <= 0 || pagePlainTexts.containsKey(0)) {
+                return@LaunchedEffect
+            }
+            val handleSnapshot = layoutHandle
+            val isVertSnapshot = layoutIsVertical
+            val plainText =
+                withContext(Dispatchers.Default) {
+                    if (isVertSnapshot) {
+                        RustRenderBridge.getVerticalPagePlainText(handleSnapshot, 0)
+                    } else {
+                        RustRenderBridge.getPagePlainText(handleSnapshot, 0)
+                    }
                 }
+            if (layoutHandle == handleSnapshot &&
+                layoutIsVertical == isVertSnapshot &&
+                plainText.isNotEmpty()
+            ) {
+                pagePlainTexts[0] = plainText
             }
         }
 
-        DisposableEffect(navigator, pagerState, pageCount, chapterIndex, chapterCount) {
-            if (navigator != null) {
-                navigator.onStepPage = { delta ->
-                    scope.launch {
-                        val current = pagerState.currentPage
-                        val nextIdx = current + delta
-                        when {
-                            nextIdx in 0 until pageCount -> pagerState.animateScrollToPage(nextIdx)
-                            delta > 0 && chapterIndex < chapterCount - 1 -> currentOnChapterStep(1)
-                            delta < 0 && chapterIndex > 0 -> currentOnChapterStep(-1)
-                        }
-                    }
-                }
-                navigator.onJumpToPage = { targetPage ->
-                    scope.launch {
-                        if (pageCount > 0) {
-                            pagerState.scrollToPage(targetPage.coerceIn(0, pageCount - 1))
-                        }
-                    }
-                }
-            }
-            onDispose {
-                if (navigator != null) {
-                    navigator.onStepPage = null
-                    navigator.onJumpToPage = null
-                }
-            }
-        }
-
-        LaunchedEffect(layoutHandle, layoutIsVertical, pageCount, pagerState.currentPage, chapterIndex) {
-            if (layoutHandle > 0L && pageCount > 0) {
-                val idx = pagerState.currentPage.coerceIn(0, pageCount - 1)
+        // Bug 1 fix: guard onPageChanged until layoutChapterIndex matches chapterIndex AND the
+        // active viewport has completed its initial scrollToPage/scrollToItem sync for layoutHandle.
+        LaunchedEffect(
+            layoutHandle,
+            layoutChapterIndex,
+            syncedLayoutHandle,
+            layoutIsVertical,
+            pageCount,
+            activePageIndex,
+            chapterIndex,
+        ) {
+            if (layoutHandle > 0L &&
+                pageCount > 0 &&
+                layoutChapterIndex == chapterIndex &&
+                syncedLayoutHandle == layoutHandle
+            ) {
+                val idx = activePageIndex.coerceIn(0, pageCount - 1)
                 currentOnPageChanged(chapterIndex, idx, pageCount)
                 if (activeSelection?.pageIndex != idx) {
                     activeSelection = null
@@ -740,13 +820,13 @@ fun RustRenderView(
             layoutHandle,
             layoutIsVertical,
             pageCount,
-            pagerState.currentPage,
+            activePageIndex,
             overlaySnapshot,
         ) {
             if (layoutHandle <= 0L || pageCount <= 0) return@LaunchedEffect
             val handleSnapshot = layoutHandle
             val isVertSnapshot = layoutIsVertical
-            val center = pagerState.currentPage.coerceIn(0, pageCount - 1)
+            val center = activePageIndex.coerceIn(0, pageCount - 1)
             val toRecycle = mutableListOf<Bitmap>()
             if (renderedOverlays != overlaySnapshot) {
                 renderedOverlays = overlaySnapshot
@@ -769,6 +849,10 @@ fun RustRenderView(
                 if (pageDisplayLists.containsKey(pageIdx) || pageBitmaps.containsKey(pageIdx)) {
                     lruOrder.remove(pageIdx)
                     lruOrder.addLast(pageIdx)
+                    if (pageIdx == center && heldPageSnapshot != null) {
+                        heldPageSnapshot?.bitmap?.let { toRecycle.add(it) }
+                        heldPageSnapshot = null
+                    }
                     continue
                 }
                 if (!isVertSnapshot) {
@@ -817,6 +901,10 @@ fun RustRenderView(
                             }
                         }
                         pageDisplayLists[pageIdx] = displayList
+                        if (pageIdx == center && heldPageSnapshot != null) {
+                            heldPageSnapshot?.bitmap?.let { toRecycle.add(it) }
+                            heldPageSnapshot = null
+                        }
                         lruOrder.remove(pageIdx)
                         lruOrder.addLast(pageIdx)
                         while (lruOrder.size > MAX_CACHED_PAGES) {
@@ -857,6 +945,10 @@ fun RustRenderView(
                     return@LaunchedEffect
                 }
                 pageBitmaps[pageIdx] = bitmap
+                if (pageIdx == center && heldPageSnapshot != null) {
+                    heldPageSnapshot?.bitmap?.let { toRecycle.add(it) }
+                    heldPageSnapshot = null
+                }
                 lruOrder.remove(pageIdx)
                 lruOrder.addLast(pageIdx)
                 while (lruOrder.size > MAX_CACHED_PAGES) {
@@ -874,79 +966,660 @@ fun RustRenderView(
             if (toRecycle.isNotEmpty()) {
                 withFrameNanos { }
                 toRecycle.forEach { bmp ->
-                    if (!bmp.isRecycled && bmp !in pageBitmaps.values) {
+                    if (!bmp.isRecycled && bmp !== heldPageSnapshot?.bitmap && bmp !in pageBitmaps.values) {
                         bmp.recycle()
                     }
                 }
             }
         }
 
-        // Edge overscroll chapter transitions
-        val overscrollNestedConnection =
-            remember(chapterIndex, chapterCount, pageCount, chapterSwipeThresholdPx, verticalMode) {
-                var accum = 0f
-                var triggered = false
-                object : NestedScrollConnection {
-                    override fun onPreScroll(
-                        available: Offset,
-                        source: NestedScrollSource,
-                    ): Offset {
-                        if (source == NestedScrollSource.UserInput &&
-                            ((accum > 0f && available.x < 0f) || (accum < 0f && available.x > 0f))
+        val detectedRtl =
+            remember(pagePlainTexts[activePageIndex], pagePlainTexts[0]) {
+                val sample = pagePlainTexts[activePageIndex] ?: pagePlainTexts[0].orEmpty()
+                isRtlScriptText(sample)
+            }
+        val effectiveReverseLayout = verticalMode || isRtl || detectedRtl
+        val selectedCustomFont =
+            remember(settings.customFonts, settings.customFontId) {
+                settings.customFontId?.let { id -> settings.customFonts.firstOrNull { it.id == id } }
+            }
+        val captureSignature =
+            remember(
+                layoutHandle,
+                effectivePalette,
+                settings,
+                selectedCustomFont,
+                overlaySnapshot,
+                focusModeEnabled,
+                isTtsPlayerActive,
+                pageImageBitmaps.size,
+            ) {
+                listOf(
+                    layoutHandle,
+                    effectivePalette,
+                    settings,
+                    selectedCustomFont,
+                    overlaySnapshot,
+                    focusModeEnabled,
+                    isTtsPlayerActive,
+                    pageImageBitmaps.size,
+                )
+            }
+
+        val renderRustPage: @Composable (
+            pageIdx: Int,
+            interactive: Boolean,
+            turnPrev: () -> Unit,
+            turnNext: () -> Unit,
+        ) -> Unit = { pageIdx, interactive, turnPrev, turnNext ->
+            val pageDisplayList = pageDisplayLists[pageIdx]
+            val pageBitmap = pageBitmaps[pageIdx]
+            val fallbackSnapshot = heldPageSnapshot?.takeIf { pageDisplayList == null && pageBitmap == null }
+            val effectiveDisplayList = pageDisplayList ?: fallbackSnapshot?.displayList
+            val effectiveBitmap = pageBitmap ?: fallbackSnapshot?.bitmap
+            val pagePlainText = pagePlainTexts[pageIdx].orEmpty()
+            val pageSelection =
+                if (interactive) {
+                    activeSelection?.takeIf { it.pageIndex == pageIdx }
+                } else {
+                    null
+                }
+            val onPageMediaLoaded = LocalOnPageMediaLoaded.current
+            LaunchedEffect(pageDisplayList, pageBitmap, pageImageBitmaps.size) {
+                if (pageDisplayList != null || pageBitmap != null) {
+                    onPageMediaLoaded?.invoke()
+                }
+            }
+
+            var dragStart by remember(layoutHandle, layoutIsVertical, pageIdx) {
+                mutableStateOf(Offset.Zero)
+            }
+            var dragSeq by remember(layoutHandle, layoutIsVertical, pageIdx) {
+                mutableIntStateOf(0)
+            }
+            var isDragging by remember(layoutHandle, layoutIsVertical, pageIdx) {
+                mutableStateOf(false)
+            }
+
+            val interactiveModifier =
+                if (interactive) {
+                    Modifier
+                        .semantics {
+                            if (pagePlainText.isNotEmpty()) {
+                                text = AnnotatedString(pagePlainText)
+                            }
+                        }.pointerInput(
+                            layoutHandle,
+                            layoutIsVertical,
+                            effectiveReverseLayout,
+                            pageIdx,
+                            pageCount,
+                            chapterIndex,
+                            chapterCount,
                         ) {
-                            accum = 0f
-                            triggered = false
+                            detectTapGestures(
+                                onDoubleTap = { tapOffset ->
+                                    val dl = pageDisplayLists[pageIdx]
+                                    val hitImg =
+                                        dl?.hitTestImage(
+                                            tapX = tapOffset.x,
+                                            tapY = tapOffset.y,
+                                            viewportWidthPx = size.width.toFloat(),
+                                            viewportHeightPx = size.height.toFloat(),
+                                        )
+                                    if (hitImg != null) {
+                                        activeSelection = null
+                                        zoomedImage =
+                                            RustZoomedImage(
+                                                resourcePath = hitImg.resourcePath,
+                                                previewBitmap = pageImageBitmaps[hitImg.resourcePath],
+                                            )
+                                    }
+                                },
+                                onTap = { tapOffset ->
+                                    if (activeSelection != null) {
+                                        activeSelection = null
+                                        return@detectTapGestures
+                                    }
+                                    if (layoutHandle <= 0L) {
+                                        currentOnToggleOverlay()
+                                        return@detectTapGestures
+                                    }
+                                    val handleSnapshot = layoutHandle
+                                    val isVertSnapshot = layoutIsVertical
+                                    scope.launch {
+                                        val hit =
+                                            withContext(Dispatchers.Default) {
+                                                if (isVertSnapshot) {
+                                                    RustRenderBridge.hitTestVertical(
+                                                        layoutHandle = handleSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x = tapOffset.x,
+                                                        y = tapOffset.y,
+                                                    )
+                                                } else {
+                                                    RustRenderBridge.hitTest(
+                                                        layoutHandle = handleSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x = tapOffset.x,
+                                                        y = tapOffset.y,
+                                                    )
+                                                }
+                                            }
+                                        if (hit.isInteractive) {
+                                            currentOnLinkTap(hit.linkHref, hit.isFootnote, hit.text)
+                                            return@launch
+                                        }
+                                        val dl = pageDisplayLists[pageIdx]
+                                        val hitImg =
+                                            dl?.hitTestImage(
+                                                tapX = tapOffset.x,
+                                                tapY = tapOffset.y,
+                                                viewportWidthPx = size.width.toFloat(),
+                                                viewportHeightPx = size.height.toFloat(),
+                                            )
+                                        if (hitImg != null) {
+                                            zoomedImage =
+                                                RustZoomedImage(
+                                                    resourcePath = hitImg.resourcePath,
+                                                    previewBitmap = pageImageBitmaps[hitImg.resourcePath],
+                                                )
+                                            return@launch
+                                        }
+                                        val fracX =
+                                            if (size.width > 0) {
+                                                tapOffset.x / size.width.toFloat()
+                                            } else {
+                                                0.5f
+                                            }
+                                        when {
+                                            fracX < LEFT_TAP_ZONE_FRACTION ->
+                                                if (effectiveReverseLayout) turnNext() else turnPrev()
+                                            fracX > RIGHT_TAP_ZONE_FRACTION ->
+                                                if (effectiveReverseLayout) turnPrev() else turnNext()
+                                            else -> currentOnToggleOverlay()
+                                        }
+                                    }
+                                },
+                            )
+                        }.pointerInput(layoutHandle, pageIdx) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var activeKey: Long? = null
+                                var scale = 1f
+                                var offset = Offset.Zero
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressedCount = event.changes.count { it.pressed }
+                                    if (pressedCount == 0) {
+                                        if (activeKey != null) {
+                                            val key = activeKey
+                                            val settle =
+                                                if (scale >= 1.25f) {
+                                                    RustPinchSettleMode.EXPAND_TO_VIEWER
+                                                } else {
+                                                    RustPinchSettleMode.RETURN_TO_INLINE
+                                                }
+                                            inlinePinchSession =
+                                                inlinePinchSession?.takeIf { it.key == key }?.copy(
+                                                    settleMode = settle,
+                                                )
+                                        }
+                                        break
+                                    }
+                                    if (pressedCount >= 2) {
+                                        if (activeKey == null) {
+                                            val centroid = event.calculateCentroid(useCurrent = true)
+                                            val dl = pageDisplayLists[pageIdx]
+                                            val hitImg =
+                                                if (centroid != Offset.Unspecified) {
+                                                    dl?.hitTestImage(
+                                                        tapX = centroid.x,
+                                                        tapY = centroid.y,
+                                                        viewportWidthPx = size.width.toFloat(),
+                                                        viewportHeightPx = size.height.toFloat(),
+                                                        slopPx = 24f,
+                                                    )
+                                                } else {
+                                                    null
+                                                }
+                                            val bmp = hitImg?.let { pageImageBitmaps[it.resourcePath] }
+                                            if (dl != null && hitImg != null && bmp != null && !bmp.isRecycled &&
+                                                dl.widthPx > 0f && dl.heightPx > 0f
+                                            ) {
+                                                val sx = size.width.toFloat() / dl.widthPx
+                                                val sy = size.height.toFloat() / dl.heightPx
+                                                val srcRect =
+                                                    Rect(
+                                                        left = hitImg.x * sx,
+                                                        top = hitImg.y * sy,
+                                                        right = (hitImg.x + hitImg.w) * sx,
+                                                        bottom = (hitImg.y + hitImg.h) * sy,
+                                                    )
+                                                val key = ++pinchSessionCounter
+                                                activeKey = key
+                                                scale = 1f
+                                                offset = Offset.Zero
+                                                activeSelection = null
+                                                inlinePinchSession =
+                                                    RustInlinePinchSession(
+                                                        key = key,
+                                                        resourcePath = hitImg.resourcePath,
+                                                        previewBitmap = bmp,
+                                                        sourceRectPx = srcRect,
+                                                    )
+                                            }
+                                        }
+                                        val key = activeKey
+                                        if (key != null) {
+                                            val zoomChange = event.calculateZoom()
+                                            val panChange = event.calculatePan()
+                                            scale = (scale * zoomChange).coerceIn(0.85f, 4f)
+                                            offset += panChange
+                                            inlinePinchSession =
+                                                inlinePinchSession?.takeIf { it.key == key }?.copy(
+                                                    scale = scale,
+                                                    offset = offset,
+                                                )
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            }
+                        }.pointerInput(layoutHandle, layoutIsVertical, pageIdx) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { startOffset ->
+                                    if (layoutHandle <= 0L) return@detectDragGesturesAfterLongPress
+                                    val handleSnapshot = layoutHandle
+                                    val isVertSnapshot = layoutIsVertical
+                                    val seq = ++dragSeq
+                                    isDragging = true
+                                    dragStart = startOffset
+                                    scope.launch {
+                                        val (sel, handles) =
+                                            withContext(Dispatchers.Default) {
+                                                val s =
+                                                    selectRustRange(
+                                                        layoutHandle = handleSnapshot,
+                                                        isVertical = isVertSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x1 = startOffset.x,
+                                                        y1 = startOffset.y,
+                                                        x2 = startOffset.x,
+                                                        y2 = startOffset.y,
+                                                    )
+                                                val h =
+                                                    fetchSelectionHandles(
+                                                        handleSnapshot,
+                                                        isVertSnapshot,
+                                                        pageIdx,
+                                                        s,
+                                                    )
+                                                s to h
+                                            }
+                                        if (seq != dragSeq ||
+                                            layoutHandle != handleSnapshot ||
+                                            layoutIsVertical != isVertSnapshot
+                                        ) {
+                                            return@launch
+                                        }
+                                        activeSelection =
+                                            if (!sel.isEmpty) {
+                                                ActiveRustSelection(
+                                                    pageIndex = pageIdx,
+                                                    result = sel,
+                                                    handles = handles,
+                                                    showActions = !isDragging,
+                                                )
+                                            } else {
+                                                null
+                                            }
+                                    }
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    if (layoutHandle <= 0L) return@detectDragGesturesAfterLongPress
+                                    val handleSnapshot = layoutHandle
+                                    val isVertSnapshot = layoutIsVertical
+                                    val seq = ++dragSeq
+                                    val endPos = change.position
+                                    scope.launch {
+                                        val (sel, handles) =
+                                            withContext(Dispatchers.Default) {
+                                                val s =
+                                                    selectRustRange(
+                                                        layoutHandle = handleSnapshot,
+                                                        isVertical = isVertSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x1 = dragStart.x,
+                                                        y1 = dragStart.y,
+                                                        x2 = endPos.x,
+                                                        y2 = endPos.y,
+                                                    )
+                                                val h =
+                                                    fetchSelectionHandles(
+                                                        handleSnapshot,
+                                                        isVertSnapshot,
+                                                        pageIdx,
+                                                        s,
+                                                    )
+                                                s to h
+                                            }
+                                        if (seq != dragSeq ||
+                                            layoutHandle != handleSnapshot ||
+                                            layoutIsVertical != isVertSnapshot
+                                        ) {
+                                            return@launch
+                                        }
+                                        if (!sel.isEmpty) {
+                                            activeSelection =
+                                                ActiveRustSelection(
+                                                    pageIndex = pageIdx,
+                                                    result = sel,
+                                                    handles = handles,
+                                                    showActions = !isDragging,
+                                                )
+                                        }
+                                    }
+                                },
+                                onDragEnd = {
+                                    isDragging = false
+                                    val current = activeSelection
+                                    if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
+                                        activeSelection = current.copy(showActions = true)
+                                    }
+                                },
+                                onDragCancel = {
+                                    isDragging = false
+                                    ++dragSeq
+                                    activeSelection = null
+                                },
+                            )
                         }
-                        return Offset.Zero
+                } else {
+                    Modifier
+                }
+
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .readerBackgroundTexture(
+                            baseColor = effectivePalette.backgroundColor,
+                            texture = settings.backgroundTexture,
+                            intensity = settings.sanitizedTextureIntensity,
+                            isDark = isDark,
+                            customTexture = settings.activeCustomTexture,
+                        ).then(interactiveModifier),
+            ) {
+                if (effectiveDisplayList != null) {
+                    RustDisplayListPage(
+                        displayList = effectiveDisplayList,
+                        imageBitmaps = pageImageBitmaps,
+                        preferredFontFamily = settings.fontFamily,
+                        selectedCustomFont = selectedCustomFont,
+                        respectPublisherStyles = settings.publisherStyles,
+                        publisherColorMode = settings.publisherColorMode,
+                        defaultTextArgb = effectivePalette.textColor.toArgb(),
+                        isDarkTheme = isDark,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (interactive && pageDisplayList != null) {
+                        RustEmbeddedMediaOverlay(
+                            displayList = pageDisplayList,
+                            viewportWidthPx = widthPx.toFloat(),
+                            viewportHeightPx = heightPx.toFloat(),
+                            bookHandle = bookHandle,
+                            textColor = effectivePalette.textColor,
+                            accentColor = accentColor,
+                            surfaceColor = effectivePalette.backgroundColor,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                } else if (effectiveBitmap != null && !effectiveBitmap.isRecycled) {
+                    Image(
+                        bitmap = effectiveBitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize())
+                }
+
+                if (pageSelection != null && !pageSelection.result.isEmpty) {
+                    val resolvedHandles = resolveSelectionHandles(pageSelection.result, pageSelection.handles)
+                    val selTint = accentColor.copy(alpha = if (isDark) 0.34f else 0.24f)
+                    val cornerPx = with(density) { 4.dp.toPx() }
+                    val stemStrokePx = with(density) { SELECTION_STEM_STROKE_DP.dp.toPx() }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        for (rect in pageSelection.result.rects) {
+                            val w = (rect.right - rect.left).coerceAtLeast(1f)
+                            val h = (rect.bottom - rect.top).coerceAtLeast(1f)
+                            drawRoundRect(
+                                color = selTint,
+                                topLeft = Offset(rect.left, rect.top),
+                                size = Size(w, h),
+                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            )
+                        }
+                        if (resolvedHandles != null) {
+                            drawLine(
+                                color = accentColor,
+                                start = Offset(resolvedHandles.startLeft, resolvedHandles.startTop),
+                                end = Offset(resolvedHandles.startLeft, resolvedHandles.startBottom),
+                                strokeWidth = stemStrokePx,
+                            )
+                            drawLine(
+                                color = accentColor,
+                                start = Offset(resolvedHandles.endRight, resolvedHandles.endTop),
+                                end = Offset(resolvedHandles.endRight, resolvedHandles.endBottom),
+                                strokeWidth = stemStrokePx,
+                            )
+                        }
                     }
 
-                    override fun onPostScroll(
-                        consumed: Offset,
-                        available: Offset,
-                        source: NestedScrollSource,
-                    ): Offset {
-                        if (source != NestedScrollSource.UserInput || pageCount <= 0) {
-                            return Offset.Zero
-                        }
-                        val atStart = pagerState.currentPage == 0
-                        val atEnd = pagerState.currentPage >= pageCount - 1
-                        if (verticalMode) {
-                            if (atStart && available.x < 0f && chapterIndex > 0) {
-                                accum += available.x
-                                if (!triggered && accum <= -chapterSwipeThresholdPx) {
-                                    triggered = true
-                                    currentOnChapterStep(-1)
+                    if (resolvedHandles != null) {
+                        val currentHandlesState by rememberUpdatedState(resolvedHandles)
+                        RustSelectionTeardropHandle(
+                            isStart = true,
+                            tipX = resolvedHandles.startLeft,
+                            tipY = resolvedHandles.startBottom,
+                            accentColor = accentColor,
+                            surfaceColor = effectivePalette.backgroundColor,
+                            layoutHandle = layoutHandle,
+                            pageIndex = pageIdx,
+                            onDragBegin = {
+                                isDragging = true
+                                val h = currentHandlesState
+                                val anchor =
+                                    Offset(
+                                        (h.endLeft + h.endRight) * 0.5f,
+                                        (h.endTop + h.endBottom) * 0.5f,
+                                    )
+                                val startPoint =
+                                    Offset(
+                                        (h.startLeft + h.startRight) * 0.5f,
+                                        (h.startTop + h.startBottom) * 0.5f,
+                                    )
+                                val current = activeSelection
+                                if (current != null && current.pageIndex == pageIdx) {
+                                    activeSelection = current.copy(showActions = false)
                                 }
-                            } else if (atEnd && available.x > 0f && chapterIndex < chapterCount - 1) {
-                                accum += available.x
-                                if (!triggered && accum >= chapterSwipeThresholdPx) {
-                                    triggered = true
-                                    currentOnChapterStep(1)
+                                anchor to startPoint
+                            },
+                            onDragMove = { anchor, moving ->
+                                val handleSnapshot = layoutHandle
+                                val isVertSnapshot = layoutIsVertical
+                                if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
+                                val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
+                                val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
+                                val seq = ++dragSeq
+                                scope.launch {
+                                    val (sel, handles) =
+                                        withContext(Dispatchers.Default) {
+                                            val s =
+                                                selectRustRange(
+                                                    layoutHandle = handleSnapshot,
+                                                    isVertical = isVertSnapshot,
+                                                    pageIndex = pageIdx,
+                                                    x1 = anchor.x,
+                                                    y1 = anchor.y,
+                                                    x2 = clampedX,
+                                                    y2 = clampedY,
+                                                )
+                                            val h =
+                                                fetchSelectionHandles(
+                                                    handleSnapshot,
+                                                    isVertSnapshot,
+                                                    pageIdx,
+                                                    s,
+                                                )
+                                            s to h
+                                        }
+                                    if (seq != dragSeq ||
+                                        layoutHandle != handleSnapshot ||
+                                        layoutIsVertical != isVertSnapshot
+                                    ) {
+                                        return@launch
+                                    }
+                                    if (!sel.isEmpty) {
+                                        activeSelection =
+                                            ActiveRustSelection(
+                                                pageIndex = pageIdx,
+                                                result = sel,
+                                                handles = handles,
+                                                showActions = false,
+                                            )
+                                    }
                                 }
-                            } else {
-                                accum = 0f
-                                triggered = false
-                            }
-                        } else if (atStart && available.x > 0f && chapterIndex > 0) {
-                            accum += available.x
-                            if (!triggered && accum >= chapterSwipeThresholdPx) {
-                                triggered = true
-                                currentOnChapterStep(-1)
-                            }
-                        } else if (atEnd && available.x < 0f && chapterIndex < chapterCount - 1) {
-                            accum += available.x
-                            if (!triggered && accum <= -chapterSwipeThresholdPx) {
-                                triggered = true
-                                currentOnChapterStep(1)
-                            }
-                        } else {
-                            accum = 0f
-                            triggered = false
-                        }
-                        return Offset.Zero
+                            },
+                            onDragFinished = {
+                                isDragging = false
+                                val current = activeSelection
+                                if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
+                                    activeSelection = current.copy(showActions = true)
+                                }
+                            },
+                        )
+                        RustSelectionTeardropHandle(
+                            isStart = false,
+                            tipX = resolvedHandles.endRight,
+                            tipY = resolvedHandles.endBottom,
+                            accentColor = accentColor,
+                            surfaceColor = effectivePalette.backgroundColor,
+                            layoutHandle = layoutHandle,
+                            pageIndex = pageIdx,
+                            onDragBegin = {
+                                isDragging = true
+                                val h = currentHandlesState
+                                val anchor =
+                                    Offset(
+                                        (h.startLeft + h.startRight) * 0.5f,
+                                        (h.startTop + h.startBottom) * 0.5f,
+                                    )
+                                val startPoint =
+                                    Offset(
+                                        (h.endLeft + h.endRight) * 0.5f,
+                                        (h.endTop + h.endBottom) * 0.5f,
+                                    )
+                                val current = activeSelection
+                                if (current != null && current.pageIndex == pageIdx) {
+                                    activeSelection = current.copy(showActions = false)
+                                }
+                                anchor to startPoint
+                            },
+                            onDragMove = { anchor, moving ->
+                                val handleSnapshot = layoutHandle
+                                val isVertSnapshot = layoutIsVertical
+                                if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
+                                val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
+                                val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
+                                val seq = ++dragSeq
+                                scope.launch {
+                                    val (sel, handles) =
+                                        withContext(Dispatchers.Default) {
+                                            val s =
+                                                selectRustRange(
+                                                    layoutHandle = handleSnapshot,
+                                                    isVertical = isVertSnapshot,
+                                                    pageIndex = pageIdx,
+                                                    x1 = anchor.x,
+                                                    y1 = anchor.y,
+                                                    x2 = clampedX,
+                                                    y2 = clampedY,
+                                                )
+                                            val h =
+                                                fetchSelectionHandles(
+                                                    handleSnapshot,
+                                                    isVertSnapshot,
+                                                    pageIdx,
+                                                    s,
+                                                )
+                                            s to h
+                                        }
+                                    if (seq != dragSeq ||
+                                        layoutHandle != handleSnapshot ||
+                                        layoutIsVertical != isVertSnapshot
+                                    ) {
+                                        return@launch
+                                    }
+                                    if (!sel.isEmpty) {
+                                        activeSelection =
+                                            ActiveRustSelection(
+                                                pageIndex = pageIdx,
+                                                result = sel,
+                                                handles = handles,
+                                                showActions = false,
+                                            )
+                                    }
+                                }
+                            },
+                            onDragFinished = {
+                                isDragging = false
+                                val current = activeSelection
+                                if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
+                                    activeSelection = current.copy(showActions = true)
+                                }
+                            },
+                        )
+                    }
+
+                    if (pageSelection.showActions) {
+                        RustSelectionActionPill(
+                            selection = pageSelection.result,
+                            viewportWidthPx = widthPx,
+                            viewportHeightPx = heightPx,
+                            isDark = isDark,
+                            surfaceColor = effectivePalette.backgroundColor,
+                            inkColor = effectivePalette.textColor,
+                            accentColor = accentColor,
+                            onCopy = {
+                                currentOnCopySelection(pageSelection.result.text)
+                                activeSelection = null
+                            },
+                            onDefine = {
+                                currentOnDefineSelection(pageSelection.result.text)
+                                activeSelection = null
+                            },
+                            onHighlight = {
+                                val r = pageSelection.result
+                                currentOnHighlightSelection(r.startBlock, r.startChar, r.endChar, r.text)
+                                activeSelection = null
+                            },
+                            onNote = {
+                                val r = pageSelection.result
+                                currentOnNoteSelection(r.startBlock, r.startChar, r.endChar, r.text)
+                                activeSelection = null
+                            },
+                            onDismiss = {
+                                activeSelection = null
+                            },
+                        )
                     }
                 }
             }
+        }
 
         if (layoutFailed || !RustRenderBridge.isAvailable) {
             Box(
@@ -964,616 +1637,46 @@ fun RustRenderView(
                     color = effectivePalette.textColor.copy(alpha = 0.7f),
                 )
             }
+        } else if (settings.readingMode == ReadingMode.CONTINUOUS_VERTICAL && !verticalMode) {
+            RustContinuousView(
+                layoutHandle = layoutHandle,
+                layoutChapterIndex = layoutChapterIndex,
+                chapterIndex = chapterIndex,
+                chapterCount = chapterCount,
+                pageCount = pageCount,
+                initialPageIndex = initialPageIndex,
+                pageHeightDp = pageHeightDp,
+                chapterSwipeThresholdPx = chapterSwipeThresholdPx,
+                navigator = navigator,
+                onActivePageChanged = { activePageIndex = it },
+                onLayoutSynced = { syncedLayoutHandle = it },
+                onChapterStep = { delta, targetPage -> currentOnChapterStep(delta, targetPage) },
+                onPageTurnActiveChanged = onPageTurnActiveChanged,
+                pageContent = renderRustPage,
+                modifier = Modifier.fillMaxSize(),
+            )
         } else {
-            HorizontalPager(
-                state = pagerState,
-                reverseLayout = verticalMode,
-                beyondViewportPageCount = 1,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .nestedScroll(overscrollNestedConnection),
-            ) { pageIdx ->
-                val pageDisplayList = pageDisplayLists[pageIdx]
-                val pageBitmap = pageBitmaps[pageIdx]
-                val pagePlainText = pagePlainTexts[pageIdx].orEmpty()
-                val pageSelection = activeSelection?.takeIf { it.pageIndex == pageIdx }
-                var dragStart by remember(layoutHandle, layoutIsVertical, pageIdx) {
-                    mutableStateOf(Offset.Zero)
-                }
-                var dragSeq by remember(layoutHandle, layoutIsVertical, pageIdx) {
-                    mutableIntStateOf(0)
-                }
-                var isDragging by remember(layoutHandle, layoutIsVertical, pageIdx) {
-                    mutableStateOf(false)
-                }
-
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .readerBackgroundTexture(
-                                baseColor = effectivePalette.backgroundColor,
-                                texture = settings.backgroundTexture,
-                                intensity = settings.sanitizedTextureIntensity,
-                                isDark = isDark,
-                                customTexture = settings.activeCustomTexture,
-                            ).semantics {
-                                if (pagePlainText.isNotEmpty()) {
-                                    text = AnnotatedString(pagePlainText)
-                                }
-                            }.pointerInput(
-                                layoutHandle,
-                                layoutIsVertical,
-                                pageIdx,
-                                pageCount,
-                                chapterIndex,
-                                chapterCount,
-                            ) {
-                                detectTapGestures(
-                                    onDoubleTap = { tapOffset ->
-                                        val dl = pageDisplayLists[pageIdx]
-                                        val hitImg =
-                                            dl?.hitTestImage(
-                                                tapX = tapOffset.x,
-                                                tapY = tapOffset.y,
-                                                viewportWidthPx = size.width.toFloat(),
-                                                viewportHeightPx = size.height.toFloat(),
-                                            )
-                                        if (hitImg != null) {
-                                            activeSelection = null
-                                            zoomedImage =
-                                                RustZoomedImage(
-                                                    resourcePath = hitImg.resourcePath,
-                                                    previewBitmap = pageImageBitmaps[hitImg.resourcePath],
-                                                )
-                                        }
-                                    },
-                                    onTap = { tapOffset ->
-                                        if (activeSelection != null) {
-                                            activeSelection = null
-                                            return@detectTapGestures
-                                        }
-                                        if (layoutHandle <= 0L) {
-                                            currentOnToggleOverlay()
-                                            return@detectTapGestures
-                                        }
-                                        val handleSnapshot = layoutHandle
-                                        val isVertSnapshot = layoutIsVertical
-                                        scope.launch {
-                                            val hit =
-                                                withContext(Dispatchers.Default) {
-                                                    if (isVertSnapshot) {
-                                                        RustRenderBridge.hitTestVertical(
-                                                            layoutHandle = handleSnapshot,
-                                                            pageIndex = pageIdx,
-                                                            x = tapOffset.x,
-                                                            y = tapOffset.y,
-                                                        )
-                                                    } else {
-                                                        RustRenderBridge.hitTest(
-                                                            layoutHandle = handleSnapshot,
-                                                            pageIndex = pageIdx,
-                                                            x = tapOffset.x,
-                                                            y = tapOffset.y,
-                                                        )
-                                                    }
-                                                }
-                                            if (hit.isInteractive) {
-                                                currentOnLinkTap(hit.linkHref, hit.isFootnote, hit.text)
-                                                return@launch
-                                            }
-                                            val dl = pageDisplayLists[pageIdx]
-                                            val hitImg =
-                                                dl?.hitTestImage(
-                                                    tapX = tapOffset.x,
-                                                    tapY = tapOffset.y,
-                                                    viewportWidthPx = size.width.toFloat(),
-                                                    viewportHeightPx = size.height.toFloat(),
-                                                )
-                                            if (hitImg != null) {
-                                                zoomedImage =
-                                                    RustZoomedImage(
-                                                        resourcePath = hitImg.resourcePath,
-                                                        previewBitmap = pageImageBitmaps[hitImg.resourcePath],
-                                                    )
-                                                return@launch
-                                            }
-                                            val fracX =
-                                                if (size.width > 0) {
-                                                    tapOffset.x / size.width.toFloat()
-                                                } else {
-                                                    0.5f
-                                                }
-                                            val turnPrev: suspend () -> Unit = {
-                                                if (pageIdx > 0) {
-                                                    pagerState.animateScrollToPage(pageIdx - 1)
-                                                } else if (chapterIndex > 0) {
-                                                    currentOnChapterStep(-1)
-                                                }
-                                            }
-                                            val turnNext: suspend () -> Unit = {
-                                                if (pageIdx < pageCount - 1) {
-                                                    pagerState.animateScrollToPage(pageIdx + 1)
-                                                } else if (chapterIndex < chapterCount - 1) {
-                                                    currentOnChapterStep(1)
-                                                }
-                                            }
-                                            when {
-                                                fracX < LEFT_TAP_ZONE_FRACTION ->
-                                                    if (isVertSnapshot) turnNext() else turnPrev()
-                                                fracX > RIGHT_TAP_ZONE_FRACTION ->
-                                                    if (isVertSnapshot) turnPrev() else turnNext()
-                                                else -> currentOnToggleOverlay()
-                                            }
-                                        }
-                                    },
-                                )
-                            }.pointerInput(layoutHandle, pageIdx) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    var activeKey: Long? = null
-                                    var scale = 1f
-                                    var offset = Offset.Zero
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val pressedCount = event.changes.count { it.pressed }
-                                        if (pressedCount == 0) {
-                                            if (activeKey != null) {
-                                                val key = activeKey
-                                                val settle =
-                                                    if (scale >= 1.25f) {
-                                                        RustPinchSettleMode.EXPAND_TO_VIEWER
-                                                    } else {
-                                                        RustPinchSettleMode.RETURN_TO_INLINE
-                                                    }
-                                                inlinePinchSession =
-                                                    inlinePinchSession?.takeIf { it.key == key }?.copy(
-                                                        settleMode = settle,
-                                                    )
-                                            }
-                                            break
-                                        }
-                                        if (pressedCount >= 2) {
-                                            if (activeKey == null) {
-                                                val centroid = event.calculateCentroid(useCurrent = true)
-                                                val dl = pageDisplayLists[pageIdx]
-                                                val hitImg =
-                                                    if (centroid != Offset.Unspecified) {
-                                                        dl?.hitTestImage(
-                                                            tapX = centroid.x,
-                                                            tapY = centroid.y,
-                                                            viewportWidthPx = size.width.toFloat(),
-                                                            viewportHeightPx = size.height.toFloat(),
-                                                            slopPx = 24f,
-                                                        )
-                                                    } else {
-                                                        null
-                                                    }
-                                                val bmp = hitImg?.let { pageImageBitmaps[it.resourcePath] }
-                                                if (dl != null && hitImg != null && bmp != null && !bmp.isRecycled && dl.widthPx > 0f &&
-                                                    dl.heightPx > 0f
-                                                ) {
-                                                    val sx = size.width.toFloat() / dl.widthPx
-                                                    val sy = size.height.toFloat() / dl.heightPx
-                                                    val srcRect =
-                                                        Rect(
-                                                            left = hitImg.x * sx,
-                                                            top = hitImg.y * sy,
-                                                            right = (hitImg.x + hitImg.w) * sx,
-                                                            bottom = (hitImg.y + hitImg.h) * sy,
-                                                        )
-                                                    val key = ++pinchSessionCounter
-                                                    activeKey = key
-                                                    scale = 1f
-                                                    offset = Offset.Zero
-                                                    activeSelection = null
-                                                    inlinePinchSession =
-                                                        RustInlinePinchSession(
-                                                            key = key,
-                                                            resourcePath = hitImg.resourcePath,
-                                                            previewBitmap = bmp,
-                                                            sourceRectPx = srcRect,
-                                                        )
-                                                }
-                                            }
-                                            val key = activeKey
-                                            if (key != null) {
-                                                val zoomChange = event.calculateZoom()
-                                                val panChange = event.calculatePan()
-                                                scale = (scale * zoomChange).coerceIn(0.85f, 4f)
-                                                offset += panChange
-                                                inlinePinchSession =
-                                                    inlinePinchSession?.takeIf { it.key == key }?.copy(
-                                                        scale = scale,
-                                                        offset = offset,
-                                                    )
-                                                event.changes.forEach { it.consume() }
-                                            }
-                                        }
-                                    }
-                                }
-                            }.pointerInput(layoutHandle, layoutIsVertical, pageIdx) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { startOffset ->
-                                        if (layoutHandle <= 0L) return@detectDragGesturesAfterLongPress
-                                        val handleSnapshot = layoutHandle
-                                        val isVertSnapshot = layoutIsVertical
-                                        val seq = ++dragSeq
-                                        isDragging = true
-                                        dragStart = startOffset
-                                        scope.launch {
-                                            val (sel, handles) =
-                                                withContext(Dispatchers.Default) {
-                                                    val s =
-                                                        selectRustRange(
-                                                            layoutHandle = handleSnapshot,
-                                                            isVertical = isVertSnapshot,
-                                                            pageIndex = pageIdx,
-                                                            x1 = startOffset.x,
-                                                            y1 = startOffset.y,
-                                                            x2 = startOffset.x,
-                                                            y2 = startOffset.y,
-                                                        )
-                                                    val h =
-                                                        fetchSelectionHandles(
-                                                            handleSnapshot,
-                                                            isVertSnapshot,
-                                                            pageIdx,
-                                                            s,
-                                                        )
-                                                    s to h
-                                                }
-                                            if (seq != dragSeq ||
-                                                layoutHandle != handleSnapshot ||
-                                                layoutIsVertical != isVertSnapshot
-                                            ) {
-                                                return@launch
-                                            }
-                                            activeSelection =
-                                                if (!sel.isEmpty) {
-                                                    ActiveRustSelection(
-                                                        pageIndex = pageIdx,
-                                                        result = sel,
-                                                        handles = handles,
-                                                        showActions = !isDragging,
-                                                    )
-                                                } else {
-                                                    null
-                                                }
-                                        }
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        if (layoutHandle <= 0L) return@detectDragGesturesAfterLongPress
-                                        val handleSnapshot = layoutHandle
-                                        val isVertSnapshot = layoutIsVertical
-                                        val seq = ++dragSeq
-                                        val endPos = change.position
-                                        scope.launch {
-                                            val (sel, handles) =
-                                                withContext(Dispatchers.Default) {
-                                                    val s =
-                                                        selectRustRange(
-                                                            layoutHandle = handleSnapshot,
-                                                            isVertical = isVertSnapshot,
-                                                            pageIndex = pageIdx,
-                                                            x1 = dragStart.x,
-                                                            y1 = dragStart.y,
-                                                            x2 = endPos.x,
-                                                            y2 = endPos.y,
-                                                        )
-                                                    val h =
-                                                        fetchSelectionHandles(
-                                                            handleSnapshot,
-                                                            isVertSnapshot,
-                                                            pageIdx,
-                                                            s,
-                                                        )
-                                                    s to h
-                                                }
-                                            if (seq != dragSeq ||
-                                                layoutHandle != handleSnapshot ||
-                                                layoutIsVertical != isVertSnapshot
-                                            ) {
-                                                return@launch
-                                            }
-                                            if (!sel.isEmpty) {
-                                                activeSelection =
-                                                    ActiveRustSelection(
-                                                        pageIndex = pageIdx,
-                                                        result = sel,
-                                                        handles = handles,
-                                                        showActions = !isDragging,
-                                                    )
-                                            }
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        isDragging = false
-                                        val current = activeSelection
-                                        if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
-                                            activeSelection = current.copy(showActions = true)
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        isDragging = false
-                                        ++dragSeq
-                                        activeSelection = null
-                                    },
-                                )
-                            },
-                ) {
-                    if (pageDisplayList != null) {
-                        val selectedCustomFont =
-                            remember(settings.customFonts, settings.customFontId) {
-                                settings.customFontId?.let { id -> settings.customFonts.firstOrNull { it.id == id } }
-                            }
-                        RustDisplayListPage(
-                            displayList = pageDisplayList,
-                            imageBitmaps = pageImageBitmaps,
-                            preferredFontFamily = settings.fontFamily,
-                            selectedCustomFont = selectedCustomFont,
-                            respectPublisherStyles = settings.publisherStyles,
-                            publisherColorMode = settings.publisherColorMode,
-                            defaultTextArgb = effectivePalette.textColor.toArgb(),
-                            isDarkTheme = isDark,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        RustEmbeddedMediaOverlay(
-                            displayList = pageDisplayList,
-                            viewportWidthPx = widthPx.toFloat(),
-                            viewportHeightPx = heightPx.toFloat(),
-                            bookHandle = bookHandle,
-                            textColor = effectivePalette.textColor,
-                            accentColor = accentColor,
-                            surfaceColor = effectivePalette.backgroundColor,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (pageBitmap != null && !pageBitmap.isRecycled) {
-                        Image(
-                            bitmap = pageBitmap.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Box(modifier = Modifier.fillMaxSize())
-                    }
-
-                    if (pageSelection != null && !pageSelection.result.isEmpty) {
-                        val resolvedHandles = resolveSelectionHandles(pageSelection.result, pageSelection.handles)
-                        val selTint = accentColor.copy(alpha = if (isDark) 0.34f else 0.24f)
-                        val cornerPx = with(density) { 4.dp.toPx() }
-                        val stemStrokePx = with(density) { SELECTION_STEM_STROKE_DP.dp.toPx() }
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            for (rect in pageSelection.result.rects) {
-                                val w = (rect.right - rect.left).coerceAtLeast(1f)
-                                val h = (rect.bottom - rect.top).coerceAtLeast(1f)
-                                drawRoundRect(
-                                    color = selTint,
-                                    topLeft = Offset(rect.left, rect.top),
-                                    size = Size(w, h),
-                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
-                                )
-                            }
-                            if (resolvedHandles != null) {
-                                drawLine(
-                                    color = accentColor,
-                                    start = Offset(resolvedHandles.startLeft, resolvedHandles.startTop),
-                                    end = Offset(resolvedHandles.startLeft, resolvedHandles.startBottom),
-                                    strokeWidth = stemStrokePx,
-                                )
-                                drawLine(
-                                    color = accentColor,
-                                    start = Offset(resolvedHandles.endRight, resolvedHandles.endTop),
-                                    end = Offset(resolvedHandles.endRight, resolvedHandles.endBottom),
-                                    strokeWidth = stemStrokePx,
-                                )
-                            }
-                        }
-
-                        if (resolvedHandles != null) {
-                            val currentHandlesState by rememberUpdatedState(resolvedHandles)
-                            RustSelectionTeardropHandle(
-                                isStart = true,
-                                tipX = resolvedHandles.startLeft,
-                                tipY = resolvedHandles.startBottom,
-                                accentColor = accentColor,
-                                surfaceColor = effectivePalette.backgroundColor,
-                                layoutHandle = layoutHandle,
-                                pageIndex = pageIdx,
-                                onDragBegin = {
-                                    isDragging = true
-                                    val h = currentHandlesState
-                                    val anchor =
-                                        Offset(
-                                            (h.endLeft + h.endRight) * 0.5f,
-                                            (h.endTop + h.endBottom) * 0.5f,
-                                        )
-                                    val startPoint =
-                                        Offset(
-                                            (h.startLeft + h.startRight) * 0.5f,
-                                            (h.startTop + h.startBottom) * 0.5f,
-                                        )
-                                    val current = activeSelection
-                                    if (current != null && current.pageIndex == pageIdx) {
-                                        activeSelection = current.copy(showActions = false)
-                                    }
-                                    anchor to startPoint
-                                },
-                                onDragMove = { anchor, moving ->
-                                    val handleSnapshot = layoutHandle
-                                    val isVertSnapshot = layoutIsVertical
-                                    if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
-                                    val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
-                                    val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
-                                    val seq = ++dragSeq
-                                    scope.launch {
-                                        val (sel, handles) =
-                                            withContext(Dispatchers.Default) {
-                                                val s =
-                                                    selectRustRange(
-                                                        layoutHandle = handleSnapshot,
-                                                        isVertical = isVertSnapshot,
-                                                        pageIndex = pageIdx,
-                                                        x1 = anchor.x,
-                                                        y1 = anchor.y,
-                                                        x2 = clampedX,
-                                                        y2 = clampedY,
-                                                    )
-                                                val h =
-                                                    fetchSelectionHandles(
-                                                        handleSnapshot,
-                                                        isVertSnapshot,
-                                                        pageIdx,
-                                                        s,
-                                                    )
-                                                s to h
-                                            }
-                                        if (seq != dragSeq ||
-                                            layoutHandle != handleSnapshot ||
-                                            layoutIsVertical != isVertSnapshot
-                                        ) {
-                                            return@launch
-                                        }
-                                        if (!sel.isEmpty) {
-                                            activeSelection =
-                                                ActiveRustSelection(
-                                                    pageIndex = pageIdx,
-                                                    result = sel,
-                                                    handles = handles,
-                                                    showActions = false,
-                                                )
-                                        }
-                                    }
-                                },
-                                onDragFinished = {
-                                    isDragging = false
-                                    val current = activeSelection
-                                    if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
-                                        activeSelection = current.copy(showActions = true)
-                                    }
-                                },
-                            )
-                            RustSelectionTeardropHandle(
-                                isStart = false,
-                                tipX = resolvedHandles.endRight,
-                                tipY = resolvedHandles.endBottom,
-                                accentColor = accentColor,
-                                surfaceColor = effectivePalette.backgroundColor,
-                                layoutHandle = layoutHandle,
-                                pageIndex = pageIdx,
-                                onDragBegin = {
-                                    isDragging = true
-                                    val h = currentHandlesState
-                                    val anchor =
-                                        Offset(
-                                            (h.startLeft + h.startRight) * 0.5f,
-                                            (h.startTop + h.startBottom) * 0.5f,
-                                        )
-                                    val startPoint =
-                                        Offset(
-                                            (h.endLeft + h.endRight) * 0.5f,
-                                            (h.endTop + h.endBottom) * 0.5f,
-                                        )
-                                    val current = activeSelection
-                                    if (current != null && current.pageIndex == pageIdx) {
-                                        activeSelection = current.copy(showActions = false)
-                                    }
-                                    anchor to startPoint
-                                },
-                                onDragMove = { anchor, moving ->
-                                    val handleSnapshot = layoutHandle
-                                    val isVertSnapshot = layoutIsVertical
-                                    if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
-                                    val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
-                                    val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
-                                    val seq = ++dragSeq
-                                    scope.launch {
-                                        val (sel, handles) =
-                                            withContext(Dispatchers.Default) {
-                                                val s =
-                                                    selectRustRange(
-                                                        layoutHandle = handleSnapshot,
-                                                        isVertical = isVertSnapshot,
-                                                        pageIndex = pageIdx,
-                                                        x1 = anchor.x,
-                                                        y1 = anchor.y,
-                                                        x2 = clampedX,
-                                                        y2 = clampedY,
-                                                    )
-                                                val h =
-                                                    fetchSelectionHandles(
-                                                        handleSnapshot,
-                                                        isVertSnapshot,
-                                                        pageIdx,
-                                                        s,
-                                                    )
-                                                s to h
-                                            }
-                                        if (seq != dragSeq ||
-                                            layoutHandle != handleSnapshot ||
-                                            layoutIsVertical != isVertSnapshot
-                                        ) {
-                                            return@launch
-                                        }
-                                        if (!sel.isEmpty) {
-                                            activeSelection =
-                                                ActiveRustSelection(
-                                                    pageIndex = pageIdx,
-                                                    result = sel,
-                                                    handles = handles,
-                                                    showActions = false,
-                                                )
-                                        }
-                                    }
-                                },
-                                onDragFinished = {
-                                    isDragging = false
-                                    val current = activeSelection
-                                    if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
-                                        activeSelection = current.copy(showActions = true)
-                                    }
-                                },
-                            )
-                        }
-
-                        if (pageSelection.showActions) {
-                            RustSelectionActionPill(
-                                selection = pageSelection.result,
-                                viewportWidthPx = widthPx,
-                                viewportHeightPx = heightPx,
-                                isDark = isDark,
-                                surfaceColor = effectivePalette.backgroundColor,
-                                inkColor = effectivePalette.textColor,
-                                accentColor = accentColor,
-                                onCopy = {
-                                    currentOnCopySelection(pageSelection.result.text)
-                                    activeSelection = null
-                                },
-                                onDefine = {
-                                    currentOnDefineSelection(pageSelection.result.text)
-                                    activeSelection = null
-                                },
-                                onHighlight = {
-                                    val r = pageSelection.result
-                                    currentOnHighlightSelection(r.startBlock, r.startChar, r.endChar, r.text)
-                                    activeSelection = null
-                                },
-                                onNote = {
-                                    val r = pageSelection.result
-                                    currentOnNoteSelection(r.startBlock, r.startChar, r.endChar, r.text)
-                                    activeSelection = null
-                                },
-                                onDismiss = {
-                                    activeSelection = null
-                                },
-                            )
-                        }
-                    }
-                }
-            }
+            RustPagedStage(
+                layoutHandle = layoutHandle,
+                layoutChapterIndex = layoutChapterIndex,
+                chapterIndex = chapterIndex,
+                chapterCount = chapterCount,
+                pageCount = pageCount,
+                initialPageIndex = initialPageIndex,
+                reverseLayout = effectiveReverseLayout,
+                settings = settings,
+                backgroundColor = effectivePalette.backgroundColor,
+                isDark = isDark,
+                captureSignature = captureSignature,
+                chapterSwipeThresholdPx = chapterSwipeThresholdPx,
+                navigator = navigator,
+                onActivePageChanged = { activePageIndex = it },
+                onLayoutSynced = { syncedLayoutHandle = it },
+                onChapterStep = { delta, targetPage -> currentOnChapterStep(delta, targetPage) },
+                onPageTurnActiveChanged = onPageTurnActiveChanged,
+                pageContent = renderRustPage,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         if (guideLineYPx != null &&

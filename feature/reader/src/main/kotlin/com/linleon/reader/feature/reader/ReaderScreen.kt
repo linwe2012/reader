@@ -274,6 +274,7 @@ import com.linleon.reader.feature.reader.gaze.StationaryGazeCalibrationOverlay
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
+import com.linleon.reader.feature.reader.ir.RUST_LAST_PAGE_SENTINEL
 import com.linleon.reader.feature.reader.ir.RustFootnotePreviewData
 import com.linleon.reader.feature.reader.ir.RustFootnotePreviewPopup
 import com.linleon.reader.feature.reader.ir.RustOverlaySpan
@@ -644,6 +645,7 @@ fun ReaderScreen(
     var rustChapterIndex by remember(state.rustRenderBookHandle, state.rustRenderChapterIndex) {
         mutableIntStateOf(state.rustRenderChapterIndex)
     }
+    var rustPendingInitialPage by remember(state.rustRenderBookHandle) { mutableStateOf<Int?>(null) }
     var rustCurrentPageIndex by remember(state.rustRenderBookHandle) { mutableIntStateOf(0) }
     var rustChapterPageCount by remember(state.rustRenderBookHandle) { mutableIntStateOf(0) }
     var rustBookPagePrefixSums by remember(state.rustRenderBookHandle) { mutableStateOf<IntArray?>(null) }
@@ -672,6 +674,7 @@ fun ReaderScreen(
                 else -> rustChapterIndex
             }
         if (targetCh != rustChapterIndex) {
+            rustPendingInitialPage = position?.takeIf { it >= 0 } ?: 0
             rustChapterIndex = targetCh
         } else if (position != null && position >= 0) {
             rustNavigatorController.goToPage(position)
@@ -926,6 +929,7 @@ fun ReaderScreen(
                 val maxCh = (state.rustRenderChapterCount - 1).coerceAtLeast(0)
                 val clamped = targetCh.coerceIn(0, maxCh)
                 if (clamped != rustChapterIndex) {
+                    rustPendingInitialPage = 0
                     rustChapterIndex = clamped
                 } else {
                     rustNavigatorController.goToPage(0)
@@ -2112,9 +2116,12 @@ fun ReaderScreen(
                         }
                         isRustRenderActive && book != null -> {
                             val rustInitialPage =
-                                state.currentLocator
-                                    ?.takeIf { it.href.startsWith("ir-ch:") }
-                                    ?.position
+                                rustPendingInitialPage
+                                    ?: state.currentLocator
+                                        ?.takeIf {
+                                            it.href.startsWith("ir-ch:") &&
+                                                parseIrChapterIndex(it.href) == rustChapterIndex
+                                        }?.position
                                     ?: 0
                             val uriHandler = LocalUriHandler.current
                             val rustOverlays =
@@ -2157,6 +2164,7 @@ fun ReaderScreen(
                                 navigator = rustNavigatorController,
                                 focusModeEnabled = state.focusModeEnabled,
                                 isTtsPlayerActive = isTtsPlayerActive,
+                                onPageTurnActiveChanged = { isPageTurnActive = it },
                                 onBookPageCountsReady = { counts, total ->
                                     val prefix = IntArray(counts.size)
                                     var running = 0
@@ -2210,6 +2218,7 @@ fun ReaderScreen(
                                         href.startsWith("ir-ch:") -> {
                                             val targetIdx = parseIrChapterIndex(href)
                                             if (targetIdx != null && targetIdx in 0 until state.rustRenderChapterCount) {
+                                                rustPendingInitialPage = 0
                                                 rustChapterIndex = targetIdx
                                             }
                                         }
@@ -2221,12 +2230,16 @@ fun ReaderScreen(
                                                         .indexOfFirst { it.href.substringAfter('#', "") == anchor }
                                                         .takeIf { it >= 0 }
                                             if (targetIdx != null && targetIdx in 0 until state.rustRenderChapterCount) {
+                                                rustPendingInitialPage = 0
                                                 rustChapterIndex = targetIdx
                                             }
                                         }
                                     }
                                 },
                                 onPageChanged = { chIdx, pageIdx, pageCount ->
+                                    if (chIdx == rustChapterIndex) {
+                                        rustPendingInitialPage = null
+                                    }
                                     rustChapterIndex = chIdx
                                     rustCurrentPageIndex = pageIdx
                                     rustChapterPageCount = pageCount
@@ -2262,9 +2275,13 @@ fun ReaderScreen(
                                         ),
                                     )
                                 },
-                                onChapterStep = { delta ->
+                                onChapterStep = { delta, targetPage ->
                                     val maxIdx = (state.rustRenderChapterCount - 1).coerceAtLeast(0)
-                                    rustChapterIndex = (rustChapterIndex + delta).coerceIn(0, maxIdx)
+                                    val nextCh = (rustChapterIndex + delta).coerceIn(0, maxIdx)
+                                    if (nextCh != rustChapterIndex) {
+                                        rustPendingInitialPage = targetPage
+                                        rustChapterIndex = nextCh
+                                    }
                                 },
                                 onCopySelection = { text ->
                                     val cb = gazeContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
