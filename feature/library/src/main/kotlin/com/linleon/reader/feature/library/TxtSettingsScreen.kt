@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -76,18 +75,6 @@ fun TxtSettingsScreen(
                             Lucide.ArrowLeft,
                             contentDescription = stringResource(UiR.string.action_back),
                             tint = chrome.ink,
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = { onUpdateSettings { it.withResetTxtDefaults() } },
-                    ) {
-                        Icon(
-                            imageVector = Lucide.RotateCcw,
-                            contentDescription = stringResource(UiR.string.txt_settings_reset),
-                            tint = chrome.inkMuted,
-                            modifier = Modifier.size(18.dp),
                         )
                     }
                 },

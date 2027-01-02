@@ -146,4 +146,12 @@ class TxtTypographyTransformerTest {
         assertFalse(TxtTypographyTransformer.looksLikeCjkText("This is pure English prose without CJK."))
         assertFalse(TxtTypographyTransformer.looksLikeCjkText(""))
     }
+
+
+    @Test
+    fun cjkLatinSpacingDefaultsOnAndResetsOn() {
+        assertTrue(ReaderSettings.DEFAULT_TXT_CJK_LATIN_SPACING)
+        assertTrue(ReaderSettings().txtCjkLatinSpacing)
+        assertTrue(ReaderSettings(txtCjkLatinSpacing = false).withResetTxtDefaults().txtCjkLatinSpacing)
+    }
 }

@@ -1313,7 +1313,7 @@ data class ReaderSettings(
         const val DEFAULT_TXT_FIRST_LINE_INDENT_CJK = false
         const val DEFAULT_TXT_FULL_WIDTH_PUNCTUATION = false
         const val DEFAULT_TXT_SMART_QUOTES = false
-        const val DEFAULT_TXT_CJK_LATIN_SPACING = false
+        const val DEFAULT_TXT_CJK_LATIN_SPACING = true
         const val DEFAULT_TXT_CHAPTER_PAGE_BREAK = true
         const val DEFAULT_TXT_FOOTNOTE_PEEK_ENABLED = true
         const val DEFAULT_RUST_RENDER_ENGINE_ENABLED = false
