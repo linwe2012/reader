@@ -36,6 +36,7 @@ import com.linleon.reader.model.BookRenderEngineMode
 import com.linleon.reader.model.BookRepository
 import com.linleon.reader.model.Bookmark
 import com.linleon.reader.model.BookmarkRepository
+import com.linleon.reader.model.CharsetCandidate
 import com.linleon.reader.model.CollectionRepository
 import com.linleon.reader.model.ColumnMode
 import com.linleon.reader.model.ComicArchiveExtractor
@@ -77,9 +78,14 @@ import com.linleon.reader.model.TextBookWindow
 import com.linleon.reader.model.TextEncodingConverter
 import com.linleon.reader.model.TextEncodingDetector
 import com.linleon.reader.model.TextStructureRepository
+import com.linleon.reader.model.TocHealthReport
+import com.linleon.reader.model.TocIssueKind
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsController
 import com.linleon.reader.model.TtsSentence
+import com.linleon.reader.model.TxtTocHealthChecker
+import com.linleon.reader.model.TxtTocOverrides
+import com.linleon.reader.model.applyTxtTocOverrides
 import com.linleon.reader.model.normalizeSpeechMatch
 import com.linleon.reader.model.speechChapterIndices
 import com.linleon.reader.model.textLineForProgression
@@ -155,6 +161,10 @@ data class ReaderUiState(
     val aiAvailability: LocalAiAvailability? = null,
     val aiPatternStatus: String? = null,
     val aiTitleSuggestion: String? = null,
+    val isTxtBackgroundIndexing: Boolean = false,
+    val txtTocHealthReport: TocHealthReport? = null,
+    val isScanningMissingChapters: Boolean = false,
+    val txtEncodingCandidates: List<CharsetCandidate> = emptyList(),
     val searchQuery: String = "",
     val searchMatches: List<TextSearchMatch> = emptyList(),
     val isSearching: Boolean = false,
@@ -339,6 +349,7 @@ class ReaderViewModel(
     private var latestBackgroundMetrics: PageMetrics? = null
     private var embeddedFontsJob: Job? = null
     private var unsupportedFlagsJob: Job? = null
+    private var backgroundTxtIndexJob: Job? = null
     private val progressWriteMutex = Mutex()
     private val headingChangeMutex = Mutex()
     private var lastFlushedLocator: LocatorData? = null
@@ -866,14 +877,16 @@ class ReaderViewModel(
         // Fast path for TXT: persistent byte-offset index cache + bounded sliding window streaming.
         // Works for both local files and seekable SAF/MediaStore URIs with no 24 MB ceiling.
         if (book.format == BookFormat.TXT) {
-            val indexedResult = openIndexedTxtBook(book, savedConfig, savedProgress, restoredLocator)
+            backgroundTxtIndexJob?.cancel()
+            val forcedCharset = _uiState.value.settings.txtCharsetOverrideFor(book.id.value)
+            val indexedResult = openIndexedTxtBook(book, savedConfig, savedProgress, restoredLocator, forcedCharset)
             if (isStaleTextSource(book)) {
                 indexedResult?.getOrNull()?.first?.close()
                 return replacementTextSource()
             }
             if (indexedResult != null) {
                 indexedResult
-                    .onSuccess { (session, window) ->
+                    .onSuccess { (session, window, isBootstrap) ->
                         stopBackgroundPaginator()
                         activeNativeIrSession?.close()
                         activeNativeIrSession = null
@@ -882,7 +895,8 @@ class ReaderViewModel(
                         openedLocalPath = book.localFilePath
                         val locator = session.resolveTextLocator(window, restoredLocator, session.progressLine(savedProgress))
                         val corrected = locator !== restoredLocator
-                        val tocItems = session.index.toTocItems()
+                        val tocOverrides = currentTxtTocOverrides(book.id.value)
+                        val tocItems = session.index.toTocItems(tocOverrides)
                         val initLine =
                             locator
                                 ?.href
@@ -905,15 +919,26 @@ class ReaderViewModel(
                                 currentChapterStartLine = initChunkStartLine,
                                 headingRuleConfig = savedConfig,
                                 tocItems = tocItems,
+                                isTxtBackgroundIndexing = isBootstrap,
+                                txtTocHealthReport = null,
                                 showNoChaptersPrompt = false,
-                                showChaptersFixBanner = persistedConfig == null,
+                                showChaptersFixBanner = !isBootstrap && persistedConfig == null,
                                 currentLocator = locator,
                                 currentProgression = (if (corrected) locator?.progression else savedProgress?.progression) ?: 0.0,
                             )
                         }
-                        syncBackgroundPaginatorForText(session)
-                        if (persistedConfig == null && savedConfig.detectionMode == HeadingDetectionMode.AUTO) {
-                            launchAutoAiPatternExtraction(book, savedConfig)
+                        if (isBootstrap) {
+                            launchBackgroundTxtIndex(
+                                book = book,
+                                config = savedConfig,
+                                forcedCharsetName = forcedCharset,
+                                persistedConfigMissing = persistedConfig == null,
+                            )
+                        } else {
+                            syncBackgroundPaginatorForText(session)
+                            if (persistedConfig == null && savedConfig.detectionMode == HeadingDetectionMode.AUTO) {
+                                launchAutoAiPatternExtraction(book, savedConfig)
+                            }
                         }
                     }.onFailure { error ->
                         _uiState.update {
@@ -1106,30 +1131,127 @@ class ReaderViewModel(
         }
     }
 
+    private data class OpenedTxtResult(
+        val session: IndexedTextBookSession,
+        val window: TextBookWindow,
+        val isBootstrap: Boolean,
+    )
+
     private suspend fun openIndexedTxtBook(
         book: Book,
         config: HeadingRuleConfig,
         savedProgress: ReadingProgress?,
         restoredLocator: LocatorData?,
-    ): Result<Pair<IndexedTextBookSession, TextBookWindow>>? =
+        forcedCharsetName: String? = null,
+    ): Result<OpenedTxtResult>? =
         loadIndexedSource(book) { source ->
             val cacheFile = indexCacheFileFor(book.id)
             val tIdx = ColdLaunchPerf.nowMs()
-            val index =
-                TextBookIndexer.loadOrBuildIndex(
+            val cached =
+                TextBookIndexer.readCachedIndexIfValid(
                     source = source,
                     cacheFile = cacheFile,
-                    fallbackFileName = book.title,
                     config = config,
+                    forcedCharsetName = forcedCharsetName,
                 )
-            ColdLaunchPerf.mark("txt_index_done", "ms=${ColdLaunchPerf.nowMs() - tIdx}")
+            val wantsBootstrap =
+                cached == null &&
+                    source.length > TXT_BOOTSTRAP_THRESHOLD_BYTES &&
+                    (restoredLocator == null || (restoredLocator.progression ?: 0.0) <= 0.01) &&
+                    (savedProgress == null || savedProgress.progression <= 0.01)
+            val index =
+                cached
+                    ?: if (wantsBootstrap) {
+                        TextBookIndexer.buildQuickBootstrapIndex(
+                            source = source,
+                            fallbackFileName = book.title,
+                            config = config,
+                            forcedCharsetName = forcedCharsetName,
+                        )
+                    } else {
+                        TextBookIndexer.loadOrBuildIndex(
+                            source = source,
+                            cacheFile = cacheFile,
+                            fallbackFileName = book.title,
+                            config = config,
+                            forcedCharsetName = forcedCharsetName,
+                        )
+                    }
+            ColdLaunchPerf.mark("txt_index_done", "ms=${ColdLaunchPerf.nowMs() - tIdx} bootstrap=$wantsBootstrap")
             val session = IndexedTextBookSession(source = source, index = index, format = book.format)
             val restoredLine = restoredLocator?.href?.let(::parseLineIndex) ?: session.progressLine(savedProgress)
             val tWin = ColdLaunchPerf.nowMs()
             val window = session.restoreWindowForLine(restoredLine)
             ColdLaunchPerf.mark("txt_window_done", "ms=${ColdLaunchPerf.nowMs() - tWin}")
-            session to window
+            OpenedTxtResult(session = session, window = window, isBootstrap = wantsBootstrap)
         }
+
+    private fun launchBackgroundTxtIndex(
+        book: Book,
+        config: HeadingRuleConfig,
+        forcedCharsetName: String?,
+        persistedConfigMissing: Boolean,
+    ) {
+        backgroundTxtIndexJob?.cancel()
+        backgroundTxtIndexJob =
+            viewModelScope.launch {
+                val built =
+                    loadIndexedSource(book) { source ->
+                        val cacheFile = indexCacheFileFor(book.id)
+                        val index =
+                            TextBookIndexer.loadOrBuildIndex(
+                                source = source,
+                                cacheFile = cacheFile,
+                                fallbackFileName = book.title,
+                                config = config,
+                                forcedCharsetName = forcedCharsetName,
+                            )
+                        IndexedTextBookSession(source = source, index = index, format = book.format)
+                    }?.getOrNull()
+                if (built == null) {
+                    _uiState.update { it.copy(isTxtBackgroundIndexing = false) }
+                    return@launch
+                }
+                if (_uiState.value.book?.id != book.id) {
+                    built.close()
+                    return@launch
+                }
+                val currentLine =
+                    _uiState.value.currentLocator?.href?.let(::parseLineIndex)
+                        ?: _uiState.value.textWindow?.startLineIndex
+                        ?: 0
+                val newWindow =
+                    try {
+                        withContext(Dispatchers.IO) { built.restoreWindowForLine(currentLine) }
+                    } catch (error: Exception) {
+                        built.close()
+                        currentCoroutineContext().ensureActive()
+                        _uiState.update { it.copy(isTxtBackgroundIndexing = false) }
+                        return@launch
+                    }
+                val tocOverrides = currentTxtTocOverrides(book.id.value)
+                activeTextSession?.close()
+                activeTextSession = built
+                val previous = _uiState.value.currentLocator
+                val locator = built.resolveTextLocator(newWindow, previous, currentLine)
+                _uiState.update {
+                    it.copy(
+                        detectedTextCharset = built.index.charsetName,
+                        analyzedTextBook = newWindow.analyzedBook,
+                        textWindow = newWindow,
+                        tocItems = built.index.toTocItems(tocOverrides),
+                        isTxtBackgroundIndexing = false,
+                        showChaptersFixBanner = persistedConfigMissing,
+                        currentLocator = locator,
+                        currentProgression = locator?.progression ?: it.currentProgression,
+                    )
+                }
+                syncBackgroundPaginatorForText(built)
+                if (persistedConfigMissing && config.detectionMode == HeadingDetectionMode.AUTO) {
+                    launchAutoAiPatternExtraction(book, config)
+                }
+            }
+    }
 
     private suspend fun ensureIndexedSampleLoaded(): String {
         val existing = _uiState.value.rawText
@@ -1631,6 +1753,7 @@ class ReaderViewModel(
             return state.currentLocator?.href?.let(::parseLineIndex) ?: state.textWindow?.startLineIndex ?: 0
         }
 
+        val forcedCharset = _uiState.value.settings.txtCharsetOverrideFor(book.id.value)
         val newSession =
             loadIndexedSource(book) { source ->
                 val index =
@@ -1639,6 +1762,7 @@ class ReaderViewModel(
                         cacheFile = indexCacheFileFor(book.id),
                         fallbackFileName = book.title,
                         config = config,
+                        forcedCharsetName = forcedCharset,
                     )
                 IndexedTextBookSession(source = source, index = index, format = book.format)
             }?.getOrNull() ?: return
@@ -1672,7 +1796,9 @@ class ReaderViewModel(
                 headingRuleConfig = config,
                 textWindow = newWindow,
                 analyzedTextBook = newWindow.analyzedBook,
-                tocItems = newSession.index.toTocItems(),
+                detectedTextCharset = newSession.index.charsetName,
+                tocItems = newSession.index.toTocItems(currentTxtTocOverrides(book.id.value)),
+                txtTocHealthReport = null,
                 showHeadingRulesSheet = if (closeSheet) false else it.showHeadingRulesSheet,
                 showNoChaptersPrompt = false,
                 showChaptersFixBanner = if (clearFixBanner) false else it.showChaptersFixBanner,
@@ -1813,6 +1939,224 @@ class ReaderViewModel(
                     .headings
             val result = advisor.suggestStructure(book.title, fullSample.take(LLM_SAMPLE_LIMIT), existing)
             _uiState.update { it.copy(llmSuggestionResult = result) }
+        }
+    }
+
+    private fun currentTxtTocOverrides(bookId: String): TxtTocOverrides =
+        TxtTocOverrides.fromJsonString(_uiState.value.settings.txtTocOverrides[bookId])
+
+    private fun persistTxtTocOverrides(
+        bookId: String,
+        overrides: TxtTocOverrides,
+    ) {
+        updateSettings { current ->
+            val updatedMap =
+                if (overrides.isEmpty) {
+                    current.txtTocOverrides - bookId
+                } else {
+                    current.txtTocOverrides + (bookId to overrides.toJsonString())
+                }
+            current.copy(txtTocOverrides = updatedMap)
+        }
+        val session = activeTextSession
+        val updatedToc =
+            if (session != null) {
+                session.index.toTocItems(overrides)
+            } else {
+                val rawHeadings =
+                    _uiState.value.analyzedTextBook?.headings.orEmpty().map {
+                        com.linleon.reader.model.TextHeading(
+                            lineIndex = it.lineIndex,
+                            title = it.text,
+                            level = it.level,
+                            progression = 0.0,
+                        )
+                    }
+                applyTxtTocOverrides(rawHeadings, overrides).map {
+                    TocItem(href = "$LINE_HREF_PREFIX${it.lineIndex}", title = it.title, level = (it.level - 1).coerceAtLeast(0))
+                }
+            }
+        _uiState.update { state ->
+            val updatedReport =
+                if (state.txtTocHealthReport != null && session != null) {
+                    TxtTocHealthChecker.analyze(session.index.effectiveHeadings(overrides), session.index.totalLines)
+                } else {
+                    state.txtTocHealthReport
+                }
+            state.copy(tocItems = updatedToc, txtTocHealthReport = updatedReport)
+        }
+    }
+
+    fun renameTxtHeading(
+        lineIndex: Int,
+        newTitle: String,
+    ) {
+        val book = _uiState.value.book ?: return
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        val next = currentTxtTocOverrides(book.id.value).rename(lineIndex, clean)
+        persistTxtTocOverrides(book.id.value, next)
+        _uiState.update { it.copy(statusMessage = "Renamed chapter heading") }
+    }
+
+    fun deleteTxtHeading(lineIndex: Int) {
+        val book = _uiState.value.book ?: return
+        val next = currentTxtTocOverrides(book.id.value).delete(lineIndex)
+        persistTxtTocOverrides(book.id.value, next)
+        _uiState.update { it.copy(statusMessage = "Removed chapter heading") }
+    }
+
+    fun mergeTxtHeadingWithPrevious(lineIndex: Int) {
+        val book = _uiState.value.book ?: return
+        val next = currentTxtTocOverrides(book.id.value).mergeIntoPrevious(lineIndex)
+        persistTxtTocOverrides(book.id.value, next)
+        _uiState.update { it.copy(statusMessage = "Merged chapter with previous") }
+    }
+
+    fun markLineAsTxtChapter(
+        lineIndex: Int,
+        title: String,
+    ) {
+        val book = _uiState.value.book ?: return
+        val clean = title.trim().take(120)
+        if (clean.isEmpty()) return
+        val next = currentTxtTocOverrides(book.id.value).add(lineIndex, clean)
+        persistTxtTocOverrides(book.id.value, next)
+        _uiState.update { it.copy(statusMessage = "Marked line as chapter") }
+    }
+
+    fun loadTxtEncodingCandidates() {
+        val session = activeTextSession ?: return
+        viewModelScope.launch {
+            val candidates =
+                withContext(Dispatchers.IO) {
+                    val sample = session.readRawSample(maxBytes = 64 * 1024)
+                    val hasMore = session.hasMoreBytesAfterSample(maxBytes = 64 * 1024)
+                    TextEncodingDetector.rankCharsets(sample, hasMoreBytes = hasMore, previewChars = 64)
+                }
+            _uiState.update { it.copy(txtEncodingCandidates = candidates) }
+        }
+    }
+
+    fun applyTxtCharsetOverride(charsetName: String?) {
+        val book = _uiState.value.book ?: return
+        val config = _uiState.value.headingRuleConfig ?: return
+        updateSettings { it.withTxtCharsetOverride(book.id.value, charsetName) }
+        viewModelScope.launch {
+            headingChangeMutex.withLock {
+                rebuildIndexedTxtHeadings(
+                    book = book,
+                    config = config,
+                    prefixMessage =
+                        if (charsetName.isNullOrBlank()) {
+                            "Using auto encoding"
+                        } else {
+                            "Switched encoding to $charsetName"
+                        },
+                    closeSheet = false,
+                    clearFixBanner = false,
+                )
+            }
+        }
+    }
+
+    fun checkTxtTocHealth() {
+        val book = _uiState.value.book ?: return
+        val session = activeTextSession ?: return
+        val overrides = currentTxtTocOverrides(book.id.value)
+        val report = TxtTocHealthChecker.analyze(session.index.effectiveHeadings(overrides), session.index.totalLines)
+        _uiState.update { it.copy(txtTocHealthReport = report) }
+    }
+
+    fun dismissTxtTocHealthReport() {
+        _uiState.update { it.copy(txtTocHealthReport = null) }
+    }
+
+    fun findMissingTxtChaptersWithAi() {
+        val state = _uiState.value
+        val book = state.book ?: return
+        val session = activeTextSession ?: return
+        val advisor = localLlmAdvisor
+        if (advisor == null) {
+            _uiState.update { it.copy(statusMessage = "No local AI model installed.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isScanningMissingChapters = true) }
+            try {
+                val availability = advisor.availability()
+                if (!availability.isAvailable) {
+                    _uiState.update {
+                        it.copy(
+                            isScanningMissingChapters = false,
+                            statusMessage = availability.detail.ifBlank { "Local AI model not ready." },
+                        )
+                    }
+                    return@launch
+                }
+                var overrides = currentTxtTocOverrides(book.id.value)
+                val effective = session.index.effectiveHeadings(overrides)
+                val report = TxtTocHealthChecker.analyze(effective, session.index.totalLines)
+                val missingGaps = report.issues.filter { it.kind == TocIssueKind.MISSING_RANGE }.take(6)
+                var addedCount = 0
+                for (gap in missingGaps) {
+                    val existingInGap =
+                        effective
+                            .filter { it.lineIndex in gap.startLine..gap.endLine }
+                            .map {
+                                com.linleon.reader.model.DetectedHeading(
+                                    lineIndex = it.lineIndex,
+                                    level = it.level,
+                                    text = it.title,
+                                )
+                            }
+                    val snippet =
+                        withContext(Dispatchers.IO) {
+                            session.readLineRange(gap.startLine, gap.endLine, maxChars = LLM_SAMPLE_LIMIT)
+                        }
+                    if (snippet.isBlank()) continue
+                    val result = advisor.suggestStructure(book.effectiveTitle, snippet, existingInGap)
+                    for (candidate in result.suggestedHeadings) {
+                        if (candidate.lineIndex in (gap.startLine + 1) until gap.endLine && candidate.text.isNotBlank()) {
+                            val clean = candidate.text.trim().take(120)
+                            if (clean.isNotEmpty() && candidate.lineIndex !in overrides.addedHeadings) {
+                                overrides = overrides.add(candidate.lineIndex, clean)
+                                addedCount++
+                            }
+                        }
+                    }
+                }
+                if (addedCount > 0) {
+                    persistTxtTocOverrides(book.id.value, overrides)
+                    _uiState.update {
+                        it.copy(
+                            isScanningMissingChapters = false,
+                            statusMessage = "AI added $addedCount missing chapter(s)",
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isScanningMissingChapters = false,
+                            txtTocHealthReport = report,
+                            statusMessage =
+                                if (missingGaps.isEmpty()) {
+                                    "No missing chapter gaps found"
+                                } else {
+                                    "AI did not find additional headings in checked gaps"
+                                },
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                currentCoroutineContext().ensureActive()
+                _uiState.update {
+                    it.copy(
+                        isScanningMissingChapters = false,
+                        statusMessage = error.message ?: "AI chapter scan failed",
+                    )
+                }
+            }
         }
     }
 
@@ -3383,6 +3727,7 @@ class ReaderViewModel(
         loadMoreSearchJob?.cancel()
         activeSearchCursorId = 0L
         embeddedFontsJob?.cancel()
+        backgroundTxtIndexJob?.cancel()
         flushProgressNow()
         activeTextSession?.close()
         activeTextSession = null
@@ -3596,6 +3941,7 @@ class ReaderViewModel(
         private const val READ_BUFFER_BYTES = 32 * 1024
         private const val MAX_TEXT_FILE_BYTES = 24 * 1024 * 1024
         private const val INDEX_PREVIEW_SAMPLE_BYTES = 128 * 1024
+        private const val TXT_BOOTSTRAP_THRESHOLD_BYTES = 256 * 1024L
     }
 }
 

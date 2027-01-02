@@ -33,8 +33,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronRight
+import com.composables.icons.lucide.FileText
 import com.composables.icons.lucide.Heading
+import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.Plus
@@ -51,6 +54,7 @@ import com.linleon.reader.core.ui.components.QuietSwitchRow
 import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
+import com.linleon.reader.model.CharsetCandidate
 import com.linleon.reader.model.ChineseScriptMode
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.TextReplacementEngine
@@ -68,6 +72,13 @@ internal fun TextToolsSheet(
     onUpdateSettings: ((ReaderSettings) -> ReaderSettings) -> Unit,
     onOpenHeadingRules: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenTxtSettings: () -> Unit = {},
+    detectedCharsetName: String? = null,
+    encodingCandidates: List<CharsetCandidate> = emptyList(),
+    onLoadEncodingCandidates: () -> Unit = {},
+    onSelectCharsetOverride: (String?) -> Unit = {},
+    initialNewRulePattern: String? = null,
+    onConsumeInitialNewRulePattern: () -> Unit = {},
 ) {
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
     val dialogMaxHeight =
@@ -76,6 +87,26 @@ internal fun TextToolsSheet(
         }
     var editingRule by remember { mutableStateOf<TextReplacementRule?>(null) }
     var isCreatingNewRule by remember { mutableStateOf(false) }
+    var showEncodingPicker by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(initialNewRulePattern) {
+        val pattern = initialNewRulePattern?.trim().orEmpty()
+        if (pattern.isNotEmpty()) {
+            isCreatingNewRule = true
+            editingRule =
+                TextReplacementRule(
+                    id = "custom_${UUID.randomUUID().toString().take(8)}",
+                    name = "",
+                    pattern = pattern,
+                    replacement = "",
+                    isRegex = false,
+                    ignoreCase = false,
+                    enabled = true,
+                    bookId = bookId,
+                )
+            onConsumeInitialNewRulePattern()
+        }
+    }
 
     val presetIds = remember { TextReplacementPresets.all.map { it.id }.toSet() }
     val existingRulesById = remember(settings.textReplacementRules) { settings.textReplacementRules.associateBy { it.id } }
@@ -295,13 +326,14 @@ internal fun TextToolsSheet(
                     }
                 }
 
-                // 3. Chapter headings (TXT / Markdown books)
+                // 3. Chapter headings & TXT formatting / encoding (TXT / Markdown books)
                 if (isTextBook) {
+                    val activeOverride = bookId?.let { settings.txtCharsetOverrideFor(it) }
                     QuietGroupCard(
                         chrome = adaptedChrome,
                         horizontalPadding = 12.dp,
                         verticalPadding = 10.dp,
-                        itemSpacing = 0.dp,
+                        itemSpacing = 8.dp,
                     ) {
                         Row(
                             modifier =
@@ -343,6 +375,179 @@ internal fun TextToolsSheet(
                                 tint = adaptedChrome.inkMuted,
                                 modifier = Modifier.size(18.dp),
                             )
+                        }
+
+                        QuietHairlineDivider(adaptedChrome)
+
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onDismiss()
+                                        onOpenTxtSettings()
+                                    }.padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Lucide.FileText,
+                                contentDescription = null,
+                                tint = adaptedChrome.accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.txt_settings_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = adaptedChrome.ink,
+                                )
+                                Text(
+                                    text = stringResource(UiR.string.txt_settings_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = adaptedChrome.inkMuted,
+                                )
+                            }
+                            Icon(
+                                Lucide.ChevronRight,
+                                contentDescription = null,
+                                tint = adaptedChrome.inkMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+
+                        QuietHairlineDivider(adaptedChrome)
+
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        val next = !showEncodingPicker
+                                        showEncodingPicker = next
+                                        if (next && encodingCandidates.isEmpty()) {
+                                            onLoadEncodingCandidates()
+                                        }
+                                    }.padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Lucide.Languages,
+                                contentDescription = null,
+                                tint = adaptedChrome.accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.txt_encoding_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = adaptedChrome.ink,
+                                )
+                                val encodingLabel =
+                                    activeOverride
+                                        ?: detectedCharsetName?.let { "$it · ${stringResource(UiR.string.txt_encoding_auto_detected)}" }
+                                        ?: stringResource(UiR.string.txt_encoding_auto_detected)
+                                Text(
+                                    text = encodingLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = adaptedChrome.inkMuted,
+                                )
+                            }
+                            Icon(
+                                if (showEncodingPicker) Lucide.ChevronDown else Lucide.ChevronRight,
+                                contentDescription = null,
+                                tint = adaptedChrome.inkMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+
+                        if (showEncodingPicker) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (activeOverride != null) {
+                                    TextButton(
+                                        onClick = { onSelectCharsetOverride(null) },
+                                        modifier = Modifier.align(Alignment.End),
+                                    ) {
+                                        Text(
+                                            text = stringResource(UiR.string.txt_encoding_use_auto),
+                                            color = adaptedChrome.accent,
+                                        )
+                                    }
+                                }
+                                encodingCandidates.forEachIndexed { idx, candidate ->
+                                    val selected =
+                                        if (activeOverride != null) {
+                                            activeOverride.equals(candidate.charsetName, ignoreCase = true)
+                                        } else {
+                                            detectedCharsetName?.equals(candidate.charsetName, ignoreCase = true) == true
+                                        }
+                                    Column(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (selected) {
+                                                        adaptedChrome.accent.copy(alpha = 0.14f)
+                                                    } else {
+                                                        adaptedChrome.ink.copy(alpha = 0.04f)
+                                                    },
+                                                ).clickable { onSelectCharsetOverride(candidate.charsetName) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = candidate.charsetName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (selected) adaptedChrome.accent else adaptedChrome.ink,
+                                            )
+                                            if (idx == 0) {
+                                                Text(
+                                                    text = stringResource(UiR.string.txt_encoding_recommended),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = adaptedChrome.accent,
+                                                )
+                                            }
+                                            if (detectedCharsetName?.equals(candidate.charsetName, ignoreCase = true) == true) {
+                                                Text(
+                                                    text = stringResource(UiR.string.txt_encoding_auto_detected),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = adaptedChrome.inkMuted,
+                                                )
+                                            }
+                                        }
+                                        if (candidate.preview.isNotBlank()) {
+                                            Text(
+                                                text = candidate.preview,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = adaptedChrome.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

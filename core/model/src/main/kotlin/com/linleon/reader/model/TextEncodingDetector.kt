@@ -18,6 +18,14 @@ data class DetectedCharset(
     val isBinary: Boolean = false,
 )
 
+/** Ranked charset decoding candidate with quality score and a short readable preview. */
+data class CharsetCandidate(
+    val charsetName: String,
+    val score: Double,
+    val strictValid: Boolean,
+    val preview: String,
+)
+
 /**
  * Zero-dependency encoding detector for TXT and Markdown books.
  * Handles UTF BOMs, strict UTF-8, and Chinese/Japanese/Korean/Western legacy encodings
@@ -37,6 +45,37 @@ object TextEncodingDetector {
             "EUC-KR",
             "windows-1252",
         )
+
+    private val rankingCharsets =
+        listOf(
+            "UTF-8",
+            "GB18030",
+            "GBK",
+            "Big5",
+            "Shift_JIS",
+            "EUC-KR",
+            "windows-1252",
+            "UTF-16LE",
+            "UTF-16BE",
+        )
+
+    // ~220 high-frequency Simplified and Traditional Chinese characters for legacy CJK disambiguation.
+    private val commonChineseChars: Set<Char> =
+        (
+            "的是在了不和有大这主中人上为们地个用工时要动国产以我到他会作来分生对于学下级就年阶义发成部民可出能方进同行面说种过命度革" +
+                "而多后自已也经法然由看没还只当着从把那它你或吧吗啊呢哦嗯之乎者也给让被再问想知" +
+                "书门间车长风马鸟鱼龙东买卖钱电飞机运军农历压厂广应废强当录归户报担拟择拥损换敌断显杂条构标检欢气灭灾环画疗监离积称竞筑筹" +
+                "紧线练组细结统续维编节观规觉认议记讲许论设访证评识诉词译试诗该语误调谈课谁现样关爱听写读话谢请" +
+                "題現實樣這們說來過經國學時開關問沒還對會發動成進後裡產種見將話謝請愛聽寫讀書門間車長風馬鳥魚龍東買賣錢電飛機運軍農歷壓廠廣" +
+                "應廢強當錄歸戶報擔擬擇擁損換敵斷顯雜條構標檢歡氣滅災環畫療監離積稱競築籌緊線練組細結給統續維編節觀規覺認議記講許論設訪證" +
+                "評識訴詞譯試詩該語誤調談課誰"
+        ).toSet()
+
+    private val commonCjkPunctuation: Set<Char> =
+        "，。！？、；：“”「」『』《》〈〉（）—…·【】".toSet()
+
+    private val mojibakeChars: Set<Char> =
+        "锟斤拷烫屯嚜賲鐠鍨鎻鑻獢綔鍞".toSet()
 
     /**
      * Detects the most likely charset from a leading sample without requiring the full file in RAM.
@@ -82,6 +121,73 @@ object TextEncodingDetector {
         }
 
         return DetectedCharset(bestCharset)
+    }
+
+    /**
+     * Ranks supported encodings from best to worst for [sample], returning each candidate's
+     * quality score, strict-decodability flag, and a trimmed single-line [previewChars] preview.
+     */
+    fun rankCharsets(
+        sample: ByteArray,
+        hasMoreBytes: Boolean = true,
+        previewChars: Int = 80,
+    ): List<CharsetCandidate> {
+        val maxPreview = previewChars.coerceAtLeast(0)
+        if (sample.isEmpty()) {
+            return rankingCharsets.map { name ->
+                CharsetCandidate(
+                    charsetName = name,
+                    score = if (name == "UTF-8") 2.0 else 0.0,
+                    strictValid = true,
+                    preview = "",
+                )
+            }
+        }
+
+        val bom = detectBom(sample)
+        val checkLen = minOf(sample.size, SAMPLE_BYTES)
+        val probe = if (checkLen == sample.size) sample else sample.copyOf(checkLen)
+        val allowTrailing = hasMoreBytes || checkLen < sample.size
+        val probeIsAscii = isPureAscii(probe)
+        val probeValidUtf8 =
+            !probeIsAscii &&
+                decodeStrict(probe, Charsets.UTF_8, allowTrailingPartial = allowTrailing)
+                    ?.let { !hasSuspiciousControlChars(it) } == true
+        val looksLikeBomlessUtf16 = bom == null && hasAlternatingNullPattern(probe)
+
+        val candidates = ArrayList<CharsetCandidate>(rankingCharsets.size)
+        for (name in rankingCharsets) {
+            val charset = runCatching { Charset.forName(name) }.getOrNull() ?: continue
+            val bomMatches = bom != null && bom.first.name().equals(charset.name(), ignoreCase = true)
+            val dataOffset = if (bomMatches) bom!!.second else 0
+            val decodeBytes =
+                if (dataOffset > 0) {
+                    probe.copyOfRange(dataOffset, probe.size)
+                } else {
+                    probe
+                }
+            val strictDecoded = decodeStrict(decodeBytes, charset, allowTrailingPartial = allowTrailing)
+            val decoded = strictDecoded ?: decodeLenient(decodeBytes, charset)
+            var score = scoreTextQuality(decoded, strict = strictDecoded != null)
+            if (bomMatches) {
+                score += 100.0
+            } else if ((name == "UTF-16LE" || name == "UTF-16BE") && !looksLikeBomlessUtf16) {
+                if (probeIsAscii || probeValidUtf8) {
+                    score -= 6.0
+                } else {
+                    score -= 2.0
+                }
+            }
+            candidates +=
+                CharsetCandidate(
+                    charsetName = name,
+                    score = score,
+                    strictValid = strictDecoded != null,
+                    preview = buildPreview(decoded, maxPreview),
+                )
+        }
+
+        return candidates.sortedByDescending { it.score }
     }
 
     /** Returns true if [bytes] contains only 7-bit ASCII bytes (0x00..0x7F). */
@@ -237,27 +343,70 @@ object TextEncodingDetector {
         return bad > 0
     }
 
+    private fun hasAlternatingNullPattern(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        var evenNulls = 0
+        var oddNulls = 0
+        var pairs = 0
+        var i = 0
+        while (i + 1 < bytes.size) {
+            if (bytes[i] == 0.toByte()) evenNulls += 1
+            if (bytes[i + 1] == 0.toByte()) oddNulls += 1
+            pairs += 1
+            i += 2
+        }
+        return pairs > 0 && (evenNulls.toDouble() / pairs > 0.3 || oddNulls.toDouble() / pairs > 0.3)
+    }
+
+    private fun buildPreview(
+        text: String,
+        maxChars: Int,
+    ): String {
+        if (maxChars == 0 || text.isEmpty()) return ""
+        val out = StringBuilder(minOf(text.length, maxChars))
+        var pendingSpace = false
+        for (ch in text) {
+            if (ch == '\uFEFF') continue
+            if (ch.isWhitespace()) {
+                if (out.isNotEmpty()) pendingSpace = true
+                continue
+            }
+            if (pendingSpace) {
+                if (out.length >= maxChars) break
+                out.append(' ')
+                pendingSpace = false
+            }
+            out.append(ch)
+            if (out.length >= maxChars) break
+        }
+        return out.toString().trim()
+    }
+
     private fun scoreTextQuality(
         text: String,
         strict: Boolean,
     ): Double {
         if (text.isEmpty()) return Double.NEGATIVE_INFINITY
-        var score = if (strict) 50.0 else -100.0
+        var score = 0.0
         for (ch in text) {
             val code = ch.code
             score +=
                 when {
-                    ch == REPLACEMENT_CHAR -> -10.0
-                    code in 0x4E00..0x9FFF -> 2.0 // CJK Unified Ideographs
-                    code in 0x3000..0x303F || code in 0xFF00..0xFFEF -> 1.8 // CJK punctuation / fullwidth
-                    code in 0x3040..0x30FF -> 1.6 // Kana
-                    code in 0xAC00..0xD7AF -> 1.6 // Hangul
+                    ch == REPLACEMENT_CHAR -> -12.0
+                    ch in mojibakeChars -> -6.0
+                    ch in commonChineseChars -> 4.5 // High-frequency Simplified/Traditional CJK
+                    ch in commonCjkPunctuation -> 3.5 // Common CJK punctuation
+                    code in 0x4E00..0x9FFF -> 1.8 // Other CJK Unified Ideographs
+                    code in 0x3000..0x303F || code in 0xFF00..0xFFEF -> 1.6 // CJK punctuation / fullwidth
+                    code in 0x3040..0x30FF -> 2.4 // Kana
+                    code in 0xAC00..0xD7AF -> 2.4 // Hangul
                     code in 0x20..0x7E || ch == '\n' || ch == '\r' || ch == '\t' -> 1.0 // ASCII readable
-                    code in 0xE000..0xF8FF -> -5.0 // Private use area
-                    code < 0x20 || code in 0x7F..0x9F -> -8.0 // Control chars
-                    else -> -0.5
+                    code in 0xE000..0xF8FF -> -8.0 // Private use area
+                    code < 0x20 || code in 0x7F..0x9F -> -10.0 // Control chars
+                    else -> -1.0
                 }
         }
-        return score / text.length
+        val strictAdjustment = if (strict) 2.0 else -4.0
+        return (score / text.length) + strictAdjustment
     }
 }

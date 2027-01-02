@@ -736,6 +736,7 @@ internal data class ReaderPublisherColorConfig(
 
 private val LocalReaderPublisherColorConfig =
     compositionLocalOf { ReaderPublisherColorConfig() }
+private val LocalTxtFootnotePeekEnabled = compositionLocalOf { false }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -764,6 +765,8 @@ fun TextBookReaderView(
     onForegroundPagesReady: ((Int, Int, List<Pair<Int, Int>>) -> Unit)? = null,
     onAddAnnotation: ((AnnotationKind, Int, String) -> Unit)? = null,
     onOpenNoteForSelection: ((Int, String) -> Unit)? = null,
+    onReplacePhraseForSelection: ((String) -> Unit)? = null,
+    onMarkAsChapterForSelection: ((Int, String) -> Unit)? = null,
     onReaderAction: ((ReaderAction) -> Unit)? = null,
     onEdgeDragDelta: ((EdgeDragAction, Float) -> Unit)? = null,
     isTtsPlayerActive: Boolean = false,
@@ -901,7 +904,38 @@ fun TextBookReaderView(
     val latestAnnotations by rememberUpdatedState(annotations)
     val latestOnAddAnnotation by rememberUpdatedState(onAddAnnotation)
     val latestOnOpenNote by rememberUpdatedState(onOpenNoteForSelection)
+    val latestOnReplacePhrase by rememberUpdatedState(onReplacePhraseForSelection)
+    val latestOnMarkAsChapter by rememberUpdatedState(onMarkAsChapterForSelection)
     val latestOnSelectionLookup by rememberUpdatedState(onSelectionLookup)
+    val effectiveBlocks =
+        remember(
+            analyzedBook.blocks,
+            format,
+            settings.txtAutoReflowHardWraps,
+            settings.txtFirstLineIndentCjk,
+            settings.txtFullWidthPunctuation,
+            settings.txtSmartQuotes,
+            settings.txtCjkLatinSpacing,
+            settings.txtChapterPageBreak,
+        ) {
+            if (format != BookFormat.TXT) {
+                analyzedBook.blocks
+            } else {
+                transformTxtBlocks(
+                    blocks = analyzedBook.blocks,
+                    options =
+                        com.linleon.reader.model.TxtTypographyOptions(
+                            autoReflowHardWraps = settings.txtAutoReflowHardWraps,
+                            firstLineIndentCjk = settings.txtFirstLineIndentCjk,
+                            fullWidthPunctuation = settings.txtFullWidthPunctuation,
+                            smartQuotes = settings.txtSmartQuotes,
+                            cjkLatinSpacing = settings.txtCjkLatinSpacing,
+                        ),
+                    chapterPageBreak = settings.txtChapterPageBreak,
+                )
+            }
+        }
+    val latestEffectiveBlocks by rememberUpdatedState(effectiveBlocks)
     var isSelectionToolbarVisible by remember { mutableStateOf(false) }
     var lastTapOriginNorm by remember { mutableStateOf(Offset(0.78f, 0.52f)) }
     val scrollTextureWithText =
@@ -1066,6 +1100,7 @@ fun TextBookReaderView(
         LocalCachedIrSvgProvider provides irCachedSvgProvider,
         LocalCachedIrMathProvider provides irCachedMathProvider,
         LocalReaderPublisherColorConfig provides publisherColorConfig,
+        LocalTxtFootnotePeekEnabled provides (format == BookFormat.TXT && settings.txtFootnotePeekEnabled),
     ) {
         Box(
             modifier =
@@ -1255,7 +1290,20 @@ fun TextBookReaderView(
                                             )
                                         if (tappedLinkHit != null) {
                                             val tappedLink = tappedLinkHit.annotation
-                                            if (tappedLink.startsWith(FOOTNOTE_LINK_PREFIX)) {
+                                            if (tappedLink.startsWith(TXT_INLINE_FOOTNOTE_PREFIX)) {
+                                                val preview =
+                                                    resolveTxtFootnotePreview(
+                                                        annotation = tappedLink,
+                                                        blocks = latestEffectiveBlocks,
+                                                    )
+                                                if (preview != null) {
+                                                    activeFootnotePreview =
+                                                        ActiveFootnotePreview(
+                                                            preview = preview,
+                                                            anchorRectInRoot = tappedLinkHit.anchorRectInRoot,
+                                                        )
+                                                }
+                                            } else if (tappedLink.startsWith(FOOTNOTE_LINK_PREFIX)) {
                                                 val payload = tappedLink.removePrefix(FOOTNOTE_LINK_PREFIX)
                                                 val colonIdx = payload.indexOf(':')
                                                 val chIdx =
@@ -1531,7 +1579,7 @@ fun TextBookReaderView(
                     var pages by remember { mutableStateOf(emptyList<RenderedPage>()) }
                     var pageLayoutReady by remember { mutableStateOf(false) }
                     var explicitInitialJump by remember { mutableStateOf(false) }
-                    val paginationInput = remember { PaginationInput(analyzedBook.blocks, metrics) }
+                    val paginationInput = remember { PaginationInput(effectiveBlocks, metrics) }
                     val pagerState =
                         rememberPagerState(
                             initialPage = 0,
@@ -1591,12 +1639,12 @@ fun TextBookReaderView(
 
                     val exactMaxHeightPx = (contentHeightPx - with(density) { 6.dp.toPx() }).coerceAtLeast(120f)
 
-                    LaunchedEffect(analyzedBook.blocks, metrics, paragraphMeasurer, exactMaxHeightPx) {
+                    LaunchedEffect(effectiveBlocks, metrics, paragraphMeasurer, exactMaxHeightPx) {
                         val wasInitialLayout = !pageLayoutReady
                         val pageBeforeRepaginate = pagerState.currentPage
                         val repaginated =
                             if (pages.isNotEmpty() &&
-                                paginationInput.blocks === analyzedBook.blocks &&
+                                paginationInput.blocks === effectiveBlocks &&
                                 paginationInput.metrics == metrics &&
                                 paginationInput.paragraphMeasurer === paragraphMeasurer &&
                                 paginationInput.maxHeightPx == exactMaxHeightPx
@@ -1607,14 +1655,14 @@ fun TextBookReaderView(
                                     val t0 = ColdLaunchPerf.nowMs()
                                     val res =
                                         paginateBlocksForViewport(
-                                            blocks = analyzedBook.blocks,
+                                            blocks = effectiveBlocks,
                                             metrics = metrics,
                                             paragraphMeasurer = paragraphMeasurer,
                                             maxHeightPx = exactMaxHeightPx,
                                         )
                                     ColdLaunchPerf.mark(
                                         "paginate_done",
-                                        "ms=${ColdLaunchPerf.nowMs() - t0} blocks=${analyzedBook.blocks.size} pages=${res.size}",
+                                        "ms=${ColdLaunchPerf.nowMs() - t0} blocks=${effectiveBlocks.size} pages=${res.size}",
                                     )
                                     res
                                 }
@@ -1671,7 +1719,7 @@ fun TextBookReaderView(
                             anchorUpdateGate.clearExpectedReflowTarget()
                         }
                         pages = repaginated
-                        paginationInput.blocks = analyzedBook.blocks
+                        paginationInput.blocks = effectiveBlocks
                         paginationInput.metrics = metrics
                         paginationInput.paragraphMeasurer = paragraphMeasurer
                         paginationInput.maxHeightPx = exactMaxHeightPx
@@ -2201,6 +2249,14 @@ fun TextBookReaderView(
                                                 val line = resolveLineForSelection(selected, page.blocks)
                                                 latestOnOpenNote?.invoke(line, selected)
                                             },
+                                            onReplacePhrase = latestOnReplacePhrase,
+                                            onMarkAsChapter =
+                                                latestOnMarkAsChapter?.let { cb ->
+                                                    { selected ->
+                                                        val line = resolveLineForSelection(selected, page.blocks)
+                                                        cb(line, selected)
+                                                    }
+                                                },
                                         ) {
                                             renderBlocks()
                                         }
@@ -2546,7 +2602,7 @@ fun TextBookReaderView(
                     }
                 }
             } else {
-                val blocks = analyzedBook.blocks
+                val blocks = effectiveBlocks
                 val blockCharacterOffsets = remember(blocks) { textBlockCharacterOffsets(blocks) }
                 val initialIndex =
                     remember(blocks, initialLocator?.href, initialLocator?.position, initialLocator?.totalProgression) {
@@ -2905,6 +2961,18 @@ fun TextBookReaderView(
                                 val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
                                 latestOnOpenNote?.invoke(line, selected)
                             },
+                            onReplacePhrase = latestOnReplacePhrase,
+                            onMarkAsChapter =
+                                latestOnMarkAsChapter?.let { cb ->
+                                    { selected ->
+                                        val visibleBlocks =
+                                            listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                                                blocks.getOrNull(info.index - start)
+                                            }
+                                        val line = resolveLineForSelection(selected, visibleBlocks.ifEmpty { blocks })
+                                        cb(line, selected)
+                                    }
+                                },
                         ) {
                             val insetPadding = readerInsets.asPaddingValues()
                             val layoutDirection = LocalLayoutDirection.current
@@ -7637,6 +7705,214 @@ private fun extractExcerpt(block: TextBlock): String =
 
 private const val LINK_ANNOTATION_TAG = "reader_link"
 private const val FOOTNOTE_LINK_PREFIX = "footnote:"
+private const val TXT_INLINE_FOOTNOTE_PREFIX = "txtnote:"
+private val TXT_INLINE_NOTE_REGEX = Regex("""[（\[【]注[：:]([^）\]】]{1,400})[）\]】]""")
+private val TXT_NUMBERED_NOTE_REGEX = Regex("""\[(\d{1,3})]|【(\d{1,3})】|([①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳])""")
+
+private fun transformTxtBlocks(
+    blocks: List<TextBlock>,
+    options: com.linleon.reader.model.TxtTypographyOptions,
+    chapterPageBreak: Boolean,
+): List<TextBlock> {
+    if (blocks.isEmpty()) return blocks
+    val isMostlyCjk =
+        if (options.firstLineIndentCjk) {
+            val sample =
+                blocks
+                    .asSequence()
+                    .filterIsInstance<TextBlock.Paragraph>()
+                    .take(12)
+                    .joinToString("\n") { it.text }
+                    .take(500)
+            com.linleon.reader.model.TxtTypographyTransformer
+                .looksLikeCjkText(sample)
+        } else {
+            false
+        }
+    val output = ArrayList<TextBlock>(blocks.size + 16)
+    var nextIndex = 0
+    for (block in blocks) {
+        if (chapterPageBreak && block is TextBlock.Heading && output.isNotEmpty()) {
+            output +=
+                TextBlock.PageBreak(
+                    index = nextIndex++,
+                    lineIndex = block.lineIndex,
+                    progression = block.progression,
+                )
+        }
+        when (block) {
+            is TextBlock.Paragraph -> {
+                val transformed =
+                    com.linleon.reader.model.TxtTypographyTransformer.transformLine(
+                        line = block.text,
+                        options = options.copy(firstLineIndentCjk = options.firstLineIndentCjk && isMostlyCjk),
+                    )
+                val prev = output.lastOrNull()
+                if (
+                    options.autoReflowHardWraps &&
+                    prev is TextBlock.Paragraph &&
+                    prev.lineIndex + 1 == block.lineIndex &&
+                    shouldMergeHardWrappedParagraphs(prev.text, transformed)
+                ) {
+                    val merged =
+                        if (prev.text.isNotEmpty() &&
+                            transformed.isNotEmpty() &&
+                            prev.text.last().code < 128 &&
+                            transformed.first().code < 128 &&
+                            !prev.text.last().isWhitespace() &&
+                            !transformed.first().isWhitespace()
+                        ) {
+                            "${prev.text} $transformed"
+                        } else {
+                            prev.text + transformed
+                        }
+                    output[output.lastIndex] = prev.copy(text = merged)
+                } else {
+                    output += block.copy(index = nextIndex++, text = transformed)
+                }
+            }
+            is TextBlock.Heading -> output += block.copy(index = nextIndex++)
+            is TextBlock.PageBreak -> output += block.copy(index = nextIndex++)
+            else -> output += block
+        }
+    }
+    return output
+}
+
+private fun shouldMergeHardWrappedParagraphs(
+    prev: String,
+    next: String,
+): Boolean {
+    val p = prev.trimEnd()
+    val n = next.trimStart()
+    if (p.length < 40 || n.isEmpty()) return false
+    if (next.startsWith("\u3000") || next.startsWith("  ")) return false
+    if (n.first() in charArrayOf('“', '"', '「', '『')) return false
+    val last = p.last()
+    return last !in charArrayOf('。', '！', '？', '…', '.', '!', '?', '”', '」', '』', '"', ':', '：')
+}
+
+private fun applyTxtInlineFootnotes(
+    annotated: AnnotatedString,
+    accentColor: Color,
+    lineIndex: Int,
+): AnnotatedString {
+    val text = annotated.text
+    if (text.isEmpty()) return annotated
+    val inlineMatches = TXT_INLINE_NOTE_REGEX.findAll(text).toList()
+    val numMatches = TXT_NUMBERED_NOTE_REGEX.findAll(text).toList()
+    if (inlineMatches.isEmpty() && numMatches.isEmpty()) return annotated
+    return buildAnnotatedString {
+        append(annotated)
+        for (m in inlineMatches) {
+            val noteBody = m.groupValues[1].trim()
+            if (noteBody.isEmpty()) continue
+            addStyle(
+                SpanStyle(
+                    color = accentColor,
+                    textDecoration = TextDecoration.Underline,
+                ),
+                m.range.first,
+                m.range.last + 1,
+            )
+            addStringAnnotation(
+                tag = LINK_ANNOTATION_TAG,
+                annotation = "${TXT_INLINE_FOOTNOTE_PREFIX}inline:$lineIndex:$noteBody",
+                start = m.range.first,
+                end = m.range.last + 1,
+            )
+        }
+        for (m in numMatches) {
+            val marker = m.value
+            val normalizedNum =
+                m.groupValues[1].ifEmpty { m.groupValues[2].ifEmpty { m.groupValues[3] } }
+            addStyle(
+                SpanStyle(
+                    color = accentColor,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = TextDecoration.Underline,
+                ),
+                m.range.first,
+                m.range.last + 1,
+            )
+            addStringAnnotation(
+                tag = LINK_ANNOTATION_TAG,
+                annotation = "${TXT_INLINE_FOOTNOTE_PREFIX}num:$lineIndex:$normalizedNum:$marker",
+                start = m.range.first,
+                end = m.range.last + 1,
+            )
+        }
+    }
+}
+
+private fun resolveTxtFootnotePreview(
+    annotation: String,
+    blocks: List<TextBlock>,
+): IrFootnotePreview? {
+    val body = annotation.removePrefix(TXT_INLINE_FOOTNOTE_PREFIX)
+    return when {
+        body.startsWith("inline:") -> {
+            val rest = body.removePrefix("inline:")
+            val colon = rest.indexOf(':')
+            if (colon < 0) return null
+            val lineIdx = rest.substring(0, colon).toIntOrNull() ?: 0
+            val noteText = rest.substring(colon + 1).trim()
+            if (noteText.isEmpty()) return null
+            IrFootnotePreview(
+                label = "注",
+                blocks =
+                    listOf(
+                        TextBlock.Paragraph(
+                            index = 0,
+                            lineIndex = lineIdx,
+                            progression = 0.0,
+                            text = noteText,
+                        ),
+                    ),
+                targetLineIndex = lineIdx,
+            )
+        }
+        body.startsWith("num:") -> {
+            val parts = body.removePrefix("num:").split(':', limit = 3)
+            if (parts.size < 3) return null
+            val originLine = parts[0].toIntOrNull() ?: 0
+            val normalized = parts[1]
+            val marker = parts[2]
+            val prefixes =
+                listOf(
+                    marker,
+                    "[$normalized]",
+                    "【$normalized】",
+                    "注[$normalized]",
+                    "注【$normalized】",
+                    "注$normalized",
+                )
+            val match =
+                blocks
+                    .asSequence()
+                    .filterIsInstance<TextBlock.Paragraph>()
+                    .firstOrNull { para ->
+                        if (para.lineIndex == originLine) return@firstOrNull false
+                        val t = para.text.trimStart()
+                        prefixes.any { t.startsWith(it) }
+                    } ?: return null
+            IrFootnotePreview(
+                label = marker,
+                blocks =
+                    listOf(
+                        TextBlock.Paragraph(
+                            index = 0,
+                            lineIndex = match.lineIndex,
+                            progression = match.progression,
+                            text = match.text,
+                        ),
+                    ),
+                targetLineIndex = match.lineIndex,
+            )
+        }
+        else -> null
+    }
+}
 private const val INTERNAL_LINK_PREFIX = "internal:"
 private const val EXTERNAL_LINK_PREFIX = "external:"
 
@@ -7723,6 +7999,7 @@ private fun RichInlineText(
             ChineseScriptConverter.convert(replaced, chineseScriptMode)
         }
     val publisherColorConfig = LocalReaderPublisherColorConfig.current
+    val txtFootnotePeekEnabled = LocalTxtFootnotePeekEnabled.current
     val blockFontSizeSp = if (style.fontSize.isSp) style.fontSize.value else baseFontSizeSp
     val blockIsBold = (style.fontWeight?.weight ?: FontWeight.Normal.weight) >= FontWeight.Bold.weight
     val baseAnnotated =
@@ -7737,22 +8014,30 @@ private fun RichInlineText(
             publisherColorConfig,
             blockFontSizeSp,
             blockIsBold,
+            txtFootnotePeekEnabled,
+            lineIndex,
         ) {
-            when {
-                spans.isNotEmpty() ->
-                    applyIrSpans(
-                        displayText,
-                        spans,
-                        accentColor,
-                        codeBg,
-                        respectPublisherStyles,
-                        irEmbeddedFonts,
-                        publisherColorConfig,
-                        blockFontSizeSp,
-                        blockIsBold,
-                    )
-                allowMarkdownFallback -> parseInlineMarkdown(displayText, accentColor).annotated
-                else -> AnnotatedString(displayText)
+            val rawAnnotated =
+                when {
+                    spans.isNotEmpty() ->
+                        applyIrSpans(
+                            displayText,
+                            spans,
+                            accentColor,
+                            codeBg,
+                            respectPublisherStyles,
+                            irEmbeddedFonts,
+                            publisherColorConfig,
+                            blockFontSizeSp,
+                            blockIsBold,
+                        )
+                    allowMarkdownFallback -> parseInlineMarkdown(displayText, accentColor).annotated
+                    else -> AnnotatedString(displayText)
+                }
+            if (txtFootnotePeekEnabled && spans.isEmpty()) {
+                applyTxtInlineFootnotes(rawAnnotated, accentColor, lineIndex)
+            } else {
+                rawAnnotated
             }
         }
     val decorated =

@@ -79,11 +79,13 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.composables.icons.lucide.BookOpen
+import com.composables.icons.lucide.BookmarkPlus
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Highlighter
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Replace
 import com.composables.icons.lucide.Underline
 import com.linleon.reader.core.ui.components.LocalQuietGlassConfig
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
@@ -128,6 +130,8 @@ internal fun ReaderSelectionHost(
     onHighlight: (String) -> Unit,
     onUnderline: (String) -> Unit,
     onNote: (String) -> Unit = {},
+    onReplacePhrase: ((String) -> Unit)? = null,
+    onMarkAsChapter: ((String) -> Unit)? = null,
     dismissSelection: Boolean = false,
     isSelectionHighlighted: (String) -> Boolean = { false },
     isSelectionUnderlined: (String) -> Boolean = { false },
@@ -151,6 +155,8 @@ internal fun ReaderSelectionHost(
     val latestOnHighlight by rememberUpdatedState(onHighlight)
     val latestOnUnderline by rememberUpdatedState(onUnderline)
     val latestOnNote by rememberUpdatedState(onNote)
+    val latestOnReplacePhrase by rememberUpdatedState(onReplacePhrase)
+    val latestOnMarkAsChapter by rememberUpdatedState(onMarkAsChapter)
     val latestIsSelectionHighlighted by rememberUpdatedState(isSelectionHighlighted)
     val latestIsSelectionUnderlined by rememberUpdatedState(isSelectionUnderlined)
     val captureHolder = remember { CaptureCallbackHolder() }
@@ -538,6 +544,26 @@ internal fun ReaderSelectionHost(
                             isLiquid = isLiquid,
                             onClick = { captureAndRun(latestOnNote) },
                         )
+                        latestOnReplacePhrase?.let { replaceCb ->
+                            SelectionActionPill(
+                                icon = Lucide.Replace,
+                                label = stringResource(UiR.string.txt_selection_replace_phrase),
+                                tint = inkColor,
+                                isDark = isDark,
+                                isLiquid = isLiquid,
+                                onClick = { captureAndRun(replaceCb) },
+                            )
+                        }
+                        latestOnMarkAsChapter?.let { markCb ->
+                            SelectionActionPill(
+                                icon = Lucide.BookmarkPlus,
+                                label = stringResource(UiR.string.txt_toc_action_mark_chapter),
+                                tint = inkColor,
+                                isDark = isDark,
+                                isLiquid = isLiquid,
+                                onClick = { captureAndRun(markCb) },
+                            )
+                        }
                         if (copyItem != null || resolvedSelectedText.isNotEmpty()) {
                             VerticalDivider(
                                 modifier = Modifier.height(18.dp),

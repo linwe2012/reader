@@ -60,6 +60,7 @@ import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Cpu
 import com.composables.icons.lucide.DatabaseBackup
+import com.composables.icons.lucide.FileText
 import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.HardDrive
 import com.composables.icons.lucide.Info
@@ -152,6 +153,7 @@ fun SettingsScreen(
     onOpenBackupRestore: () -> Unit = {},
     onOpenReaderDefaults: () -> Unit = {},
     onOpenReaderLayoutStudio: () -> Unit = {},
+    onOpenTxtSettings: () -> Unit = {},
     onOpenGestureStudio: () -> Unit = {},
     onOpenToolbox: () -> Unit = {},
     onOpenStorageCache: () -> Unit = {},
@@ -345,6 +347,14 @@ fun SettingsScreen(
                         subtitle = null,
                         chrome = chrome,
                         onClick = onOpenReaderLayoutStudio,
+                    )
+                    QuietHairlineDivider(chrome)
+                    QuietSettingsNavRow(
+                        icon = Lucide.FileText,
+                        title = stringResource(UiR.string.txt_settings_title),
+                        subtitle = null,
+                        chrome = chrome,
+                        onClick = onOpenTxtSettings,
                     )
                     QuietHairlineDivider(chrome)
                     QuietSettingsNavRow(

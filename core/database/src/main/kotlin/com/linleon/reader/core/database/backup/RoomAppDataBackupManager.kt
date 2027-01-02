@@ -35,6 +35,7 @@ import com.linleon.reader.model.TextAlignment
 import com.linleon.reader.model.TextReplacementRuleCodec
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
+import com.linleon.reader.model.TxtStringMapCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -475,6 +476,15 @@ class RoomAppDataBackupManager(
             .put("wrapCodeBlocks", s.wrapCodeBlocks)
             .put("chineseScriptMode", s.chineseScriptMode.name)
             .put("textReplacementRules", TextReplacementRuleCodec.encode(s.textReplacementRules))
+            .put("txtAutoReflowHardWraps", s.txtAutoReflowHardWraps)
+            .put("txtFirstLineIndentCjk", s.txtFirstLineIndentCjk)
+            .put("txtFullWidthPunctuation", s.txtFullWidthPunctuation)
+            .put("txtSmartQuotes", s.txtSmartQuotes)
+            .put("txtCjkLatinSpacing", s.txtCjkLatinSpacing)
+            .put("txtChapterPageBreak", s.txtChapterPageBreak)
+            .put("txtFootnotePeekEnabled", s.txtFootnotePeekEnabled)
+            .put("txtCharsetOverrides", TxtStringMapCodec.encodeMap(s.txtCharsetOverrides))
+            .put("txtTocOverrides", TxtStringMapCodec.encodeMap(s.txtTocOverrides))
             .put("columnMode", s.columnMode.name)
             .put("readingMode", s.readingMode.name)
             .put("comicReadingMode", s.comicReadingMode.name)
@@ -765,6 +775,19 @@ class RoomAppDataBackupManager(
             textReplacementRules =
                 o.optStringOrNull("textReplacementRules")?.let(TextReplacementRuleCodec::decode)
                     ?: base.textReplacementRules,
+            txtAutoReflowHardWraps = o.optBoolean("txtAutoReflowHardWraps", base.txtAutoReflowHardWraps),
+            txtFirstLineIndentCjk = o.optBoolean("txtFirstLineIndentCjk", base.txtFirstLineIndentCjk),
+            txtFullWidthPunctuation = o.optBoolean("txtFullWidthPunctuation", base.txtFullWidthPunctuation),
+            txtSmartQuotes = o.optBoolean("txtSmartQuotes", base.txtSmartQuotes),
+            txtCjkLatinSpacing = o.optBoolean("txtCjkLatinSpacing", base.txtCjkLatinSpacing),
+            txtChapterPageBreak = o.optBoolean("txtChapterPageBreak", base.txtChapterPageBreak),
+            txtFootnotePeekEnabled = o.optBoolean("txtFootnotePeekEnabled", base.txtFootnotePeekEnabled),
+            txtCharsetOverrides =
+                o.optStringOrNull("txtCharsetOverrides")?.let(TxtStringMapCodec::decodeMap)
+                    ?: base.txtCharsetOverrides,
+            txtTocOverrides =
+                o.optStringOrNull("txtTocOverrides")?.let(TxtStringMapCodec::decodeMap)
+                    ?: base.txtTocOverrides,
             columnMode = o.optEnum("columnMode", base.columnMode),
             readingMode = o.optEnum("readingMode", base.readingMode),
             comicReadingMode = o.optEnum("comicReadingMode", base.comicReadingMode),

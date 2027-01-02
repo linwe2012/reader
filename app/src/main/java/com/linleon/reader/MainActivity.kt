@@ -124,6 +124,7 @@ import com.linleon.reader.feature.library.FileScanUiState
 import com.linleon.reader.feature.library.LibraryScreen
 import com.linleon.reader.feature.library.LibraryScreenCallbacks
 import com.linleon.reader.feature.library.LibrarySettingsScreen
+import com.linleon.reader.feature.library.TxtSettingsScreen
 import com.linleon.reader.feature.library.LibraryViewModel
 import com.linleon.reader.feature.library.LocalAiSettingsScreen
 import com.linleon.reader.feature.library.LocalCoverLightConfig
@@ -1674,6 +1675,9 @@ class MainActivity : AppCompatActivity() {
                                                                 onOpenReaderLayoutStudio = {
                                                                     navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
                                                                 },
+                                                                onOpenTxtSettings = {
+                                                                    navController.navigate(ROUTE_TXT_SETTINGS)
+                                                                },
                                                                 onOpenGestureStudio = {
                                                                     navController.navigate(ROUTE_GESTURE_STUDIO)
                                                                 },
@@ -1928,6 +1932,9 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         onOpenReaderLayoutStudio = {
                                             navController.navigate(ROUTE_READER_LAYOUT_STUDIO)
+                                        },
+                                        onOpenTxtSettings = {
+                                            navController.navigate(ROUTE_TXT_SETTINGS)
                                         },
                                         onOpenGestureStudio = {
                                             navController.navigate(ROUTE_GESTURE_STUDIO)
@@ -2601,6 +2608,16 @@ class MainActivity : AppCompatActivity() {
                                         },
                                         onOpenGestureStudio = {
                                             navController.navigate(ROUTE_GESTURE_STUDIO)
+                                        },
+                                    )
+                                }
+
+                                composable(ROUTE_TXT_SETTINGS) {
+                                    TxtSettingsScreen(
+                                        settings = appSettings,
+                                        onBack = { navController.popBackStack() },
+                                        onUpdateSettings = { transform ->
+                                            scope.launch { settingsRepository.update(transform) }
                                         },
                                     )
                                 }
@@ -4180,6 +4197,16 @@ class MainActivity : AppCompatActivity() {
                             navController.navigate(route)
                         },
                         onOpenGestureStudio = { navController.navigate(ROUTE_GESTURE_STUDIO) },
+                        onOpenTxtSettings = { navController.navigate(ROUTE_TXT_SETTINGS) },
+                        onLoadTxtEncodingCandidates = readerViewModel::loadTxtEncodingCandidates,
+                        onApplyTxtCharsetOverride = readerViewModel::applyTxtCharsetOverride,
+                        onRenameTxtHeading = readerViewModel::renameTxtHeading,
+                        onDeleteTxtHeading = readerViewModel::deleteTxtHeading,
+                        onMergeTxtHeadingWithPrevious = readerViewModel::mergeTxtHeadingWithPrevious,
+                        onMarkLineAsTxtChapter = readerViewModel::markLineAsTxtChapter,
+                        onCheckTxtTocHealth = readerViewModel::checkTxtTocHealth,
+                        onDismissTxtTocHealthReport = readerViewModel::dismissTxtTocHealthReport,
+                        onFindMissingTxtChaptersWithAi = readerViewModel::findMissingTxtChaptersWithAi,
                         onOpenNotes = { navController.navigate(ROUTE_NOTES) },
                         onOpenBookDetail = {
                             readerViewModel.flushProgressNow()
@@ -4554,6 +4581,7 @@ class MainActivity : AppCompatActivity() {
         private const val ROUTE_THEME_STUDIO_PATTERN = "$ROUTE_THEME_STUDIO?$ARG_BOOK_ID={$ARG_BOOK_ID}"
         private const val ROUTE_READER_DEFAULTS = "reader_defaults"
         private const val ROUTE_READER_LAYOUT_STUDIO = "reader_layout_studio"
+        private const val ROUTE_TXT_SETTINGS = "txt_settings"
         private const val ROUTE_GESTURE_STUDIO = "gesture_studio"
         private const val ROUTE_TTS_SETTINGS = "tts_settings"
         private const val TTS_GEMINI_KEY_ID = "tts_gemini_api_key"
@@ -4585,6 +4613,7 @@ class MainActivity : AppCompatActivity() {
                 ROUTE_THEME_STUDIO_PATTERN,
                 ROUTE_READER_DEFAULTS,
                 ROUTE_READER_LAYOUT_STUDIO,
+                ROUTE_TXT_SETTINGS,
                 ROUTE_GESTURE_STUDIO,
                 ROUTE_TTS_SETTINGS,
                 ROUTE_LOCAL_AI_SETTINGS,

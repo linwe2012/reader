@@ -50,6 +50,7 @@ import com.linleon.reader.model.TtsCloudConfig
 import com.linleon.reader.model.TtsEngineType
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsUiState
+import com.linleon.reader.model.TxtStringMapCodec
 import com.linleon.reader.model.VolumeKeyAction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -187,6 +188,15 @@ class DataStoreReaderSettingsRepository(
                     ?.let { runCatching { ChineseScriptMode.valueOf(it) }.getOrNull() }
                     ?: defaults.chineseScriptMode,
             textReplacementRules = TextReplacementRuleCodec.decode(prefs[KEY_TEXT_REPLACEMENT_RULES]),
+            txtAutoReflowHardWraps = prefs[KEY_TXT_AUTO_REFLOW_HARD_WRAPS] ?: defaults.txtAutoReflowHardWraps,
+            txtFirstLineIndentCjk = prefs[KEY_TXT_FIRST_LINE_INDENT_CJK] ?: defaults.txtFirstLineIndentCjk,
+            txtFullWidthPunctuation = prefs[KEY_TXT_FULL_WIDTH_PUNCTUATION] ?: defaults.txtFullWidthPunctuation,
+            txtSmartQuotes = prefs[KEY_TXT_SMART_QUOTES] ?: defaults.txtSmartQuotes,
+            txtCjkLatinSpacing = prefs[KEY_TXT_CJK_LATIN_SPACING] ?: defaults.txtCjkLatinSpacing,
+            txtChapterPageBreak = prefs[KEY_TXT_CHAPTER_PAGE_BREAK] ?: defaults.txtChapterPageBreak,
+            txtFootnotePeekEnabled = prefs[KEY_TXT_FOOTNOTE_PEEK_ENABLED] ?: defaults.txtFootnotePeekEnabled,
+            txtCharsetOverrides = TxtStringMapCodec.decodeMap(prefs[KEY_TXT_CHARSET_OVERRIDES]),
+            txtTocOverrides = TxtStringMapCodec.decodeMap(prefs[KEY_TXT_TOC_OVERRIDES]),
             columnMode =
                 prefs[KEY_COLUMN_MODE]
                     ?.let { runCatching { ColumnMode.valueOf(it) }.getOrNull() }
@@ -814,6 +824,15 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_WRAP_CODE_BLOCKS] = settings.wrapCodeBlocks
         prefs[KEY_CHINESE_SCRIPT_MODE] = settings.chineseScriptMode.name
         prefs[KEY_TEXT_REPLACEMENT_RULES] = TextReplacementRuleCodec.encode(settings.textReplacementRules)
+        prefs[KEY_TXT_AUTO_REFLOW_HARD_WRAPS] = settings.txtAutoReflowHardWraps
+        prefs[KEY_TXT_FIRST_LINE_INDENT_CJK] = settings.txtFirstLineIndentCjk
+        prefs[KEY_TXT_FULL_WIDTH_PUNCTUATION] = settings.txtFullWidthPunctuation
+        prefs[KEY_TXT_SMART_QUOTES] = settings.txtSmartQuotes
+        prefs[KEY_TXT_CJK_LATIN_SPACING] = settings.txtCjkLatinSpacing
+        prefs[KEY_TXT_CHAPTER_PAGE_BREAK] = settings.txtChapterPageBreak
+        prefs[KEY_TXT_FOOTNOTE_PEEK_ENABLED] = settings.txtFootnotePeekEnabled
+        prefs[KEY_TXT_CHARSET_OVERRIDES] = TxtStringMapCodec.encodeMap(settings.txtCharsetOverrides)
+        prefs[KEY_TXT_TOC_OVERRIDES] = TxtStringMapCodec.encodeMap(settings.txtTocOverrides)
         prefs[KEY_COLUMN_MODE] = settings.columnMode.name
         prefs[KEY_READING_MODE] = settings.readingMode.name
         prefs[KEY_COMIC_READING_MODE] = settings.comicReadingMode.name
@@ -1072,6 +1091,15 @@ class DataStoreReaderSettingsRepository(
         private val KEY_WRAP_CODE_BLOCKS = booleanPreferencesKey("wrap_code_blocks")
         private val KEY_CHINESE_SCRIPT_MODE = stringPreferencesKey("chinese_script_mode")
         private val KEY_TEXT_REPLACEMENT_RULES = stringPreferencesKey("text_replacement_rules")
+        private val KEY_TXT_AUTO_REFLOW_HARD_WRAPS = booleanPreferencesKey("txt_auto_reflow_hard_wraps")
+        private val KEY_TXT_FIRST_LINE_INDENT_CJK = booleanPreferencesKey("txt_first_line_indent_cjk")
+        private val KEY_TXT_FULL_WIDTH_PUNCTUATION = booleanPreferencesKey("txt_full_width_punctuation")
+        private val KEY_TXT_SMART_QUOTES = booleanPreferencesKey("txt_smart_quotes")
+        private val KEY_TXT_CJK_LATIN_SPACING = booleanPreferencesKey("txt_cjk_latin_spacing")
+        private val KEY_TXT_CHAPTER_PAGE_BREAK = booleanPreferencesKey("txt_chapter_page_break")
+        private val KEY_TXT_FOOTNOTE_PEEK_ENABLED = booleanPreferencesKey("txt_footnote_peek_enabled")
+        private val KEY_TXT_CHARSET_OVERRIDES = stringPreferencesKey("txt_charset_overrides")
+        private val KEY_TXT_TOC_OVERRIDES = stringPreferencesKey("txt_toc_overrides")
         private val KEY_COLUMN_MODE = stringPreferencesKey("column_mode")
         private val KEY_READING_MODE = stringPreferencesKey("reading_mode")
         private val KEY_COMIC_READING_MODE = stringPreferencesKey("comic_reading_mode")

@@ -365,6 +365,15 @@ data class ReaderSettings(
     val wrapCodeBlocks: Boolean = false,
     val chineseScriptMode: ChineseScriptMode = ChineseScriptMode.ORIGINAL,
     val textReplacementRules: List<TextReplacementRule> = emptyList(),
+    val txtAutoReflowHardWraps: Boolean = DEFAULT_TXT_AUTO_REFLOW_HARD_WRAPS,
+    val txtFirstLineIndentCjk: Boolean = DEFAULT_TXT_FIRST_LINE_INDENT_CJK,
+    val txtFullWidthPunctuation: Boolean = DEFAULT_TXT_FULL_WIDTH_PUNCTUATION,
+    val txtSmartQuotes: Boolean = DEFAULT_TXT_SMART_QUOTES,
+    val txtCjkLatinSpacing: Boolean = DEFAULT_TXT_CJK_LATIN_SPACING,
+    val txtChapterPageBreak: Boolean = DEFAULT_TXT_CHAPTER_PAGE_BREAK,
+    val txtFootnotePeekEnabled: Boolean = DEFAULT_TXT_FOOTNOTE_PEEK_ENABLED,
+    val txtCharsetOverrides: Map<String, String> = emptyMap(),
+    val txtTocOverrides: Map<String, String> = emptyMap(),
     val columnMode: ColumnMode = ColumnMode.AUTO,
     val readingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
     val comicReadingMode: ReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
@@ -902,6 +911,40 @@ data class ReaderSettings(
 
     fun activeReplacementRulesForBook(bookId: String?): List<TextReplacementRule> = textReplacementRules.filter { it.appliesToBook(bookId) }
 
+    fun txtCharsetOverrideFor(bookId: String?): String? {
+        val cleanId = bookId?.takeIf { it.isNotBlank() } ?: return null
+        return txtCharsetOverrides[cleanId]?.takeIf { it.isNotBlank() }
+    }
+
+    fun withTxtCharsetOverride(
+        bookId: String,
+        charsetName: String?,
+    ): ReaderSettings {
+        val cleanId = bookId.trim()
+        if (cleanId.isEmpty()) return this
+        val cleanCharset = charsetName?.trim()?.takeIf { it.isNotEmpty() }
+        return if (cleanCharset == null) {
+            if (txtCharsetOverrides.containsKey(cleanId)) {
+                copy(txtCharsetOverrides = txtCharsetOverrides - cleanId)
+            } else {
+                this
+            }
+        } else {
+            copy(txtCharsetOverrides = txtCharsetOverrides + (cleanId to cleanCharset))
+        }
+    }
+
+    fun withResetTxtDefaults(): ReaderSettings =
+        copy(
+            txtAutoReflowHardWraps = DEFAULT_TXT_AUTO_REFLOW_HARD_WRAPS,
+            txtFirstLineIndentCjk = DEFAULT_TXT_FIRST_LINE_INDENT_CJK,
+            txtFullWidthPunctuation = DEFAULT_TXT_FULL_WIDTH_PUNCTUATION,
+            txtSmartQuotes = DEFAULT_TXT_SMART_QUOTES,
+            txtCjkLatinSpacing = DEFAULT_TXT_CJK_LATIN_SPACING,
+            txtChapterPageBreak = DEFAULT_TXT_CHAPTER_PAGE_BREAK,
+            txtFootnotePeekEnabled = DEFAULT_TXT_FOOTNOTE_PEEK_ENABLED,
+        )
+
     fun coverStyleFor(bookId: String): BookCoverStyle = bookCoverStyles[bookId] ?: BookCoverStyle()
 
     fun renderEngineModeFor(bookId: String): BookRenderEngineMode = bookRenderEngineModes[bookId] ?: epubRenderEngineMode
@@ -1257,6 +1300,14 @@ data class ReaderSettings(
         const val MAX_MARGIN_DP = 64
         const val DEFAULT_HORIZONTAL_MARGIN_DP = 20
         const val DEFAULT_VERTICAL_MARGIN_DP = 16
+
+        const val DEFAULT_TXT_AUTO_REFLOW_HARD_WRAPS = true
+        const val DEFAULT_TXT_FIRST_LINE_INDENT_CJK = false
+        const val DEFAULT_TXT_FULL_WIDTH_PUNCTUATION = false
+        const val DEFAULT_TXT_SMART_QUOTES = false
+        const val DEFAULT_TXT_CJK_LATIN_SPACING = false
+        const val DEFAULT_TXT_CHAPTER_PAGE_BREAK = true
+        const val DEFAULT_TXT_FOOTNOTE_PEEK_ENABLED = true
         const val MIN_AUTO_SCROLL_SPEED_DP_PER_SEC = 10f
         const val MAX_AUTO_SCROLL_SPEED_DP_PER_SEC = 200f
         const val DEFAULT_AUTO_SCROLL_SPEED_DP_PER_SEC = 40f
@@ -1354,6 +1405,75 @@ object DictionaryPackLanguageCodec {
             out[packId] = lang
         }
         return out
+    }
+}
+
+/**
+ * Compact, lossless serialization for `Map<String, String>` per-book TXT overrides
+ * (such as charset overrides and serialized manual TOC overrides).
+ *
+ * Format: newline-delimited `escapedKey\tescapedValue` entries.
+ */
+object TxtStringMapCodec {
+    fun encodeMap(overrides: Map<String, String>): String {
+        if (overrides.isEmpty()) return ""
+        return overrides.entries
+            .filter { it.key.isNotBlank() }
+            .sortedBy { it.key }
+            .joinToString("\n") { (key, value) ->
+                "${escape(key)}\t${escape(value)}"
+            }
+    }
+
+    fun decodeMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = linkedMapOf<String, String>()
+        for (line in raw.lineSequence()) {
+            if (line.isBlank()) continue
+            val tabIndex = line.indexOf('\t')
+            if (tabIndex <= 0) continue
+            val key = unescape(line.substring(0, tabIndex))
+            if (key.isBlank()) continue
+            val value = unescape(line.substring(tabIndex + 1))
+            result[key] = value
+        }
+        return result
+    }
+
+    private fun escape(value: String): String =
+        buildString(value.length) {
+            for (ch in value) {
+                when (ch) {
+                    '\\' -> append("\\\\")
+                    '\t' -> append("\\t")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    else -> append(ch)
+                }
+            }
+        }
+
+    private fun unescape(value: String): String {
+        if (!value.contains('\\')) return value
+        val out = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (ch == '\\' && i + 1 < value.length) {
+                when (value[i + 1]) {
+                    '\\' -> out.append('\\')
+                    't' -> out.append('\t')
+                    'n' -> out.append('\n')
+                    'r' -> out.append('\r')
+                    else -> out.append(value[i + 1])
+                }
+                i += 2
+            } else {
+                out.append(ch)
+                i++
+            }
+        }
+        return out.toString()
     }
 }
 

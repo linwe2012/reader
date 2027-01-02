@@ -176,6 +176,7 @@ import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.Ellipsis
+import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.Eye
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Languages
@@ -188,9 +189,11 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.ShieldCheck
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.SlidersHorizontal
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.Sun
 import com.composables.icons.lucide.Trash2
@@ -210,6 +213,7 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
 import com.linleon.reader.core.ui.components.QuietAlertDialog
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.QuietFloatingNavPillBar
 import com.linleon.reader.core.ui.components.QuietFloatingNavTab
 import com.linleon.reader.core.ui.components.QuietGlassConsumerRequest
@@ -364,6 +368,16 @@ data class ReaderScreenCallbacks(
     val onOpenSettings: () -> Unit = {},
     val onOpenThemeStudio: (bookId: String?) -> Unit = {},
     val onOpenGestureStudio: () -> Unit = {},
+    val onOpenTxtSettings: () -> Unit = {},
+    val onLoadTxtEncodingCandidates: () -> Unit = {},
+    val onApplyTxtCharsetOverride: (String?) -> Unit = {},
+    val onRenameTxtHeading: (Int, String) -> Unit = { _, _ -> },
+    val onDeleteTxtHeading: (Int) -> Unit = {},
+    val onMergeTxtHeadingWithPrevious: (Int) -> Unit = {},
+    val onMarkLineAsTxtChapter: (Int, String) -> Unit = { _, _ -> },
+    val onCheckTxtTocHealth: () -> Unit = {},
+    val onDismissTxtTocHealthReport: () -> Unit = {},
+    val onFindMissingTxtChaptersWithAi: () -> Unit = {},
     val onOpenNotes: () -> Unit = {},
     val onOpenBookDetail: () -> Unit = {},
     val onConvertToUtf8: () -> Unit = {},
@@ -554,6 +568,7 @@ fun ReaderScreen(
     var floatingLightExpanded by remember { mutableStateOf(false) }
     var showCustomizeControls by remember { mutableStateOf(false) }
     var showTextToolsSheet by remember { mutableStateOf(false) }
+    var pendingReplacePhrase by remember { mutableStateOf<String?>(null) }
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
     var showCompatDetailsDialog by remember { mutableStateOf(false) }
@@ -2056,6 +2071,23 @@ fun ReaderScreen(
                                                 initialKind = AnnotationKind.HIGHLIGHT,
                                             )
                                     },
+                                    onReplacePhraseForSelection =
+                                        if (isPlainTextBook) {
+                                            { text ->
+                                                pendingReplacePhrase = text
+                                                showTextToolsSheet = true
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                    onMarkAsChapterForSelection =
+                                        if (isPlainTextBook) {
+                                            { line, text ->
+                                                callbacks.onMarkLineAsTxtChapter(line, text)
+                                            }
+                                        } else {
+                                            null
+                                        },
                                     onReaderAction = ::executeReaderAction,
                                     onEdgeDragDelta = ::handleEdgeDragDelta,
                                     isTtsPlayerActive = isTtsPlayerActive,
@@ -2653,6 +2685,12 @@ fun ReaderScreen(
                             callbacks.onSetHeadingRulesVisible(true)
                         },
                         onConfirmChapters = callbacks.onConfirmChapters,
+                        onCheckTxtTocHealth = callbacks.onCheckTxtTocHealth,
+                        onDismissTxtTocHealthReport = callbacks.onDismissTxtTocHealthReport,
+                        onFindMissingTxtChaptersWithAi = callbacks.onFindMissingTxtChaptersWithAi,
+                        onRenameTxtHeading = callbacks.onRenameTxtHeading,
+                        onMergeTxtHeadingWithPrevious = callbacks.onMergeTxtHeadingWithPrevious,
+                        onDeleteTxtHeading = callbacks.onDeleteTxtHeading,
                         onSelectBookmark = ::selectBookmarkItem,
                         onEditBookmark = { bm ->
                             val line =
@@ -3134,6 +3172,15 @@ fun ReaderScreen(
                                         callbacks.onSetHeadingRulesVisible(true)
                                     },
                                     onConfirmChapters = callbacks.onConfirmChapters,
+                                    txtTocHealthReport = state.txtTocHealthReport,
+                                    isScanningMissingChapters = state.isScanningMissingChapters,
+                                    isTxtBackgroundIndexing = state.isTxtBackgroundIndexing,
+                                    onCheckTxtTocHealth = callbacks.onCheckTxtTocHealth,
+                                    onDismissTxtTocHealthReport = callbacks.onDismissTxtTocHealthReport,
+                                    onFindMissingTxtChaptersWithAi = callbacks.onFindMissingTxtChaptersWithAi,
+                                    onRenameTxtHeading = callbacks.onRenameTxtHeading,
+                                    onMergeTxtHeadingWithPrevious = callbacks.onMergeTxtHeadingWithPrevious,
+                                    onDeleteTxtHeading = callbacks.onDeleteTxtHeading,
                                     onSelectBookmark = ::selectBookmarkItem,
                                     onEditBookmark = { bm ->
                                         val line =
@@ -3263,6 +3310,13 @@ fun ReaderScreen(
                     onUpdateSettings = callbacks.onUpdateSettings,
                     onOpenHeadingRules = { callbacks.onSetHeadingRulesVisible(true) },
                     onDismiss = { showTextToolsSheet = false },
+                    onOpenTxtSettings = callbacks.onOpenTxtSettings,
+                    detectedCharsetName = state.detectedTextCharset,
+                    encodingCandidates = state.txtEncodingCandidates,
+                    onLoadEncodingCandidates = callbacks.onLoadTxtEncodingCandidates,
+                    onSelectCharsetOverride = callbacks.onApplyTxtCharsetOverride,
+                    initialNewRulePattern = pendingReplacePhrase,
+                    onConsumeInitialNewRulePattern = { pendingReplacePhrase = null },
                 )
             }
 
@@ -4673,6 +4727,12 @@ private fun QuietReaderBottomDrawer(
     canDetectChapters: Boolean = false,
     onDetectChapters: () -> Unit = {},
     onConfirmChapters: () -> Unit = {},
+    onCheckTxtTocHealth: () -> Unit = {},
+    onDismissTxtTocHealthReport: () -> Unit = {},
+    onFindMissingTxtChaptersWithAi: () -> Unit = {},
+    onRenameTxtHeading: (Int, String) -> Unit = { _, _ -> },
+    onMergeTxtHeadingWithPrevious: (Int) -> Unit = {},
+    onDeleteTxtHeading: (Int) -> Unit = {},
     onSelectBookmark: (Bookmark) -> Unit,
     onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
@@ -4994,6 +5054,15 @@ private fun QuietReaderBottomDrawer(
                                         showFixChaptersBanner = state.showChaptersFixBanner,
                                         onDetectChapters = onDetectChapters,
                                         onConfirmChapters = onConfirmChapters,
+                                        txtTocHealthReport = state.txtTocHealthReport,
+                                        isScanningMissingChapters = state.isScanningMissingChapters,
+                                        isTxtBackgroundIndexing = state.isTxtBackgroundIndexing,
+                                        onCheckTxtTocHealth = onCheckTxtTocHealth,
+                                        onDismissTxtTocHealthReport = onDismissTxtTocHealthReport,
+                                        onFindMissingTxtChaptersWithAi = onFindMissingTxtChaptersWithAi,
+                                        onRenameTxtHeading = onRenameTxtHeading,
+                                        onMergeTxtHeadingWithPrevious = onMergeTxtHeadingWithPrevious,
+                                        onDeleteTxtHeading = onDeleteTxtHeading,
                                         onSelectBookmark = onSelectBookmark,
                                         onEditBookmark = onEditBookmark,
                                         onDeleteBookmark = onDeleteBookmark,
@@ -5564,6 +5633,15 @@ private fun QuietChaptersDrawerPanel(
     showFixChaptersBanner: Boolean = false,
     onDetectChapters: () -> Unit = {},
     onConfirmChapters: () -> Unit = {},
+    txtTocHealthReport: com.linleon.reader.model.TocHealthReport? = null,
+    isScanningMissingChapters: Boolean = false,
+    isTxtBackgroundIndexing: Boolean = false,
+    onCheckTxtTocHealth: () -> Unit = {},
+    onDismissTxtTocHealthReport: () -> Unit = {},
+    onFindMissingTxtChaptersWithAi: () -> Unit = {},
+    onRenameTxtHeading: (Int, String) -> Unit = { _, _ -> },
+    onMergeTxtHeadingWithPrevious: (Int) -> Unit = {},
+    onDeleteTxtHeading: (Int) -> Unit = {},
     onSelectBookmark: (Bookmark) -> Unit,
     onEditBookmark: (Bookmark) -> Unit = {},
     onDeleteBookmark: (String) -> Unit,
@@ -5597,6 +5675,8 @@ private fun QuietChaptersDrawerPanel(
         }
     val chaptersListState = rememberLazyListState()
     val bookmarksListState = rememberLazyListState()
+    var renamingHeading by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var renamingHeadingText by remember { mutableStateOf("") }
     val isCurrentChapterVisible by remember(displayedActiveChapterIndex) {
         derivedStateOf {
             if (displayedActiveChapterIndex < 0) {
@@ -5771,6 +5851,124 @@ private fun QuietChaptersDrawerPanel(
                                 }
                             }
                         }
+                        if (canDetectChapters) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(
+                                    onClick = onCheckTxtTocHealth,
+                                    enabled = !isTxtBackgroundIndexing,
+                                ) {
+                                    Icon(
+                                        imageVector = Lucide.ShieldCheck,
+                                        contentDescription = null,
+                                        tint = chrome.inkMuted,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(UiR.string.txt_toc_check_chapters),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = chrome.inkMuted,
+                                        maxLines = 1,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = onFindMissingTxtChaptersWithAi,
+                                    enabled = !isScanningMissingChapters && !isTxtBackgroundIndexing,
+                                ) {
+                                    Icon(
+                                        imageVector = Lucide.Sparkles,
+                                        contentDescription = null,
+                                        tint = chrome.accent,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text =
+                                            if (isScanningMissingChapters) {
+                                                "Scanning…"
+                                            } else {
+                                                stringResource(UiR.string.txt_toc_find_missing_ai)
+                                            },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = chrome.accent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                        if (canDetectChapters && txtTocHealthReport != null) {
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(chrome.ink.copy(alpha = 0.06f))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val summary =
+                                        if (txtTocHealthReport.isHealthy) {
+                                            "No chapter issues (${txtTocHealthReport.totalHeadings})"
+                                        } else {
+                                            "${txtTocHealthReport.issues.size} issue(s) found"
+                                        }
+                                    Text(
+                                        text = summary,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (txtTocHealthReport.isHealthy) chrome.ink else chrome.accent,
+                                    )
+                                    IconButton(
+                                        onClick = onDismissTxtTocHealthReport,
+                                        modifier = Modifier.size(24.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Lucide.X,
+                                            contentDescription = stringResource(UiR.string.action_close),
+                                            tint = chrome.inkMuted,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                                txtTocHealthReport.issues.take(5).forEach { issue ->
+                                    Text(
+                                        text = "• ${issue.title}: ${issue.detail}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = chrome.inkMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (txtTocHealthReport.issues.any {
+                                        it.kind == com.linleon.reader.model.TocIssueKind.MISSING_RANGE
+                                    }
+                                ) {
+                                    TextButton(
+                                        onClick = onFindMissingTxtChaptersWithAi,
+                                        enabled = !isScanningMissingChapters,
+                                    ) {
+                                        Text(
+                                            text = stringResource(UiR.string.txt_toc_find_missing_ai),
+                                            color = chrome.accent,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         LazyColumn(
                             state = chaptersListState,
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -5779,12 +5977,37 @@ private fun QuietChaptersDrawerPanel(
                                 items = displayedChapters,
                                 key = { _, (originalIndex, item) -> "$originalIndex:${item.href}" },
                             ) { index, (originalIndex, item) ->
+                                val lineIndex =
+                                    if (canDetectChapters && item.href.startsWith("line:")) {
+                                        item.href.removePrefix("line:").toIntOrNull()
+                                    } else {
+                                        null
+                                    }
                                 ChapterListRow(
                                     item = item,
                                     isCurrent = originalIndex == activeChapterIndex,
                                     showDivider = index < displayedChapters.lastIndex,
                                     chrome = chrome,
                                     onClick = { onSelectToc(item) },
+                                    onRenameHeading =
+                                        lineIndex?.let { line ->
+                                            {
+                                                renamingHeading = line to item.title
+                                                renamingHeadingText = item.title
+                                            }
+                                        },
+                                    onMergeWithPrevHeading =
+                                        lineIndex?.let { line ->
+                                            if (originalIndex > 0) {
+                                                { onMergeTxtHeadingWithPrevious(line) }
+                                            } else {
+                                                null
+                                            }
+                                        },
+                                    onDeleteHeading =
+                                        lineIndex?.let { line ->
+                                            { onDeleteTxtHeading(line) }
+                                        },
                                 )
                             }
                         }
@@ -5809,6 +6032,43 @@ private fun QuietChaptersDrawerPanel(
                 }
             }
         }
+    }
+
+    renamingHeading?.let { (lineIndex, _) ->
+        QuietAlertDialog(
+            onDismissRequest = { renamingHeading = null },
+            chrome = chrome,
+            title = {
+                Text(
+                    text = stringResource(UiR.string.txt_toc_action_rename),
+                    color = chrome.ink,
+                )
+            },
+            text = {
+                QuietTextInput(
+                    value = renamingHeadingText,
+                    onValueChange = { renamingHeadingText = it },
+                    chrome = chrome,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRenameTxtHeading(lineIndex, renamingHeadingText)
+                        renamingHeading = null
+                    },
+                ) {
+                    Text(stringResource(UiR.string.action_save), color = chrome.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingHeading = null }) {
+                    Text(stringResource(UiR.string.action_cancel), color = chrome.inkMuted)
+                }
+            },
+        )
     }
 }
 
@@ -5994,7 +6254,12 @@ private fun ChapterListRow(
     showDivider: Boolean,
     chrome: QuietChromeTokens,
     onClick: () -> Unit,
+    onRenameHeading: (() -> Unit)? = null,
+    onMergeWithPrevHeading: (() -> Unit)? = null,
+    onDeleteHeading: (() -> Unit)? = null,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val hasActions = onRenameHeading != null || onMergeWithPrevHeading != null || onDeleteHeading != null
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
@@ -6031,6 +6296,61 @@ private fun ChapterListRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (hasActions) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.EllipsisVertical,
+                            contentDescription = null,
+                            tint = chrome.inkMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    QuietPopupMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        chrome = chrome,
+                    ) {
+                        onRenameHeading?.let { cb ->
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.txt_toc_action_rename),
+                                icon = Lucide.Pencil,
+                                chrome = chrome,
+                                onClick = {
+                                    menuExpanded = false
+                                    cb()
+                                },
+                            )
+                        }
+                        onMergeWithPrevHeading?.let { cb ->
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.txt_toc_action_merge_prev),
+                                icon = Lucide.ChevronUp,
+                                chrome = chrome,
+                                onClick = {
+                                    menuExpanded = false
+                                    cb()
+                                },
+                            )
+                        }
+                        onDeleteHeading?.let { cb ->
+                            QuietPopupMenuItem(
+                                text = stringResource(UiR.string.txt_toc_action_delete),
+                                icon = Lucide.Trash2,
+                                iconTint = chrome.inkMuted,
+                                chrome = chrome,
+                                onClick = {
+                                    menuExpanded = false
+                                    cb()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (showDivider) {
             HorizontalDivider(
