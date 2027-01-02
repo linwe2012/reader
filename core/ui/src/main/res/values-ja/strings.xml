@@ -1757,6 +1757,7 @@
     <string name="lookup_no_dict_for_pair">この言語のオフライン辞書がインストールされていません。</string>
     <string name="dict_preferred_definition_language">優先する解説言語</string>
     <string name="dict_preferred_definition_language_sub">アプリ言語とは別に、一致するオフライン辞書を優先します</string>
+    <string name="dict_pack_preferred_language">優先言語</string>
     <string name="action_clear">クリア</string>
     <string name="ai_backend_cloud_api">API</string>
     <string name="ai_cloud_api_section">クラウド API（OpenAI 互換）</string>

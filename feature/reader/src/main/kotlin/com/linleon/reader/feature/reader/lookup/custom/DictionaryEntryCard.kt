@@ -8,7 +8,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -56,6 +54,7 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
+import com.linleon.reader.core.ui.components.QuietSegmentedRow
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
 import com.linleon.reader.model.DictionaryMatch
 import com.linleon.reader.model.DictionaryVisual
@@ -129,54 +128,20 @@ fun DictionaryEntryCard(
                 }
             }
 
-            if (onSelectLanguage != null && match.pack.supportedLanguages().size > 1) {
+            val supportedLangs =
+                match.pack
+                    .supportedLanguages()
+                    .map { it.trim().lowercase(Locale.ROOT).substringBefore('-') }
+                    .distinct()
+            if (onSelectLanguage != null && supportedLangs.size > 1) {
                 val activeLang = languageTag.trim().lowercase(Locale.ROOT).substringBefore('-')
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    match.pack.supportedLanguages().forEach { rawCode ->
-                        val code = rawCode.trim().lowercase(Locale.ROOT).substringBefore('-')
-                        val selected = code == activeLang
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color =
-                                if (selected) {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                } else {
-                                    Color.Transparent
-                                },
-                            border =
-                                BorderStroke(
-                                    width = 1.dp,
-                                    color =
-                                        if (selected) {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                        },
-                                ),
-                            modifier =
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { onSelectLanguage(code) },
-                        ) {
-                            Text(
-                                text = formatDictionaryLanguageShortLabel(code),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color =
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                }
+                val selectedIndex = supportedLangs.indexOf(activeLang).coerceAtLeast(0)
+                QuietSegmentedRow(
+                    title = stringResource(UiR.string.dict_pack_preferred_language),
+                    items = supportedLangs.map { formatDictionaryLanguageShortLabel(it) },
+                    selectedIndex = selectedIndex,
+                    onSelect = { idx -> onSelectLanguage(supportedLangs[idx]) },
+                )
             }
 
             Text(

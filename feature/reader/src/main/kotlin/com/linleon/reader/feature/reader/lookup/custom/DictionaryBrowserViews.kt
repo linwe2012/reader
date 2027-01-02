@@ -1,7 +1,6 @@
 package com.linleon.reader.feature.reader.lookup.custom
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,12 +36,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.X
-import com.linleon.reader.core.ui.components.QuietChoicePill
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietModalDialog
 import com.linleon.reader.core.ui.components.QuietSearchBox
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
 import com.linleon.reader.core.ui.components.quietCardRowHighlight
 import com.linleon.reader.core.ui.theme.QuietChromeTokens
@@ -170,24 +169,35 @@ internal fun DictionaryEntryBrowserContent(
             target.pack.supportedLanguages.size > 1 &&
             onSetDictionaryPackLanguage != null
         ) {
-            val currentOverride = dictionaryPackLanguages[target.pack.packId].orEmpty().trim().lowercase()
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                QuietChoicePill(
-                    label = stringResource(UiR.string.label_auto),
-                    selected = currentOverride.isEmpty(),
-                    chrome = chrome,
-                    onClick = { onSetDictionaryPackLanguage(target.pack.packId, "") },
-                )
-                target.pack.supportedLanguages.forEach { rawCode ->
-                    val code = rawCode.trim().lowercase().substringBefore('-')
-                    QuietChoicePill(
-                        label = formatDictionaryLanguageShortLabel(code),
-                        selected = currentOverride == code,
+            val currentOverride =
+                dictionaryPackLanguages[target.pack.packId]
+                    .orEmpty()
+                    .trim()
+                    .lowercase()
+                    .substringBefore('-')
+            val normalizedSupported =
+                target.pack.supportedLanguages
+                    .map { it.trim().lowercase().substringBefore('-') }
+                    .distinct()
+            val optionCodes = listOf("") + normalizedSupported
+            val optionLabels =
+                listOf(stringResource(UiR.string.label_auto)) +
+                    normalizedSupported.map { formatDictionaryLanguageShortLabel(it) }
+            val selectedIndex = optionCodes.indexOf(currentOverride).coerceAtLeast(0)
+            QuietGroupCard(chrome = chrome) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(UiR.string.dict_pack_preferred_language),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = chrome.inkMuted,
+                    )
+                    QuietSegmentedControl(
+                        items = optionLabels,
+                        selectedIndex = selectedIndex,
+                        onSelect = { idx -> onSetDictionaryPackLanguage(target.pack.packId, optionCodes[idx]) },
                         chrome = chrome,
-                        onClick = { onSetDictionaryPackLanguage(target.pack.packId, code) },
+                        fillWidth = true,
                     )
                 }
             }
@@ -307,6 +317,8 @@ internal fun DictionarySearchResultsCard(
     isLoading: Boolean,
     languageTag: String,
     chrome: QuietChromeTokens,
+    dictionaryPackLanguages: Map<String, String> = emptyMap(),
+    preferredDefinitionLanguage: String = "",
     onSelectEntry: (DictionarySelectedEntry) -> Unit,
 ) {
     Row(
@@ -343,10 +355,18 @@ internal fun DictionarySearchResultsCard(
             customResults.forEach { match ->
                 if (rendered > 0) QuietHairlineDivider(chrome)
                 rendered += 1
+                val effectiveMatchLang =
+                    resolveDictionaryPackLanguage(
+                        packId = match.pack.packId,
+                        supportedLanguages = match.pack.supportedLanguages(),
+                        packLanguages = dictionaryPackLanguages,
+                        preferredDefinitionLanguage = preferredDefinitionLanguage,
+                        interfaceLanguageTag = languageTag,
+                    )
                 CustomEntryPreviewRow(
                     match = match,
-                    languageTag = languageTag,
-                    badgeText = match.pack.name.resolve(languageTag),
+                    languageTag = effectiveMatchLang,
+                    badgeText = match.pack.name.resolve(effectiveMatchLang),
                     chrome = chrome,
                     onClick = { onSelectEntry(DictionarySelectedEntry.CustomMatch(match)) },
                 )

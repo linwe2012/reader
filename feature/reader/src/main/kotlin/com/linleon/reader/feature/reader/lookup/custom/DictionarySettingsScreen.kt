@@ -74,10 +74,10 @@ import com.linleon.reader.core.ui.components.QuietDownloadButton
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenu
-import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSearchBox
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietSoftSwitch
+import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderBackButton
 import com.linleon.reader.core.ui.components.ReaderTopBar
 import com.linleon.reader.core.ui.components.adaptedForQuietGlass
@@ -162,6 +162,10 @@ fun DictionarySettingsScreen(
         remember(languageTag) {
             if (languageTag.isNotBlank()) Locale.forLanguageTag(languageTag) else Locale.getDefault()
         }
+    val effectiveInterfaceLanguageTag =
+        remember(languageTag, displayLocale) {
+            languageTag.ifBlank { displayLocale.toLanguageTag() }
+        }
 
     val chrome =
         QuietReaderPalettes.deriveChrome(
@@ -178,7 +182,7 @@ fun DictionarySettingsScreen(
         CustomDictionaryStore.setDisabledPackIds(disabledPackIds)
         ExternalDictionaryStore.setDisabledIds(disabledPackIds)
     }
-    LaunchedEffect(globalSearchQuery, languageTag, disabledPackIds) {
+    LaunchedEffect(globalSearchQuery, effectiveInterfaceLanguageTag, disabledPackIds) {
         val trimmed = globalSearchQuery.trim()
         if (trimmed.isEmpty()) {
             globalCustomResults = emptyList()
@@ -192,7 +196,7 @@ fun DictionarySettingsScreen(
             CustomDictionaryStore.browseEntries(
                 packId = null,
                 query = trimmed,
-                languageTag = languageTag,
+                languageTag = effectiveInterfaceLanguageTag,
                 limit = DICT_GLOBAL_SEARCH_LIMIT,
             )
         val remaining = (DICT_GLOBAL_SEARCH_LIMIT - customHits.size).coerceAtLeast(0)
@@ -261,7 +265,7 @@ fun DictionarySettingsScreen(
                         result
                             .onSuccess { pack ->
                                 snackbarHostState.showSnackbar(
-                                    importSuccessTemplate.format(pack.name.resolve(languageTag), pack.entries.size),
+                                    importSuccessTemplate.format(pack.name.resolve(effectiveInterfaceLanguageTag), pack.entries.size),
                                 )
                             }.onFailure { err ->
                                 snackbarHostState.showSnackbar(
@@ -301,8 +305,24 @@ fun DictionarySettingsScreen(
             val handleBack: () -> Unit = {
                 if (currentTarget != null) browsingTarget = null else onBack()
             }
+            val topBarTitle =
+                when (currentTarget) {
+                    null -> stringResource(UiR.string.dict_manage_title)
+                    is DictionaryBrowseTarget.CustomPack -> {
+                        val resolvedLang =
+                            resolveDictionaryPackLanguage(
+                                packId = currentTarget.pack.packId,
+                                supportedLanguages = currentTarget.pack.supportedLanguages,
+                                packLanguages = dictionaryPackLanguages,
+                                preferredDefinitionLanguage = preferredDefinitionLanguage,
+                                interfaceLanguageTag = effectiveInterfaceLanguageTag,
+                            )
+                        currentTarget.pack.name.resolve(resolvedLang)
+                    }
+                    is DictionaryBrowseTarget.ExternalDict -> currentTarget.title
+                }
             ReaderTopBar(
-                title = currentTarget?.title ?: stringResource(UiR.string.dict_manage_title),
+                title = topBarTitle,
                 onTitleClick = handleBack,
                 navigationIcon = {
                     ReaderBackButton(onClick = handleBack) {
@@ -320,7 +340,7 @@ fun DictionarySettingsScreen(
         if (activeBrowseTarget != null) {
             DictionaryEntryBrowserContent(
                 target = activeBrowseTarget,
-                languageTag = languageTag,
+                languageTag = effectiveInterfaceLanguageTag,
                 chrome = chrome,
                 dictionaryPackLanguages = dictionaryPackLanguages,
                 preferredDefinitionLanguage = preferredDefinitionLanguage,
@@ -354,33 +374,26 @@ fun DictionarySettingsScreen(
                         customResults = globalCustomResults,
                         externalResults = globalExternalResults,
                         isLoading = isGlobalSearching,
-                        languageTag = languageTag,
+                        languageTag = effectiveInterfaceLanguageTag,
                         chrome = chrome,
+                        dictionaryPackLanguages = dictionaryPackLanguages,
+                        preferredDefinitionLanguage = preferredDefinitionLanguage,
                         onSelectEntry = { selectedEntry = it },
                     )
                 }
                 if (onToggleExternalAppPinned != null) {
                     val internalCount = registryState.packs.size + externalState.installed.size
                     val externalCount = installedProcessTextApps.size
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        QuietChoicePill(
-                            label = "${stringResource(UiR.string.dict_tab_internal)} ($internalCount)",
-                            selected = selectedTab == DictionarySettingsTab.INTERNAL,
-                            chrome = chrome,
-                            onClick = { selectedTab = DictionarySettingsTab.INTERNAL },
-                            modifier = Modifier.weight(1f),
-                        )
-                        QuietChoicePill(
-                            label = "${stringResource(UiR.string.dict_tab_external)} ($externalCount)",
-                            selected = selectedTab == DictionarySettingsTab.EXTERNAL,
-                            chrome = chrome,
-                            onClick = { selectedTab = DictionarySettingsTab.EXTERNAL },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    QuietUnderlineTabs(
+                        labels =
+                            listOf(
+                                "${stringResource(UiR.string.dict_tab_internal)} ($internalCount)",
+                                "${stringResource(UiR.string.dict_tab_external)} ($externalCount)",
+                            ),
+                        selectedIndex = DictionarySettingsTab.entries.indexOf(selectedTab),
+                        onSelect = { idx -> selectedTab = DictionarySettingsTab.entries[idx] },
+                        chrome = chrome,
+                    )
                 }
                 val showInternalTab = onToggleExternalAppPinned == null || selectedTab == DictionarySettingsTab.INTERNAL
                 if (showInternalTab && onSetPreferredDefinitionLanguage != null) {
@@ -699,7 +712,7 @@ fun DictionarySettingsScreen(
                                         supportedLanguages = pack.supportedLanguages,
                                         packLanguages = dictionaryPackLanguages,
                                         preferredDefinitionLanguage = preferredDefinitionLanguage,
-                                        interfaceLanguageTag = languageTag,
+                                        interfaceLanguageTag = effectiveInterfaceLanguageTag,
                                     )
                                 val displayTitle = pack.name.resolve(effectivePackLang)
                                 InstalledDictionaryRow(
@@ -723,12 +736,6 @@ fun DictionarySettingsScreen(
                                     },
                                     onDelete = { pendingDelete = PendingDictionaryDelete.CustomPack(pack) },
                                     onToggle = { checked -> onTogglePackEnabled(pack.packId, checked) },
-                                    supportedLanguages = pack.supportedLanguages,
-                                    selectedLanguageCode = dictionaryPackLanguages[pack.packId].orEmpty(),
-                                    onSelectLanguage =
-                                        onSetDictionaryPackLanguage?.let { setter ->
-                                            { code -> setter(pack.packId, code) }
-                                        },
                                 )
                             }
                             externalState.installed.forEach { dict ->
@@ -977,7 +984,7 @@ fun DictionarySettingsScreen(
     if (activeSelectedEntry != null) {
         DictionaryEntryDetailDialog(
             selected = activeSelectedEntry,
-            languageTag = languageTag,
+            languageTag = effectiveInterfaceLanguageTag,
             chrome = chrome,
             onDismiss = { selectedEntry = null },
             dictionaryPackLanguages = dictionaryPackLanguages,
@@ -990,7 +997,7 @@ fun DictionarySettingsScreen(
     if (toDelete != null) {
         val displayTitle =
             when (toDelete) {
-                is PendingDictionaryDelete.CustomPack -> toDelete.pack.name.resolve(languageTag)
+                is PendingDictionaryDelete.CustomPack -> toDelete.pack.name.resolve(effectiveInterfaceLanguageTag)
                 is PendingDictionaryDelete.ExternalDict -> toDelete.dict.title
             }
         val bodyText =
@@ -1049,9 +1056,6 @@ private fun InstalledDictionaryRow(
     onDelete: () -> Unit,
     onToggle: (Boolean) -> Unit,
     languageBadge: String? = null,
-    supportedLanguages: List<String> = emptyList(),
-    selectedLanguageCode: String = "",
-    onSelectLanguage: ((String) -> Unit)? = null,
 ) {
     Row(
         modifier =
@@ -1132,78 +1136,6 @@ private fun InstalledDictionaryRow(
                     tint = chrome.inkMuted,
                     modifier = Modifier.size(16.dp),
                 )
-            }
-        }
-        if (isEnabled && supportedLanguages.size > 1 && onSelectLanguage != null) {
-            var langMenuExpanded by remember { mutableStateOf(false) }
-            val normalizedSelection = selectedLanguageCode.trim().lowercase(Locale.ROOT).substringBefore('-')
-            val pillLabel =
-                if (normalizedSelection.isEmpty()) {
-                    stringResource(UiR.string.label_auto)
-                } else {
-                    formatDictionaryLanguageShortLabel(normalizedSelection)
-                }
-            Box {
-                Row(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(chrome.accentSoft.copy(alpha = 0.7f))
-                            .border(
-                                width = 1.dp,
-                                color = chrome.accent.copy(alpha = 0.28f),
-                                shape = RoundedCornerShape(8.dp),
-                            ).clickable { langMenuExpanded = true }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = pillLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = chrome.accent,
-                        maxLines = 1,
-                    )
-                    Icon(
-                        imageVector = Lucide.ChevronDown,
-                        contentDescription = null,
-                        tint = chrome.accent,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-                QuietPopupMenu(
-                    expanded = langMenuExpanded,
-                    onDismissRequest = { langMenuExpanded = false },
-                    chrome = chrome,
-                    minWidth = 148.dp,
-                ) {
-                    val autoSelected = normalizedSelection.isEmpty()
-                    QuietPopupMenuItem(
-                        text = stringResource(UiR.string.lookup_match_interface_language),
-                        icon = if (autoSelected) Lucide.Check else Lucide.Languages,
-                        iconTint = if (autoSelected) chrome.accent else chrome.inkMuted,
-                        chrome = chrome,
-                        onClick = {
-                            langMenuExpanded = false
-                            onSelectLanguage("")
-                        },
-                    )
-                    supportedLanguages.forEach { rawCode ->
-                        val code = rawCode.trim().lowercase(Locale.ROOT).substringBefore('-')
-                        val selected = code == normalizedSelection
-                        QuietPopupMenuItem(
-                            text = formatDictionaryLanguageShortLabel(code),
-                            icon = if (selected) Lucide.Check else Lucide.Languages,
-                            iconTint = if (selected) chrome.accent else chrome.inkMuted,
-                            chrome = chrome,
-                            onClick = {
-                                langMenuExpanded = false
-                                onSelectLanguage(code)
-                            },
-                        )
-                    }
-                }
             }
         }
         QuietSoftSwitch(
