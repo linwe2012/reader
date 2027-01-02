@@ -1883,4 +1883,6 @@
     <string name="reader_book_narration_use_book">書籍音声</string>
     <string name="reader_book_narration_play">再生</string>
     <string name="reader_book_narration_error">書籍の音声を再生できません</string>
+    <string name="txt_toc_missing_chapter_tap_ai">タップして AI で欠落した章を修復</string>
+    <string name="txt_toc_hide_warning">章の警告を非表示</string>
 </resources>

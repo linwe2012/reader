@@ -9,13 +9,15 @@ data class TxtTocOverrides(
     val deletedLines: Set<Int> = emptySet(),
     val mergedIntoPrevLines: Set<Int> = emptySet(),
     val addedHeadings: Map<Int, String> = emptyMap(),
+    val hideHealthWarnings: Boolean = false,
 ) {
     val isEmpty: Boolean
         get() =
             renamed.isEmpty() &&
                 deletedLines.isEmpty() &&
                 mergedIntoPrevLines.isEmpty() &&
-                addedHeadings.isEmpty()
+                addedHeadings.isEmpty() &&
+                !hideHealthWarnings
 
     fun rename(
         lineIndex: Int,
@@ -73,6 +75,9 @@ data class TxtTocOverrides(
             appendIntSet(mergedIntoPrevLines)
             append(",\"addedHeadings\":")
             appendIntStringMap(addedHeadings)
+            if (hideHealthWarnings) {
+                append(",\"hideHealthWarnings\":true")
+            }
             append('}')
         }
 
@@ -254,6 +259,7 @@ private class MiniJsonReader(
         var deletedLines = emptySet<Int>()
         var mergedIntoPrevLines = emptySet<Int>()
         var addedHeadings = emptyMap<Int, String>()
+        var hideHealthWarnings = false
 
         skipWhitespace()
         expect('{')
@@ -274,6 +280,7 @@ private class MiniJsonReader(
                 "deletedLines" -> deletedLines = readIntSet()
                 "mergedIntoPrevLines" -> mergedIntoPrevLines = readIntSet()
                 "addedHeadings" -> addedHeadings = readIntStringMap()
+                "hideHealthWarnings" -> hideHealthWarnings = readBoolean()
                 else -> skipValue()
             }
             skipWhitespace()
@@ -293,7 +300,23 @@ private class MiniJsonReader(
             deletedLines = deletedLines,
             mergedIntoPrevLines = mergedIntoPrevLines,
             addedHeadings = addedHeadings,
+            hideHealthWarnings = hideHealthWarnings,
         )
+    }
+
+    private fun readBoolean(): Boolean {
+        skipWhitespace()
+        return when {
+            input.startsWith("true", startIndex = pos) -> {
+                pos += 4
+                true
+            }
+            input.startsWith("false", startIndex = pos) -> {
+                pos += 5
+                false
+            }
+            else -> error("Expected boolean at position $pos")
+        }
     }
 
     private fun readIntStringMap(): Map<Int, String> {

@@ -1889,4 +1889,6 @@
     <string name="reader_book_narration_use_book">Audio du livre</string>
     <string name="reader_book_narration_play">Lire</string>
     <string name="reader_book_narration_error">Impossible de lire l\'audio du livre</string>
+    <string name="txt_toc_missing_chapter_tap_ai">Appuyez pour corriger avec l\'IA</string>
+    <string name="txt_toc_hide_warning">Masquer les alertes de chapitres</string>
 </resources>

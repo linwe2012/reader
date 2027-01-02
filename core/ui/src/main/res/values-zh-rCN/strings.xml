@@ -1889,4 +1889,6 @@
     <string name="reader_book_narration_use_book">原书音频</string>
     <string name="reader_book_narration_play">播放</string>
     <string name="reader_book_narration_error">无法播放原书朗读</string>
+    <string name="txt_toc_missing_chapter_tap_ai">点击使用 AI 修复缺失章节</string>
+    <string name="txt_toc_hide_warning">不再提示章节问题</string>
 </resources>

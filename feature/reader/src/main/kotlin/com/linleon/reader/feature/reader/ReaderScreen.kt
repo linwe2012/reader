@@ -6389,24 +6389,64 @@ private fun QuietChaptersDrawerPanel(
                                     )
                                     IconButton(
                                         onClick = onDismissTxtTocHealthReport,
-                                        modifier = Modifier.size(24.dp),
+                                        modifier = Modifier.size(32.dp),
                                     ) {
                                         Icon(
                                             imageVector = Lucide.X,
-                                            contentDescription = stringResource(UiR.string.action_close),
+                                            contentDescription = stringResource(UiR.string.txt_toc_hide_warning),
                                             tint = chrome.inkMuted,
-                                            modifier = Modifier.size(14.dp),
+                                            modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 }
                                 txtTocHealthReport.issues.take(5).forEach { issue ->
-                                    Text(
-                                        text = "• ${issue.title}: ${issue.detail}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = chrome.inkMuted,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    val isMissingRange = issue.kind == com.linleon.reader.model.TocIssueKind.MISSING_RANGE
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .then(
+                                                    if (isMissingRange && !isScanningMissingChapters) {
+                                                        Modifier.clickable { onFindMissingTxtChaptersWithAi() }
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ).padding(horizontal = 6.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (isMissingRange) {
+                                            Icon(
+                                                imageVector = Lucide.Sparkles,
+                                                contentDescription = null,
+                                                tint = chrome.accent,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = issue.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (isMissingRange) FontWeight.Medium else FontWeight.Normal,
+                                                color = if (isMissingRange) chrome.ink else chrome.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text =
+                                                    if (isMissingRange) {
+                                                        "${issue.detail} · ${stringResource(UiR.string.txt_toc_missing_chapter_tap_ai)}"
+                                                    } else {
+                                                        issue.detail
+                                                    },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isMissingRange) chrome.accent else chrome.inkMuted,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                                 if (txtTocHealthReport.issues.any {
                                         it.kind == com.linleon.reader.model.TocIssueKind.MISSING_RANGE

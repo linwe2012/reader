@@ -1856,6 +1856,8 @@
     <string name="txt_encoding_use_auto">Use auto</string>
     <string name="txt_toc_check_chapters">Check chapters</string>
     <string name="txt_toc_find_missing_ai">Find missing chapters with AI</string>
+    <string name="txt_toc_missing_chapter_tap_ai">Tap to fix missing chapters with AI</string>
+    <string name="txt_toc_hide_warning">Hide chapter warnings</string>
     <string name="txt_toc_action_rename">Rename</string>
     <string name="txt_toc_action_merge_prev">Merge with previous</string>
     <string name="txt_toc_action_delete">Delete heading</string>

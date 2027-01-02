@@ -1125,6 +1125,15 @@ class ReaderViewModel(
                                 ?: session.progressLine(savedProgress)
                         val initChunk = session.index.findChunkForLine(initLine)
                         val initChunkStartLine = session.index.chunkStartLines.getOrElse(initChunk) { 0 }
+                        val autoTocOverrides = currentTxtTocOverrides(book.id.value)
+                        val autoHealthReport =
+                            if (!isBootstrap && !autoTocOverrides.hideHealthWarnings) {
+                                TxtTocHealthChecker
+                                    .analyze(session.index.effectiveHeadings(autoTocOverrides), session.index.totalLines)
+                                    .takeIf { !it.isHealthy }
+                            } else {
+                                null
+                            }
                         _uiState.update {
                             it.copy(
                                 book = if (keepObservedBook) it.book else book,
@@ -1142,7 +1151,7 @@ class ReaderViewModel(
                                 headingRuleConfig = savedConfig,
                                 tocItems = tocItems,
                                 isTxtBackgroundIndexing = isBootstrap,
-                                txtTocHealthReport = null,
+                                txtTocHealthReport = autoHealthReport,
                                 showNoChaptersPrompt = false,
                                 showChaptersFixBanner = !isBootstrap && persistedConfig == null,
                                 currentLocator = locator,
@@ -2307,6 +2316,15 @@ class ReaderViewModel(
     }
 
     fun dismissTxtTocHealthReport() {
+        val bookId = _uiState.value.book?.id?.value
+        if (!bookId.isNullOrBlank()) {
+            val current = currentTxtTocOverrides(bookId)
+            if (!current.hideHealthWarnings) {
+                viewModelScope.launch {
+                    persistTxtTocOverrides(bookId, current.copy(hideHealthWarnings = true))
+                }
+            }
+        }
         _uiState.update { it.copy(txtTocHealthReport = null) }
     }
 
