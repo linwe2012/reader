@@ -1,3 +1,5 @@
+pub mod font_metrics;
+pub mod media_embed;
 pub mod page_engine;
 pub mod txt_typography;
 

@@ -1,9 +1,12 @@
 #![cfg(feature = "render")]
 
+use std::collections::HashMap;
+
 use reader_ir::render::page_engine::{
-    count_chapter_pages, layout_chapter, layout_chapter_with_txt, PageOverlaySpan,
+    count_chapter_pages, layout_chapter, layout_chapter_with_txt, PageImageBlob, PageOverlaySpan,
     PageViewportConfig,
 };
+use reader_ir::render::render_svg_to_png;
 use reader_ir::render::txt_typography::{
     apply_cjk_latin_spacing, convert_smart_quotes, detect_inline_footnotes, looks_like_cjk,
     normalize_full_width_punctuation, transform_line, InlineFootnoteKind, TxtTypographyOptions,
@@ -688,4 +691,339 @@ fn count_book_pages_matches_layout_for_opened_txt_book() {
     }
 
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn embedded_svg_renders_colored_pixels_and_strips_script() {
+    let svg_markup = r##"<?xml version="1.0" encoding="UTF-8"?>
+<!-- decorative comment -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 120 80" onload="alert(1)">
+  <script>alert("xss")</script>
+  <rect x="-20" y="-20" width="120" height="80" fill="#00CC44" onclick="bad()"/>
+  <circle cx="40" cy="20" r="15" fill="currentColor"/>
+</svg>"##;
+
+    let chapter = empty_chapter(vec![
+        Block::Svg {
+            id: "s1".to_string(),
+            svg_xml: svg_markup.to_string(),
+            width_px: 120,
+            height_px: 80,
+            alt: "Green box".to_string(),
+        },
+        Block::Svg {
+            id: "s_script_only".to_string(),
+            svg_xml: "<svg><script>alert(1)</script></svg>".to_string(),
+            width_px: 100,
+            height_px: 50,
+            alt: "Fallback SVG".to_string(),
+        },
+    ]);
+
+    let mut cfg = default_cfg(360, 480);
+    cfg.ink_argb = 0xFFCC2200; // red-orange currentColor check
+    let layout = layout_chapter(&chapter, cfg);
+    assert_eq!(layout.page_count(), 1);
+    assert_eq!(count_chapter_pages(&chapter, cfg), layout.page_count());
+
+    let rgba = layout.render_page_rgba(0, &[]).expect("svg page rgba");
+    let has_green = rgba
+        .chunks_exact(4)
+        .any(|px| px[0] < 40 && px[1] > 170 && px[2] < 100 && px[3] > 200);
+    assert!(has_green, "expected embedded green SVG rect pixels");
+
+    let has_current_color_ink = rgba
+        .chunks_exact(4)
+        .any(|px| px[0] > 170 && px[1] < 80 && px[2] < 40 && px[3] > 200);
+    assert!(
+        has_current_color_ink,
+        "expected currentColor circle inside embedded SVG to use ink_argb"
+    );
+}
+
+#[test]
+fn math_block_renders_real_equations_and_handles_invalid_gracefully() {
+    let chapter = empty_chapter(vec![
+        Block::Math {
+            id: "m1".to_string(),
+            source: "E = mc^2".to_string(),
+            format: MathFormat::Latex,
+            display: true,
+        },
+        Block::Math {
+            id: "m2".to_string(),
+            source: r"\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}".to_string(),
+            format: MathFormat::Latex,
+            display: true,
+        },
+        Block::Math {
+            id: "m3".to_string(),
+            source: "<mfrac><mi>x</mi><mi>y</mi></mfrac>".to_string(),
+            format: MathFormat::MathMl,
+            display: false,
+        },
+        Block::Math {
+            id: "m_bad".to_string(),
+            source: r"\notacommand{{{".to_string(),
+            format: MathFormat::Latex,
+            display: true,
+        },
+        Block::Math {
+            id: "m_empty".to_string(),
+            source: "   ".to_string(),
+            format: MathFormat::Latex,
+            display: true,
+        },
+    ]);
+
+    let cfg = default_cfg(420, 640);
+    let layout = layout_chapter(&chapter, cfg);
+    assert_eq!(count_chapter_pages(&chapter, cfg), layout.page_count());
+
+    let bg = [0xFAu8, 0xF8u8, 0xF5u8, 0xFFu8];
+    for p in 0..layout.page_count() {
+        let rgba = layout.render_page_rgba(p, &[]).expect("math page rgba");
+        assert_eq!(rgba.len(), (cfg.width_px * cfg.height_px * 4) as usize);
+        let dark_ink_pixels = rgba
+            .chunks_exact(4)
+            .filter(|px| *px != bg && px[0] < 90 && px[1] < 90 && px[2] < 90)
+            .count();
+        assert!(
+            dark_ink_pixels > 20,
+            "expected real math ink pixels on page {p}, got {dark_ink_pixels}"
+        );
+    }
+}
+
+#[test]
+fn image_block_with_png_blob_embeds_and_renders_pixels() {
+    let png_bytes = render_svg_to_png(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="#FF00AA"/></svg>"##,
+        32,
+        0xFF000000,
+    )
+    .expect("generate magenta png");
+    let svg_blob = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#0088FF"/></svg>"##;
+
+    let chapter = empty_chapter(vec![
+        Block::Image {
+            id: "img1".to_string(),
+            resource_path: "images/magenta.png".to_string(),
+            alt: "Magenta square".to_string(),
+            caption: String::new(),
+            width_px: 2,
+            height_px: 2,
+        },
+        Block::Image {
+            id: "img_svg".to_string(),
+            resource_path: "images/blue.svg".to_string(),
+            alt: "Blue svg".to_string(),
+            caption: String::new(),
+            width_px: 40,
+            height_px: 40,
+        },
+        Block::Image {
+            id: "img_missing".to_string(),
+            resource_path: "images/missing.png".to_string(),
+            alt: "Fallback alt".to_string(),
+            caption: String::new(),
+            width_px: 80,
+            height_px: 40,
+        },
+    ]);
+
+    let cfg = default_cfg(360, 480);
+    let layout = layout_chapter(&chapter, cfg);
+    assert_eq!(count_chapter_pages(&chapter, cfg), layout.page_count());
+
+    let placeholder_rgba = layout.render_page_rgba(0, &[]).expect("placeholder rgba");
+    let mut images = HashMap::new();
+    images.insert(
+        "images/magenta.png".to_string(),
+        PageImageBlob {
+            width_px: 2,
+            height_px: 2,
+            png_or_jpeg_bytes: png_bytes,
+            mime: "image/png".to_string(),
+        },
+    );
+    images.insert(
+        "images/blue.svg".to_string(),
+        PageImageBlob {
+            width_px: 40,
+            height_px: 40,
+            png_or_jpeg_bytes: svg_blob.to_vec(),
+            mime: "image/svg+xml".to_string(),
+        },
+    );
+
+    let embedded_rgba = layout
+        .render_page_rgba_with_images(0, &[], &images)
+        .expect("embedded image rgba");
+    assert_ne!(placeholder_rgba, embedded_rgba);
+
+    let has_magenta = embedded_rgba
+        .chunks_exact(4)
+        .any(|px| px[0] > 200 && px[1] < 50 && px[2] > 130 && px[3] > 200);
+    assert!(has_magenta, "expected composited magenta PNG pixels");
+
+    let placeholder_has_magenta = placeholder_rgba
+        .chunks_exact(4)
+        .any(|px| px[0] > 200 && px[1] < 50 && px[2] > 130 && px[3] > 200);
+    assert!(
+        !placeholder_has_magenta,
+        "placeholder render should not contain magenta PNG pixels"
+    );
+
+    let has_blue = (0..layout.page_count()).any(|p| {
+        layout
+            .render_page_rgba_with_images(p, &[], &images)
+            .expect("embedded image page rgba")
+            .chunks_exact(4)
+            .any(|px| px[0] < 40 && px[1] > 100 && px[2] > 200 && px[3] > 200)
+    });
+    assert!(has_blue, "expected embedded SVG image blob pixels");
+}
+
+#[test]
+fn table_with_col_span_and_row_span_paginates_consistently_and_renders() {
+    let mut rows = vec![
+        TableRow {
+            is_header: true,
+            cells: vec![
+                TableCell {
+                    inlines: vec![Inline::plain("#")],
+                    col_span: 1,
+                    row_span: 2,
+                    align: TextAlign::Center,
+                },
+                TableCell {
+                    inlines: vec![Inline::plain("Merged Header")],
+                    col_span: 2,
+                    row_span: 1,
+                    align: TextAlign::Center,
+                },
+            ],
+        },
+        TableRow {
+            is_header: true,
+            cells: vec![
+                TableCell {
+                    inlines: vec![Inline::plain("Name")],
+                    col_span: 1,
+                    row_span: 1,
+                    align: TextAlign::Start,
+                },
+                TableCell {
+                    inlines: vec![Inline::plain("Notes")],
+                    col_span: 1,
+                    row_span: 1,
+                    align: TextAlign::End,
+                },
+            ],
+        },
+    ];
+
+    for i in 0..10 {
+        if i % 2 == 0 {
+            rows.push(TableRow {
+                is_header: false,
+                cells: vec![
+                    TableCell {
+                        inlines: vec![Inline::plain(format!("{i}"))],
+                        col_span: 1,
+                        row_span: 2,
+                        align: TextAlign::Center,
+                    },
+                    TableCell::plain(format!("Item {i}")),
+                    TableCell::plain(
+                        "Wrapped descriptive cell text that exercises proportional column widths.",
+                    ),
+                ],
+            });
+        } else {
+            rows.push(TableRow {
+                is_header: false,
+                cells: vec![TableCell {
+                    inlines: vec![Inline::plain(format!("Merged detail row {i}"))],
+                    col_span: 2,
+                    row_span: 1,
+                    align: TextAlign::Start,
+                }],
+            });
+        }
+    }
+
+    // Oversized rowSpan band taller than a small viewport.
+    let mut big_span_rows = vec![TableRow {
+        is_header: false,
+        cells: vec![
+            TableCell {
+                inlines: vec![Inline::plain("Tall")],
+                col_span: 1,
+                row_span: 12,
+                align: TextAlign::Center,
+            },
+            TableCell::plain("Row 0 content with extra wrapping text"),
+        ],
+    }];
+    for r in 1..12 {
+        big_span_rows.push(TableRow {
+            is_header: false,
+            cells: vec![TableCell::plain(format!(
+                "Row {r} content with extra wrapping text inside a tall band"
+            ))],
+        });
+    }
+
+    let chapter = empty_chapter(vec![
+        Block::Table {
+            id: "t_spans".to_string(),
+            rows,
+        },
+        Block::Table {
+            id: "t_tall".to_string(),
+            rows: big_span_rows,
+        },
+    ]);
+
+    for (w, h) in [(240, 260), (320, 420), (480, 640)] {
+        for is_dark in [false, true] {
+            let mut cfg = default_cfg(w, h);
+            cfg.is_dark = is_dark;
+            if is_dark {
+                cfg.bg_argb = 0xFF141414;
+                cfg.ink_argb = 0xFFEEEEEE;
+            }
+            let layout = layout_chapter(&chapter, cfg);
+            assert_eq!(
+                count_chapter_pages(&chapter, cfg),
+                layout.page_count(),
+                "mismatch for viewport {w}x{h} dark={is_dark}"
+            );
+            assert!(layout.page_count() >= 2, "expected multi-page table for {w}x{h}");
+            for p in 0..layout.page_count() {
+                let rgba = layout.render_page_rgba(p, &[]).expect("table page renders");
+                assert_eq!(rgba.len(), (w * h * 4) as usize);
+            }
+        }
+    }
+
+    // Hit-test inside a rendered table cell.
+    let cfg = default_cfg(360, 500);
+    let layout = layout_chapter(&chapter, cfg);
+    let mut hit_table = false;
+    for y in (24..360).step_by(6) {
+        for x in (24..336).step_by(6) {
+            let h = layout.hit_test(0, x as f32, y as f32);
+            if h.found && h.block_index == 0 {
+                hit_table = true;
+                break;
+            }
+        }
+        if hit_table {
+            break;
+        }
+    }
+    assert!(hit_table, "expected hit_test to locate text inside table block");
 }

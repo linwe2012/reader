@@ -5,17 +5,20 @@
 //! exact per-glyph hit-testing and drag selection, and rasterizes each page directly
 //! to a premultiplied RGBA8888 pixel buffer via `usvg`/`resvg`/`tiny-skia`.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
 
 use crate::{
-    Block, ChapterIr, FontFamilyKind, Inline, InlineStyle, MathFormat, TextAlign, TextTransform,
+    Block, ChapterIr, FontFamilyKind, Inline, InlineStyle, MathFormat, TableRow, TextAlign,
+    TextTransform,
 };
 
+use super::media_embed;
 use super::txt_typography::{self, TxtTypographyOptions};
-use super::{argb_to_hex_rgb, font_database};
+use super::{argb_to_hex_rgb, font_database, svg_uses_current_color};
 
 // ---------------------------------------------------------------------------
 // Public API types (stable contract consumed by reader-jni)
@@ -39,6 +42,15 @@ pub struct PageViewportConfig {
     pub first_line_indent_cjk: bool,
     pub chapter_page_break: bool,
     pub is_dark: bool,
+}
+
+/// Optional image asset supplied by the host for embedding into [`Block::Image`] blocks.
+#[derive(Debug, Clone)]
+pub struct PageImageBlob {
+    pub width_px: u32,
+    pub height_px: u32,
+    pub png_or_jpeg_bytes: Vec<u8>,
+    pub mime: String,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -167,10 +179,44 @@ struct GlyphBox {
     is_footnote: bool,
 }
 
+#[derive(Debug, Clone)]
+enum MediaKind {
+    Image {
+        resource_path: String,
+        fallback_segments: Vec<StyledSegment>,
+    },
+    Svg {
+        sanitized_svg: String,
+        nat_w: f32,
+        nat_h: f32,
+        has_current_color: bool,
+        fallback_segments: Vec<StyledSegment>,
+    },
+    Math {
+        source: String,
+        format: MathFormat,
+        display: bool,
+        font_size_px: f32,
+        fallback_segments: Vec<StyledSegment>,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct MediaItem {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    frame_rect: DecorativeRect,
+    draw_frame_always: bool,
+    kind: MediaKind,
+}
+
 #[derive(Debug, Clone, Default)]
 struct LaidOutPage {
     decor_rects: Vec<DecorativeRect>,
     decor_lines: Vec<DecorativeLine>,
+    media_items: Vec<MediaItem>,
     segments: Vec<StyledSegment>,
     glyphs: Vec<GlyphBox>,
     has_content: bool,
@@ -196,13 +242,54 @@ impl ChapterPageLayout {
         page_index: usize,
         overlays: &[PageOverlaySpan],
     ) -> Option<Vec<u8>> {
+        self.render_page_rgba_internal(page_index, overlays, None)
+    }
+
+    /// Renders a page to premultiplied RGBA8888 while embedding any supplied [`PageImageBlob`]
+    /// assets for [`Block::Image`] blocks (matching by `resource_path`).
+    pub fn render_page_rgba_with_images(
+        &self,
+        page_index: usize,
+        overlays: &[PageOverlaySpan],
+        images: &HashMap<String, PageImageBlob>,
+    ) -> Option<Vec<u8>> {
+        self.render_page_rgba_internal(page_index, overlays, Some(images))
+    }
+
+    fn render_page_rgba_internal(
+        &self,
+        page_index: usize,
+        overlays: &[PageOverlaySpan],
+        images: Option<&HashMap<String, PageImageBlob>>,
+    ) -> Option<Vec<u8>> {
         let page = self.pages.get(page_index)?;
-        let svg = build_page_svg(&self.config, page, overlays);
+        let resolved = resolve_page_media(&self.config, page, images);
+        let svg = build_page_svg_with_media(&self.config, page, overlays, &resolved);
         let mut opts = usvg::Options::default();
         opts.fontdb = font_database();
         let tree = usvg::Tree::from_str(&svg, &opts).ok()?;
         let mut pixmap = Pixmap::new(self.config.width_px, self.config.height_px)?;
         resvg::render(&tree, Transform::identity(), &mut pixmap.as_mut());
+
+        // Composite decoded raster images & math pixmaps directly via tiny-skia so PNG/RGBA
+        // embeds work even when resvg's optional `raster-images` feature is disabled.
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            ..PixmapPaint::default()
+        };
+        for item in &resolved {
+            if let ResolvedMedia::RasterComposite {
+                pixmap: src,
+                draw_x,
+                draw_y,
+                scale,
+            } = item
+            {
+                let transform = Transform::from_scale(*scale, *scale).post_translate(*draw_x, *draw_y);
+                pixmap.draw_pixmap(0, 0, src.as_ref(), &paint, transform, None);
+            }
+        }
+
         // tiny_skia::Pixmap stores premultiplied RGBA8888, matching Android ARGB_8888 copyPixelsFromBuffer.
         Some(pixmap.data().to_vec())
     }
@@ -996,142 +1083,156 @@ impl PageBuilder {
                 width_px,
                 height_px,
             } => {
-                let label = if !caption.trim().is_empty() {
-                    format!("[Image] {}", caption.trim())
-                } else if !alt.trim().is_empty() {
-                    format!("[Image] {}", alt.trim())
-                } else if !resource_path.trim().is_empty() {
-                    format!("[Image] {}", resource_path.trim())
-                } else {
-                    "[Image]".to_string()
+                let label = image_placeholder_label(resource_path, alt, caption);
+                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let box_h = image_box_height(
+                    &self.cfg,
+                    self.content_width(),
+                    max_page_h,
+                    *width_px,
+                    *height_px,
+                    &label,
+                );
+                self.ensure_space(box_h);
+                let start_y = self.cursor_y;
+                let frame_rect = DecorativeRect {
+                    x: self.content_left(),
+                    y: start_y,
+                    w: self.content_width(),
+                    h: box_h,
+                    rx: 6.0,
+                    fill_argb: self.tint_bg(),
+                    stroke_argb: self.subtle_ink(0x3A),
+                    stroke_width: 1.0,
                 };
-                let min_box_h = if *width_px > 0 && *height_px > 0 {
-                    let ratio = (*height_px as f32 / *width_px as f32).clamp(0.2, 1.5);
-                    (self.content_width() * ratio).min(self.cfg.font_size_px * 4.5)
-                } else {
-                    self.cfg.font_size_px * 2.4
-                };
-                self.emit_placeholder_box(block_index, &label, min_box_h);
+                let fallback_segments = self.layout_placeholder_segments(&label, start_y, box_h);
+                self.cur.media_items.push(MediaItem {
+                    x: self.content_left(),
+                    y: start_y,
+                    w: self.content_width(),
+                    h: box_h,
+                    frame_rect,
+                    draw_frame_always: false,
+                    kind: MediaKind::Image {
+                        resource_path: resource_path.clone(),
+                        fallback_segments,
+                    },
+                });
+                self.cursor_y = start_y + box_h;
+                self.cur.has_content = true;
+                self.add_gap(self.cfg.paragraph_gap_px);
             }
             Block::Svg {
                 id: _,
-                svg_xml: _,
+                svg_xml,
                 width_px,
                 height_px,
                 alt,
             } => {
-                let label = if !alt.trim().is_empty() {
-                    format!("[SVG] {}", alt.trim())
+                let label = svg_placeholder_label(alt);
+                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let (sanitized, box_h) = svg_box_plan(
+                    &self.cfg,
+                    self.content_width(),
+                    max_page_h,
+                    svg_xml,
+                    *width_px,
+                    *height_px,
+                    &label,
+                );
+                self.ensure_space(box_h);
+                let start_y = self.cursor_y;
+                if let Some((clean_svg, nat_w, nat_h)) = sanitized {
+                    let has_current_color = svg_uses_current_color(&clean_svg);
+                    let frame_rect = DecorativeRect {
+                        x: self.content_left(),
+                        y: start_y,
+                        w: self.content_width(),
+                        h: box_h,
+                        rx: 6.0,
+                        fill_argb: self.tint_bg(),
+                        stroke_argb: self.subtle_ink(0x3A),
+                        stroke_width: 1.0,
+                    };
+                    let fallback_segments = self.layout_placeholder_segments(&label, start_y, box_h);
+                    self.cur.media_items.push(MediaItem {
+                        x: self.content_left(),
+                        y: start_y,
+                        w: self.content_width(),
+                        h: box_h,
+                        frame_rect,
+                        draw_frame_always: false,
+                        kind: MediaKind::Svg {
+                            sanitized_svg: clean_svg,
+                            nat_w,
+                            nat_h,
+                            has_current_color,
+                            fallback_segments,
+                        },
+                    });
+                    self.cursor_y = start_y + box_h;
+                    self.cur.has_content = true;
+                    self.add_gap(self.cfg.paragraph_gap_px);
                 } else {
-                    "[SVG Graphic]".to_string()
-                };
-                let min_box_h = if *width_px > 0 && *height_px > 0 {
-                    let ratio = (*height_px as f32 / *width_px as f32).clamp(0.2, 1.2);
-                    (self.content_width() * ratio).min(self.cfg.font_size_px * 4.0)
-                } else {
-                    self.cfg.font_size_px * 2.2
-                };
-                self.emit_placeholder_box(block_index, &label, min_box_h);
+                    self.emit_placeholder_box(block_index, &label, box_h);
+                }
             }
             Block::Math {
                 id: _,
                 source,
                 format,
-                display: _,
+                display,
             } => {
-                let tag = match format {
-                    MathFormat::MathMl => "[MathML]",
-                    MathFormat::Latex => "[Math]",
-                };
-                let trimmed = source.trim();
-                let label = if trimmed.is_empty() {
-                    tag.to_string()
+                let label = math_placeholder_label(source, *format);
+                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let (box_h, math_fs) = math_box_plan(
+                    &self.cfg,
+                    self.content_width(),
+                    max_page_h,
+                    source,
+                    *format,
+                    *display,
+                    &label,
+                );
+                if source.trim().is_empty() {
+                    self.emit_placeholder_box(block_index, &label, box_h);
                 } else {
-                    format!("{tag} {trimmed}")
-                };
-                self.emit_placeholder_box(block_index, &label, self.cfg.font_size_px * 2.0);
-            }
-            Block::Table { id: _, rows } => {
-                let cell_fs = (self.cfg.font_size_px * 0.88).max(8.0);
-                let pad_x = (cell_fs * 0.45).max(4.0);
-                let pad_y = (cell_fs * 0.35).max(4.0);
-                let border = self.subtle_ink(0x36);
-                let header_bg = self.tint_bg();
-
-                let mut char_cursor = 0u32;
-                for row in rows {
-                    let mut row_text = String::new();
-                    for (ci, cell) in row.cells.iter().enumerate() {
-                        if ci > 0 {
-                            row_text.push_str("  |  ");
-                        }
-                        row_text.push_str(&cell.plain_text());
-                    }
-                    let style = RunStyle {
-                        font_size_px: cell_fs,
-                        bold: row.is_header,
-                        italic: false,
-                        underline: false,
-                        strike: false,
-                        is_link: false,
-                        color_argb: self.cfg.ink_argb,
-                        font_family: "sans-serif".to_string(),
-                        baseline_shift_px: 0.0,
-                    };
-                    let mut chars = Vec::with_capacity(row_text.chars().count());
-                    for ch in row_text.chars() {
-                        let width = estimate_char_width(ch, &style);
-                        chars.push(StyledChar {
-                            ch,
-                            block_index,
-                            char_offset: char_cursor,
-                            style: style.clone(),
-                            width,
-                            link_href: String::new(),
-                            is_footnote: false,
-                            is_synthetic: false,
-                        });
-                        char_cursor += 1;
-                    }
-                    char_cursor += 1; // logical row separator
-
-                    let inner_w = (self.content_width() - pad_x * 2.0).max(24.0);
-                    let line_mult = (self.cfg.line_height_mult * 0.90).max(1.15);
-                    let lines = wrap_styled_chars(
-                        &chars,
-                        inner_w,
-                        0.0,
-                        cell_fs,
-                        line_mult,
-                        TextAlign::Start,
-                    );
-                    let text_h: f32 = if lines.is_empty() {
-                        cell_fs * line_mult
-                    } else {
-                        lines.iter().map(|l| l.line_height).sum()
-                    };
-                    let row_h = text_h + pad_y * 2.0;
-                    self.ensure_space(row_h);
-
+                    self.ensure_space(box_h);
                     let start_y = self.cursor_y;
-                    self.cur.decor_rects.push(DecorativeRect {
+                    let pad = (self.cfg.font_size_px * 0.35).max(4.0).min(box_h * 0.15);
+                    let frame_rect = DecorativeRect {
                         x: self.content_left(),
                         y: start_y,
                         w: self.content_width(),
-                        h: row_h,
-                        rx: 0.0,
-                        fill_argb: if row.is_header { header_bg } else { 0 },
-                        stroke_argb: border,
-                        stroke_width: 1.0,
+                        h: box_h,
+                        rx: 6.0,
+                        fill_argb: if *display { self.tint_bg() } else { 0 },
+                        stroke_argb: if *display { self.subtle_ink(0x28) } else { 0 },
+                        stroke_width: if *display { 0.75 } else { 0.0 },
+                    };
+                    let fallback_segments = self.layout_placeholder_segments(&label, start_y, box_h);
+                    self.cur.media_items.push(MediaItem {
+                        x: self.content_left() + pad,
+                        y: start_y + pad,
+                        w: (self.content_width() - pad * 2.0).max(16.0),
+                        h: (box_h - pad * 2.0).max(12.0),
+                        frame_rect,
+                        draw_frame_always: *display,
+                        kind: MediaKind::Math {
+                            source: source.clone(),
+                            format: *format,
+                            display: *display,
+                            font_size_px: math_fs,
+                            fallback_segments,
+                        },
                     });
-                    self.cursor_y = start_y + pad_y;
-                    for line in &lines {
-                        self.commit_line(line, self.content_left() + pad_x, inner_w);
-                    }
-                    self.cursor_y = start_y + row_h;
+                    self.cursor_y = start_y + box_h;
                     self.cur.has_content = true;
+                    self.add_gap(self.cfg.paragraph_gap_px);
                 }
-                self.add_gap(self.cfg.paragraph_gap_px);
+            }
+            Block::Table { id: _, rows } => {
+                self.layout_table(block_index, rows);
             }
             Block::Footnote {
                 id: _,
@@ -1170,6 +1271,278 @@ impl PageBuilder {
                 );
                 self.add_gap(self.cfg.paragraph_gap_px * 0.5);
             }
+        }
+    }
+
+    fn layout_placeholder_segments(
+        &self,
+        label: &str,
+        box_y: f32,
+        box_h: f32,
+    ) -> Vec<StyledSegment> {
+        let fs = (self.cfg.font_size_px * 0.88).max(8.0);
+        let pad_x = (fs * 0.65).max(6.0);
+        let pad_y = (fs * 0.55).max(6.0);
+        let inner_w = (self.content_width() - pad_x * 2.0).max(24.0);
+        let style = RunStyle {
+            font_size_px: fs,
+            bold: false,
+            italic: true,
+            underline: false,
+            strike: false,
+            is_link: false,
+            color_argb: self.subtle_ink(0xBB),
+            font_family: "sans-serif".to_string(),
+            baseline_shift_px: 0.0,
+        };
+        let mut chars = Vec::with_capacity(label.chars().count());
+        for (offset, ch) in label.chars().enumerate() {
+            let width = estimate_char_width(ch, &style);
+            chars.push(StyledChar {
+                ch,
+                block_index: 0,
+                char_offset: offset as u32,
+                style: style.clone(),
+                width,
+                link_href: String::new(),
+                is_footnote: false,
+                is_synthetic: true,
+            });
+        }
+        let line_mult = (self.cfg.line_height_mult * 0.90).max(1.2);
+        let lines = wrap_styled_chars(&chars, inner_w, 0.0, fs, line_mult, TextAlign::Center);
+        let text_h: f32 = if lines.is_empty() {
+            fs * line_mult
+        } else {
+            lines.iter().map(|l| l.line_height).sum()
+        };
+        let mut y = box_y + ((box_h - text_h) * 0.5).max(pad_y * 0.5);
+        let mut segs = Vec::new();
+        for line in &lines {
+            if y + line.line_height > box_y + box_h {
+                break;
+            }
+            let baseline_y = compute_baseline_y(y, line.line_height, line.max_font_size);
+            let align_shift = ((inner_w - line.left_offset - line.width) * 0.5).max(0.0);
+            let text: String = line.chars.iter().map(|c| c.ch).collect();
+            if !text.is_empty() {
+                segs.push(StyledSegment {
+                    text,
+                    x: self.content_left() + pad_x + line.left_offset + align_shift,
+                    baseline_y,
+                    width: line.width,
+                    style: style.clone(),
+                });
+            }
+            y += line.line_height;
+        }
+        segs
+    }
+
+    fn layout_table(&mut self, block_index: u32, rows: &[TableRow]) {
+        let grid = resolve_table_grid(rows);
+        if grid.num_rows == 0 || grid.num_cols == 0 {
+            return;
+        }
+        let cell_fs = (self.cfg.font_size_px * 0.88).max(8.0);
+        let pad_x = (cell_fs * 0.45).max(4.0);
+        let pad_y = (cell_fs * 0.35).max(4.0);
+        let line_mult = (self.cfg.line_height_mult * 0.90).max(1.15);
+        let border = self.subtle_ink(0x3A);
+        let header_bg = if self.cfg.is_dark { 0x26FFFFFF } else { 0x14000000 };
+        let table_left = self.content_left();
+        let table_w = self.content_width();
+
+        let col_x = compute_table_col_x(&grid, rows, table_w, cell_fs, pad_x);
+        let row_h = compute_table_row_heights(&grid, rows, &col_x, cell_fs, pad_x, pad_y, line_mult);
+        let bands = compute_table_bands(&grid);
+        let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+
+        let mut char_offsets: Vec<u32> = Vec::with_capacity(grid.cells.len());
+        let mut cursor = 0u32;
+        for pc in &grid.cells {
+            char_offsets.push(cursor);
+            let txt = rows[pc.row].cells[pc.cell_idx].plain_text();
+            cursor = cursor.saturating_add(txt.chars().count() as u32 + 1);
+        }
+
+        for (b_start, b_end) in bands {
+            let band_h: f32 = row_h[b_start..b_end].iter().sum();
+            if band_h <= max_page_h {
+                self.ensure_space(band_h);
+                let slice_top = self.cursor_y;
+                self.emit_table_slice(
+                    block_index,
+                    &grid,
+                    rows,
+                    &col_x,
+                    &row_h,
+                    &char_offsets,
+                    b_start,
+                    b_end,
+                    table_left,
+                    slice_top,
+                    cell_fs,
+                    pad_x,
+                    pad_y,
+                    line_mult,
+                    border,
+                    header_bg,
+                );
+                self.cursor_y = slice_top + band_h;
+                self.cur.has_content = true;
+            } else {
+                let mut cur_r = b_start;
+                while cur_r < b_end {
+                    self.ensure_space(row_h[cur_r]);
+                    let slice_top = self.cursor_y;
+                    let avail = (self.content_bottom() - slice_top).max(0.0);
+                    let mut slice_end = cur_r;
+                    let mut slice_h = 0.0f32;
+                    while slice_end < b_end {
+                        let rh = row_h[slice_end];
+                        if slice_end > cur_r && slice_h + rh > avail {
+                            break;
+                        }
+                        slice_h += rh;
+                        slice_end += 1;
+                    }
+                    self.emit_table_slice(
+                        block_index,
+                        &grid,
+                        rows,
+                        &col_x,
+                        &row_h,
+                        &char_offsets,
+                        cur_r,
+                        slice_end,
+                        table_left,
+                        slice_top,
+                        cell_fs,
+                        pad_x,
+                        pad_y,
+                        line_mult,
+                        border,
+                        header_bg,
+                    );
+                    self.cursor_y = slice_top + slice_h;
+                    self.cur.has_content = true;
+                    cur_r = slice_end;
+                    if cur_r < b_end {
+                        self.new_page();
+                    }
+                }
+            }
+        }
+        self.add_gap(self.cfg.paragraph_gap_px);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn emit_table_slice(
+        &mut self,
+        block_index: u32,
+        grid: &TableGrid,
+        rows: &[TableRow],
+        col_x: &[f32],
+        row_h: &[f32],
+        char_offsets: &[u32],
+        slice_start: usize,
+        slice_end: usize,
+        table_left: f32,
+        slice_top: f32,
+        cell_fs: f32,
+        pad_x: f32,
+        pad_y: f32,
+        line_mult: f32,
+        border: u32,
+        header_bg: u32,
+    ) {
+        let mut row_y = Vec::with_capacity(slice_end - slice_start + 1);
+        let mut acc = slice_top;
+        row_y.push(acc);
+        for &rh in &row_h[slice_start..slice_end] {
+            acc += rh;
+            row_y.push(acc);
+        }
+
+        for (idx, pc) in grid.cells.iter().enumerate() {
+            let cell_r_end = pc.row + pc.row_span;
+            if cell_r_end <= slice_start || pc.row >= slice_end {
+                continue;
+            }
+            let vis_start = pc.row.max(slice_start);
+            let vis_end = cell_r_end.min(slice_end);
+            let cell_x = table_left + col_x[pc.col];
+            let cell_w = (col_x[pc.col + pc.col_span] - col_x[pc.col]).max(1.0);
+            let cell_y = row_y[vis_start - slice_start];
+            let cell_h = (row_y[vis_end - slice_start] - cell_y).max(1.0);
+
+            self.cur.decor_rects.push(DecorativeRect {
+                x: cell_x,
+                y: cell_y,
+                w: cell_w,
+                h: cell_h,
+                rx: 0.0,
+                fill_argb: if pc.is_header { header_bg } else { 0 },
+                stroke_argb: border,
+                stroke_width: 0.75,
+            });
+
+            // Draw cell text only on the slice where the cell begins (prevents duplicate text on split rowSpans).
+            if pc.row < slice_start {
+                continue;
+            }
+            let cell = &rows[pc.row].cells[pc.cell_idx];
+            let text = cell.plain_text();
+            if text.is_empty() {
+                continue;
+            }
+            let style = RunStyle {
+                font_size_px: cell_fs,
+                bold: pc.is_header,
+                italic: false,
+                underline: false,
+                strike: false,
+                is_link: false,
+                color_argb: self.cfg.ink_argb,
+                font_family: "sans-serif".to_string(),
+                baseline_shift_px: 0.0,
+            };
+            let base_offset = char_offsets[idx];
+            let mut chars = Vec::with_capacity(text.chars().count());
+            for (i, ch) in text.chars().enumerate() {
+                let width = estimate_char_width(ch, &style);
+                chars.push(StyledChar {
+                    ch,
+                    block_index,
+                    char_offset: base_offset.saturating_add(i as u32),
+                    style: style.clone(),
+                    width,
+                    link_href: String::new(),
+                    is_footnote: false,
+                    is_synthetic: false,
+                });
+            }
+            let inner_w = (cell_w - pad_x * 2.0).max(16.0);
+            let align = match pc.align {
+                TextAlign::Inherit => TextAlign::Start,
+                other => other,
+            };
+            let lines = wrap_styled_chars(&chars, inner_w, 0.0, cell_fs, line_mult, align);
+            let text_h: f32 = if lines.is_empty() {
+                cell_fs * line_mult
+            } else {
+                lines.iter().map(|l| l.line_height).sum()
+            };
+            let saved_y = self.cursor_y;
+            self.cursor_y = cell_y + ((cell_h - text_h) * 0.5).max(pad_y * 0.5);
+            for line in &lines {
+                if self.cursor_y + line.line_height > cell_y + cell_h + 0.5 {
+                    break;
+                }
+                self.commit_line(line, cell_x + pad_x, inner_w);
+            }
+            self.cursor_y = saved_y;
         }
     }
 
@@ -1780,44 +2153,15 @@ fn is_kinsoku_no_end(ch: char) -> bool {
 }
 
 fn estimate_char_width_fast(ch: char, font_size_px: f32, is_mono: bool, bold: bool) -> f32 {
-    if ch == '\n' {
-        return 0.0;
-    }
-    if is_cjk_char(ch) {
-        return font_size_px * 1.00;
-    }
-    if is_mono {
-        return if ch == '\t' {
-            font_size_px * 2.40
-        } else {
-            font_size_px * 0.60
-        };
-    }
-    let factor = if ch == ' ' {
-        0.27
-    } else if ch == '\t' {
-        1.08
-    } else if matches!(
+    super::font_metrics::measure_char_advance(
         ch,
-        'i' | 'l' | 'j' | 'I' | '!' | '|' | '.' | ',' | ':' | ';' | '\'' | '`'
-    ) {
-        0.30
-    } else if matches!(
-        ch,
-        'f' | 'r' | 't' | '(' | ')' | '[' | ']' | '{' | '}' | '/' | '\\' | '-'
-    ) {
-        0.36
-    } else if matches!(ch, 'm' | 'w' | 'M' | 'W' | '@' | '%' | '—' | '–' | '…') {
-        0.84
-    } else if ch.is_ascii_uppercase() {
-        0.66
-    } else if ch.is_ascii_digit() || ch.is_ascii_lowercase() {
-        0.54
-    } else {
-        0.62
-    };
-    let bold_mult = if bold { 1.04 } else { 1.0 };
-    font_size_px * factor * bold_mult
+        font_size_px,
+        super::font_metrics::FontStyleKey {
+            bold,
+            italic: false,
+            monospace: is_mono,
+        },
+    )
 }
 
 fn estimate_char_width(ch: char, style: &RunStyle) -> f32 {
@@ -2229,44 +2573,6 @@ impl PageCounter {
         }
     }
 
-    fn count_placeholder_box(&mut self, label: &str, min_h: f32) {
-        let fs = (self.cfg.font_size_px * 0.88).max(8.0);
-        let pad_x = (fs * 0.65).max(6.0);
-        let pad_y = (fs * 0.55).max(6.0);
-        let inner_w = (self.content_width() - pad_x * 2.0).max(24.0);
-        self.char_buf.clear();
-        for ch in label.chars() {
-            self.char_buf.push(CountChar {
-                ch,
-                font_size_px: fs,
-                width: estimate_char_width_fast(ch, fs, false, false),
-            });
-        }
-        let line_mult = (self.cfg.line_height_mult * 0.90).max(1.2);
-        wrap_count_chars(
-            &self.char_buf,
-            inner_w,
-            0.0,
-            fs,
-            line_mult,
-            &mut self.cur_line_buf,
-            &mut self.line_heights,
-        );
-        let text_h: f32 = if self.line_heights.is_empty() {
-            fs * line_mult
-        } else {
-            self.line_heights.iter().sum()
-        };
-        let box_h = (text_h + pad_y * 2.0)
-            .max(min_h)
-            .min((self.content_bottom() - self.cfg.pad_top_px).max(32.0));
-
-        self.ensure_space(box_h);
-        self.cursor_y += box_h;
-        self.has_content = true;
-        self.add_gap(self.cfg.paragraph_gap_px);
-    }
-
     fn count_block(&mut self, block: &Block) {
         match block {
             Block::Heading {
@@ -2447,111 +2753,118 @@ impl PageCounter {
                 width_px,
                 height_px,
             } => {
-                let label = if !caption.trim().is_empty() {
-                    format!("[Image] {}", caption.trim())
-                } else if !alt.trim().is_empty() {
-                    format!("[Image] {}", alt.trim())
-                } else if !resource_path.trim().is_empty() {
-                    format!("[Image] {}", resource_path.trim())
-                } else {
-                    "[Image]".to_string()
-                };
-                let min_box_h = if *width_px > 0 && *height_px > 0 {
-                    let ratio = (*height_px as f32 / *width_px as f32).clamp(0.2, 1.5);
-                    (self.content_width() * ratio).min(self.cfg.font_size_px * 4.5)
-                } else {
-                    self.cfg.font_size_px * 2.4
-                };
-                self.count_placeholder_box(&label, min_box_h);
+                let label = image_placeholder_label(resource_path, alt, caption);
+                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let box_h = image_box_height(
+                    &self.cfg,
+                    self.content_width(),
+                    max_page_h,
+                    *width_px,
+                    *height_px,
+                    &label,
+                );
+                self.ensure_space(box_h);
+                self.cursor_y += box_h;
+                self.has_content = true;
+                self.add_gap(self.cfg.paragraph_gap_px);
             }
             Block::Svg {
                 id: _,
-                svg_xml: _,
+                svg_xml,
                 width_px,
                 height_px,
                 alt,
             } => {
-                let label = if !alt.trim().is_empty() {
-                    format!("[SVG] {}", alt.trim())
-                } else {
-                    "[SVG Graphic]".to_string()
-                };
-                let min_box_h = if *width_px > 0 && *height_px > 0 {
-                    let ratio = (*height_px as f32 / *width_px as f32).clamp(0.2, 1.2);
-                    (self.content_width() * ratio).min(self.cfg.font_size_px * 4.0)
-                } else {
-                    self.cfg.font_size_px * 2.2
-                };
-                self.count_placeholder_box(&label, min_box_h);
+                let label = svg_placeholder_label(alt);
+                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let (_sanitized, box_h) = svg_box_plan(
+                    &self.cfg,
+                    self.content_width(),
+                    max_page_h,
+                    svg_xml,
+                    *width_px,
+                    *height_px,
+                    &label,
+                );
+                self.ensure_space(box_h);
+                self.cursor_y += box_h;
+                self.has_content = true;
+                self.add_gap(self.cfg.paragraph_gap_px);
             }
             Block::Math {
                 id: _,
                 source,
                 format,
-                display: _,
+                display,
             } => {
-                let tag = match format {
-                    MathFormat::MathMl => "[MathML]",
-                    MathFormat::Latex => "[Math]",
-                };
-                let trimmed = source.trim();
-                let label = if trimmed.is_empty() {
-                    tag.to_string()
-                } else {
-                    format!("{tag} {trimmed}")
-                };
-                self.count_placeholder_box(&label, self.cfg.font_size_px * 2.0);
+                let label = math_placeholder_label(source, *format);
+                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let (box_h, _math_fs) = math_box_plan(
+                    &self.cfg,
+                    self.content_width(),
+                    max_page_h,
+                    source,
+                    *format,
+                    *display,
+                    &label,
+                );
+                self.ensure_space(box_h);
+                self.cursor_y += box_h;
+                self.has_content = true;
+                self.add_gap(self.cfg.paragraph_gap_px);
             }
             Block::Table { id: _, rows } => {
+                let grid = resolve_table_grid(rows);
+                if grid.num_rows == 0 || grid.num_cols == 0 {
+                    return;
+                }
                 let cell_fs = (self.cfg.font_size_px * 0.88).max(8.0);
                 let pad_x = (cell_fs * 0.45).max(4.0);
                 let pad_y = (cell_fs * 0.35).max(4.0);
-                let inner_w = (self.content_width() - pad_x * 2.0).max(24.0);
                 let line_mult = (self.cfg.line_height_mult * 0.90).max(1.15);
+                let col_x = compute_table_col_x(&grid, rows, self.content_width(), cell_fs, pad_x);
+                let row_h = compute_table_row_heights(
+                    &grid,
+                    rows,
+                    &col_x,
+                    cell_fs,
+                    pad_x,
+                    pad_y,
+                    line_mult,
+                );
+                let bands = compute_table_bands(&grid);
+                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
 
-                for row in rows {
-                    self.char_buf.clear();
-                    let bold = row.is_header;
-                    for (ci, cell) in row.cells.iter().enumerate() {
-                        if ci > 0 {
-                            for sep in "  |  ".chars() {
-                                self.char_buf.push(CountChar {
-                                    ch: sep,
-                                    font_size_px: cell_fs,
-                                    width: estimate_char_width_fast(sep, cell_fs, false, bold),
-                                });
+                for (b_start, b_end) in bands {
+                    let band_h: f32 = row_h[b_start..b_end].iter().sum();
+                    if band_h <= max_page_h {
+                        self.ensure_space(band_h);
+                        self.cursor_y += band_h;
+                        self.has_content = true;
+                    } else {
+                        let mut cur_r = b_start;
+                        while cur_r < b_end {
+                            self.ensure_space(row_h[cur_r]);
+                            let slice_top = self.cursor_y;
+                            let avail = (self.content_bottom() - slice_top).max(0.0);
+                            let mut slice_end = cur_r;
+                            let mut slice_h = 0.0f32;
+                            while slice_end < b_end {
+                                let rh = row_h[slice_end];
+                                if slice_end > cur_r && slice_h + rh > avail {
+                                    break;
+                                }
+                                slice_h += rh;
+                                slice_end += 1;
+                            }
+                            self.cursor_y = slice_top + slice_h;
+                            self.has_content = true;
+                            cur_r = slice_end;
+                            if cur_r < b_end {
+                                self.new_page();
                             }
                         }
-                        let mut cell_text = String::new();
-                        for inl in &cell.inlines {
-                            inl.plain_text_into(&mut cell_text);
-                        }
-                        for ch in cell_text.chars() {
-                            self.char_buf.push(CountChar {
-                                ch,
-                                font_size_px: cell_fs,
-                                width: estimate_char_width_fast(ch, cell_fs, false, bold),
-                            });
-                        }
                     }
-                    wrap_count_chars(
-                        &self.char_buf,
-                        inner_w,
-                        0.0,
-                        cell_fs,
-                        line_mult,
-                        &mut self.cur_line_buf,
-                        &mut self.line_heights,
-                    );
-                    let text_h: f32 = if self.line_heights.is_empty() {
-                        cell_fs * line_mult
-                    } else {
-                        self.line_heights.iter().sum()
-                    };
-                    let row_h = text_h + pad_y * 2.0;
-                    self.ensure_space(row_h);
-                    self.cursor_y += row_h;
-                    self.has_content = true;
                 }
                 self.add_gap(self.cfg.paragraph_gap_px);
             }
@@ -2725,8 +3038,596 @@ fn wrap_styled_chars(
 }
 
 // ---------------------------------------------------------------------------
+// Shared media & table geometry helpers (exact parity: PageBuilder & PageCounter)
+// ---------------------------------------------------------------------------
+
+fn image_placeholder_label(resource_path: &str, alt: &str, caption: &str) -> String {
+    if !caption.trim().is_empty() {
+        format!("[Image] {}", caption.trim())
+    } else if !alt.trim().is_empty() {
+        format!("[Image] {}", alt.trim())
+    } else if !resource_path.trim().is_empty() {
+        format!("[Image] {}", resource_path.trim())
+    } else {
+        "[Image]".to_string()
+    }
+}
+
+fn svg_placeholder_label(alt: &str) -> String {
+    if !alt.trim().is_empty() {
+        format!("[SVG] {}", alt.trim())
+    } else {
+        "[SVG Graphic]".to_string()
+    }
+}
+
+fn math_placeholder_label(source: &str, format: MathFormat) -> String {
+    let tag = match format {
+        MathFormat::MathMl => "[MathML]",
+        MathFormat::Latex => "[Math]",
+    };
+    let trimmed = source.trim();
+    if trimmed.is_empty() {
+        tag.to_string()
+    } else {
+        format!("{tag} {trimmed}")
+    }
+}
+
+fn placeholder_box_natural_height(cfg: &PageViewportConfig, content_w: f32, label: &str) -> f32 {
+    let fs = (cfg.font_size_px * 0.88).max(8.0);
+    let pad_x = (fs * 0.65).max(6.0);
+    let pad_y = (fs * 0.55).max(6.0);
+    let inner_w = (content_w - pad_x * 2.0).max(24.0);
+    let line_mult = (cfg.line_height_mult * 0.90).max(1.2);
+    let chars: Vec<CountChar> = label
+        .chars()
+        .map(|ch| CountChar {
+            ch,
+            font_size_px: fs,
+            width: estimate_char_width_fast(ch, fs, false, false),
+        })
+        .collect();
+    let mut cur_line = Vec::new();
+    let mut line_heights = Vec::new();
+    wrap_count_chars(&chars, inner_w, 0.0, fs, line_mult, &mut cur_line, &mut line_heights);
+    let text_h: f32 = if line_heights.is_empty() {
+        fs * line_mult
+    } else {
+        line_heights.iter().sum()
+    };
+    text_h + pad_y * 2.0
+}
+
+fn image_box_height(
+    cfg: &PageViewportConfig,
+    content_w: f32,
+    max_page_h: f32,
+    width_px: u32,
+    height_px: u32,
+    label: &str,
+) -> f32 {
+    let label_h = placeholder_box_natural_height(cfg, content_w, label);
+    let max_media_h = (max_page_h * 0.55).max(cfg.font_size_px * 2.4);
+    let min_h = if width_px > 0 && height_px > 0 {
+        let ratio = (height_px as f32 / width_px as f32).clamp(0.2, 1.5);
+        (content_w * ratio).min(max_media_h).max(cfg.font_size_px * 2.4)
+    } else {
+        cfg.font_size_px * 2.4
+    };
+    label_h.max(min_h).min(max_page_h)
+}
+
+fn svg_box_plan(
+    cfg: &PageViewportConfig,
+    content_w: f32,
+    max_page_h: f32,
+    svg_xml: &str,
+    width_px: u32,
+    height_px: u32,
+    label: &str,
+) -> (Option<(String, f32, f32)>, f32) {
+    if let Some((clean, nat_w, nat_h)) = media_embed::sanitize_embedded_svg(svg_xml) {
+        let ratio = (nat_h / nat_w).clamp(0.15, 2.0);
+        let max_media_h = (max_page_h * 0.55).max(cfg.font_size_px * 2.2);
+        let target_w = content_w.min((nat_w * 2.5).max(cfg.font_size_px * 3.0));
+        let fit_h = (target_w * ratio)
+            .min(max_media_h)
+            .max(cfg.font_size_px * 1.5)
+            .min(max_page_h);
+        (Some((clean, nat_w, nat_h)), fit_h)
+    } else {
+        let label_h = placeholder_box_natural_height(cfg, content_w, label);
+        let min_h = if width_px > 0 && height_px > 0 {
+            let ratio = (height_px as f32 / width_px as f32).clamp(0.2, 1.2);
+            (content_w * ratio).min(cfg.font_size_px * 4.0)
+        } else {
+            cfg.font_size_px * 2.2
+        };
+        (None, label_h.max(min_h).min(max_page_h))
+    }
+}
+
+fn math_has_tall_construct(source: &str) -> bool {
+    const TALL_TOKENS: &[&str] = &[
+        "\\frac",
+        "\\dfrac",
+        "\\tfrac",
+        "\\cfrac",
+        "\\sum",
+        "\\prod",
+        "\\int",
+        "\\lim",
+        "\\begin",
+        "\\sqrt",
+        "<mfrac",
+        "<mtable",
+        "<munderover",
+        "<mover",
+        "<munder",
+        "<msqrt",
+    ];
+    TALL_TOKENS.iter().any(|t| source.contains(t))
+}
+
+fn math_box_plan(
+    cfg: &PageViewportConfig,
+    content_w: f32,
+    max_page_h: f32,
+    source: &str,
+    _format: MathFormat,
+    display: bool,
+    label: &str,
+) -> (f32, f32) {
+    let math_fs = (cfg.font_size_px * if display { 1.15 } else { 1.0 }).clamp(12.0, 96.0);
+    let label_h = placeholder_box_natural_height(cfg, content_w, label);
+    let trimmed = source.trim();
+    if trimmed.is_empty() {
+        return (label_h.max(cfg.font_size_px * 2.0).min(max_page_h), math_fs);
+    }
+    let tall = math_has_tall_construct(trimmed);
+    let est_h = match (display, tall) {
+        (true, true) => math_fs * 3.6,
+        (true, false) => math_fs * 2.5,
+        (false, true) => math_fs * 2.6,
+        (false, false) => math_fs * 1.9,
+    };
+    (est_h.max(label_h).min(max_page_h), math_fs)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PlacedTableCell {
+    row: usize,
+    col: usize,
+    col_span: usize,
+    row_span: usize,
+    is_header: bool,
+    align: TextAlign,
+    cell_idx: usize,
+}
+
+struct TableGrid {
+    num_rows: usize,
+    num_cols: usize,
+    cells: Vec<PlacedTableCell>,
+}
+
+fn resolve_table_grid(rows: &[TableRow]) -> TableGrid {
+    const MAX_SPAN: usize = 64;
+    let num_rows = rows.len();
+    if num_rows == 0 {
+        return TableGrid {
+            num_rows: 0,
+            num_cols: 0,
+            cells: Vec::new(),
+        };
+    }
+
+    let mut occupied: Vec<Vec<bool>> = (0..num_rows).map(|_| Vec::new()).collect();
+    let mut cells = Vec::new();
+    let mut num_cols = 0usize;
+
+    for (r, row) in rows.iter().enumerate() {
+        let mut c = 0usize;
+        for (cell_idx, cell) in row.cells.iter().enumerate() {
+            while c < occupied[r].len() && occupied[r][c] {
+                c += 1;
+            }
+            let col_span = (cell.col_span.max(1) as usize).min(MAX_SPAN);
+            let row_span = (cell.row_span.max(1) as usize).min(num_rows - r).min(MAX_SPAN);
+
+            // Prevent overflowing into an already-occupied cell on the same row.
+            let mut effective_col_span = 0usize;
+            for offset in 0..col_span {
+                let cc = c + offset;
+                if cc < occupied[r].len() && occupied[r][cc] {
+                    break;
+                }
+                effective_col_span += 1;
+            }
+            let effective_col_span = effective_col_span.max(1);
+
+            for occ_row in occupied.iter_mut().skip(r).take(row_span) {
+                let needed = c + effective_col_span;
+                if occ_row.len() < needed {
+                    occ_row.resize(needed, false);
+                }
+                for slot in occ_row.iter_mut().skip(c).take(effective_col_span) {
+                    *slot = true;
+                }
+            }
+
+            cells.push(PlacedTableCell {
+                row: r,
+                col: c,
+                col_span: effective_col_span,
+                row_span,
+                is_header: row.is_header,
+                align: cell.align,
+                cell_idx,
+            });
+            c += effective_col_span;
+            num_cols = num_cols.max(c);
+        }
+    }
+
+    TableGrid {
+        num_rows,
+        num_cols,
+        cells,
+    }
+}
+
+fn compute_table_col_x(
+    grid: &TableGrid,
+    rows: &[TableRow],
+    table_w: f32,
+    cell_fs: f32,
+    pad_x: f32,
+) -> Vec<f32> {
+    let n = grid.num_cols;
+    let mut col_x = vec![0.0f32; n + 1];
+    if n == 0 {
+        return col_x;
+    }
+
+    let min_col_w = (cell_fs * 2.2).max(pad_x * 2.0 + cell_fs);
+    let mut preferred = vec![min_col_w; n];
+
+    // Pass 1: single-column cells determine natural preferred column widths.
+    for pc in &grid.cells {
+        if pc.col_span != 1 {
+            continue;
+        }
+        let text = rows[pc.row].cells[pc.cell_idx].plain_text();
+        let text_w: f32 = text
+            .chars()
+            .map(|ch| estimate_char_width_fast(ch, cell_fs, false, pc.is_header))
+            .sum();
+        let nat = (text_w + pad_x * 2.0).clamp(min_col_w, table_w * 2.0);
+        preferred[pc.col] = preferred[pc.col].max(nat);
+    }
+
+    // Pass 2: distribute extra demand from multi-column spanned cells evenly.
+    for pc in &grid.cells {
+        if pc.col_span <= 1 {
+            continue;
+        }
+        let text = rows[pc.row].cells[pc.cell_idx].plain_text();
+        let text_w: f32 = text
+            .chars()
+            .map(|ch| estimate_char_width_fast(ch, cell_fs, false, pc.is_header))
+            .sum();
+        let nat = (text_w + pad_x * 2.0).clamp(min_col_w, table_w * 2.0);
+        let span_sum: f32 = preferred[pc.col..pc.col + pc.col_span].iter().sum();
+        if nat > span_sum {
+            let extra = (nat - span_sum) / pc.col_span as f32;
+            for w in &mut preferred[pc.col..pc.col + pc.col_span] {
+                *w += extra;
+            }
+        }
+    }
+
+    let total_min = min_col_w * n as f32;
+    let pref_sum: f32 = preferred.iter().sum();
+    let widths: Vec<f32> = if total_min >= table_w || pref_sum <= 0.0 {
+        vec![table_w / n as f32; n]
+    } else if pref_sum <= table_w {
+        let extra = table_w - pref_sum;
+        preferred
+            .iter()
+            .map(|&p| p + extra * (p / pref_sum))
+            .collect()
+    } else {
+        let excess_sum: f32 = preferred.iter().map(|&p| (p - min_col_w).max(0.0)).sum();
+        let avail_excess = (table_w - total_min).max(0.0);
+        if excess_sum > 0.0 {
+            preferred
+                .iter()
+                .map(|&p| min_col_w + avail_excess * ((p - min_col_w).max(0.0) / excess_sum))
+                .collect()
+        } else {
+            vec![table_w / n as f32; n]
+        }
+    };
+
+    for (i, w) in widths.into_iter().enumerate() {
+        col_x[i + 1] = col_x[i] + w;
+    }
+    // Snap exact right edge to avoid float drift.
+    col_x[n] = table_w;
+    col_x
+}
+
+fn compute_table_row_heights(
+    grid: &TableGrid,
+    rows: &[TableRow],
+    col_x: &[f32],
+    cell_fs: f32,
+    pad_x: f32,
+    pad_y: f32,
+    line_mult: f32,
+) -> Vec<f32> {
+    let min_row_h = cell_fs * line_mult + pad_y * 2.0;
+    let mut row_h = vec![min_row_h; grid.num_rows];
+    let mut char_buf = Vec::new();
+    let mut cur_line = Vec::new();
+    let mut line_heights = Vec::new();
+
+    let mut cell_needed = Vec::with_capacity(grid.cells.len());
+    for pc in &grid.cells {
+        let text = rows[pc.row].cells[pc.cell_idx].plain_text();
+        let cell_w = (col_x[pc.col + pc.col_span] - col_x[pc.col]).max(1.0);
+        let inner_w = (cell_w - pad_x * 2.0).max(16.0);
+        char_buf.clear();
+        for ch in text.chars() {
+            char_buf.push(CountChar {
+                ch,
+                font_size_px: cell_fs,
+                width: estimate_char_width_fast(ch, cell_fs, false, pc.is_header),
+            });
+        }
+        wrap_count_chars(
+            &char_buf,
+            inner_w,
+            0.0,
+            cell_fs,
+            line_mult,
+            &mut cur_line,
+            &mut line_heights,
+        );
+        let text_h: f32 = if line_heights.is_empty() {
+            cell_fs * line_mult
+        } else {
+            line_heights.iter().sum()
+        };
+        cell_needed.push(text_h + pad_y * 2.0);
+    }
+
+    // Pass 1: single-row cells.
+    for (pc, &needed) in grid.cells.iter().zip(&cell_needed) {
+        if pc.row_span == 1 {
+            row_h[pc.row] = row_h[pc.row].max(needed);
+        }
+    }
+
+    // Pass 2: multi-row spanned cells distribute any height deficit across spanned rows.
+    for (pc, &needed) in grid.cells.iter().zip(&cell_needed) {
+        if pc.row_span > 1 {
+            let span_h: f32 = row_h[pc.row..pc.row + pc.row_span].iter().sum();
+            if needed > span_h {
+                let extra = (needed - span_h) / pc.row_span as f32;
+                for h in &mut row_h[pc.row..pc.row + pc.row_span] {
+                    *h += extra;
+                }
+            }
+        }
+    }
+
+    row_h
+}
+
+/// Groups table rows into minimal contiguous `(start, end_exclusive)` bands that never bisect
+/// a `row_span > 1` cell when a band fits within a single page.
+fn compute_table_bands(grid: &TableGrid) -> Vec<(usize, usize)> {
+    let mut bands = Vec::new();
+    let mut start = 0usize;
+    while start < grid.num_rows {
+        let mut end = start + 1;
+        loop {
+            let mut next_end = end;
+            for pc in &grid.cells {
+                if pc.row >= start && pc.row < end {
+                    next_end = next_end.max(pc.row + pc.row_span);
+                }
+            }
+            if next_end == end {
+                break;
+            }
+            end = next_end.min(grid.num_rows);
+        }
+        bands.push((start, end));
+        start = end;
+    }
+    bands
+}
+
+// ---------------------------------------------------------------------------
 // SVG serialization & direct rasterization
 // ---------------------------------------------------------------------------
+
+enum ResolvedMedia {
+    EmbeddedSvg(String),
+    RasterComposite {
+        pixmap: Pixmap,
+        draw_x: f32,
+        draw_y: f32,
+        scale: f32,
+    },
+    Fallback,
+}
+
+fn fit_aspect_rect(
+    box_x: f32,
+    box_y: f32,
+    box_w: f32,
+    box_h: f32,
+    nat_w: f32,
+    nat_h: f32,
+    max_upscale: f32,
+) -> (f32, f32, f32) {
+    if nat_w <= 0.0 || nat_h <= 0.0 || box_w <= 0.0 || box_h <= 0.0 {
+        return (box_x, box_y, 1.0);
+    }
+    let scale = (box_w / nat_w)
+        .min(box_h / nat_h)
+        .min(max_upscale)
+        .max(0.01);
+    let draw_w = nat_w * scale;
+    let draw_h = nat_h * scale;
+    let draw_x = box_x + (box_w - draw_w) * 0.5;
+    let draw_y = box_y + (box_h - draw_h) * 0.5;
+    (draw_x, draw_y, scale)
+}
+
+fn lookup_image_blob<'a>(
+    images: &'a HashMap<String, PageImageBlob>,
+    resource_path: &str,
+) -> Option<&'a PageImageBlob> {
+    if let Some(blob) = images.get(resource_path) {
+        return Some(blob);
+    }
+    let trimmed = resource_path.trim();
+    if let Some(blob) = images.get(trimmed) {
+        return Some(blob);
+    }
+    let stripped = trimmed.trim_start_matches("./").trim_start_matches('/');
+    images.get(stripped)
+}
+
+fn validate_svg_for_usvg(svg_xml: &str) -> bool {
+    let mut opts = usvg::Options::default();
+    opts.fontdb = font_database();
+    usvg::Tree::from_str(svg_xml, &opts).is_ok()
+}
+
+fn resolve_page_media(
+    cfg: &PageViewportConfig,
+    page: &LaidOutPage,
+    images: Option<&HashMap<String, PageImageBlob>>,
+) -> Vec<ResolvedMedia> {
+    page.media_items
+        .iter()
+        .map(|item| match &item.kind {
+            MediaKind::Svg {
+                sanitized_svg,
+                nat_w,
+                nat_h,
+                has_current_color,
+                fallback_segments: _,
+            } => {
+                let colored = if *has_current_color {
+                    media_embed::apply_svg_ink_color(sanitized_svg, cfg.ink_argb)
+                } else {
+                    std::borrow::Cow::Borrowed(sanitized_svg.as_str())
+                };
+                if validate_svg_for_usvg(&colored) {
+                    let wrapped = format!(
+                        r#"<svg x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" viewBox="0 0 {nat_w:.2} {nat_h:.2}" preserveAspectRatio="xMidYMid meet">{colored}</svg>"#,
+                        item.x, item.y, item.w, item.h
+                    );
+                    ResolvedMedia::EmbeddedSvg(wrapped)
+                } else {
+                    ResolvedMedia::Fallback
+                }
+            }
+            MediaKind::Math {
+                source,
+                format,
+                display,
+                font_size_px,
+                fallback_segments: _,
+            } => {
+                let max_w = item.w.ceil().clamp(32.0, 2048.0) as u32;
+                if let Some(pixmap) = media_embed::render_math_to_pixmap(
+                    source,
+                    *format,
+                    *display,
+                    *font_size_px,
+                    max_w,
+                    cfg.ink_argb,
+                ) {
+                    let (draw_x, draw_y, scale) = fit_aspect_rect(
+                        item.x,
+                        item.y,
+                        item.w,
+                        item.h,
+                        pixmap.width() as f32,
+                        pixmap.height() as f32,
+                        1.0,
+                    );
+                    ResolvedMedia::RasterComposite {
+                        pixmap,
+                        draw_x,
+                        draw_y,
+                        scale,
+                    }
+                } else {
+                    ResolvedMedia::Fallback
+                }
+            }
+            MediaKind::Image {
+                resource_path,
+                fallback_segments: _,
+            } => {
+                let Some(map) = images else {
+                    return ResolvedMedia::Fallback;
+                };
+                let Some(blob) = lookup_image_blob(map, resource_path) else {
+                    return ResolvedMedia::Fallback;
+                };
+                let mime_lower = blob.mime.trim().to_ascii_lowercase();
+                if mime_lower == "image/svg+xml" {
+                    if let Ok(svg_str) = std::str::from_utf8(&blob.png_or_jpeg_bytes) {
+                        if let Some((clean, nat_w, nat_h)) =
+                            media_embed::sanitize_embedded_svg(svg_str)
+                        {
+                            let colored = media_embed::apply_svg_ink_color(&clean, cfg.ink_argb);
+                            if validate_svg_for_usvg(&colored) {
+                                let wrapped = format!(
+                                    r#"<svg x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" viewBox="0 0 {nat_w:.2} {nat_h:.2}" preserveAspectRatio="xMidYMid meet">{colored}</svg>"#,
+                                    item.x, item.y, item.w, item.h
+                                );
+                                return ResolvedMedia::EmbeddedSvg(wrapped);
+                            }
+                        }
+                    }
+                    return ResolvedMedia::Fallback;
+                }
+                if media_embed::is_png_bytes(&blob.png_or_jpeg_bytes) {
+                    if let Some(pixmap) = Pixmap::decode_png(&blob.png_or_jpeg_bytes).ok() {
+                        let (draw_x, draw_y, scale) = fit_aspect_rect(
+                            item.x,
+                            item.y,
+                            item.w,
+                            item.h,
+                            pixmap.width() as f32,
+                            pixmap.height() as f32,
+                            f32::INFINITY,
+                        );
+                        return ResolvedMedia::RasterComposite {
+                            pixmap,
+                            draw_x,
+                            draw_y,
+                            scale,
+                        };
+                    }
+                }
+                ResolvedMedia::Fallback
+            }
+        })
+        .collect()
+}
 
 fn argb_alpha(argb: u32) -> f32 {
     ((argb >> 24) & 0xFF) as f32 / 255.0
@@ -2794,10 +3695,96 @@ fn collect_overlay_rects(page: &LaidOutPage, span: &PageOverlaySpan) -> Vec<[f32
     rects
 }
 
+#[cfg(test)]
 fn build_page_svg(
     cfg: &PageViewportConfig,
     page: &LaidOutPage,
     overlays: &[PageOverlaySpan],
+) -> String {
+    let resolved = resolve_page_media(cfg, page, None);
+    build_page_svg_with_media(cfg, page, overlays, &resolved)
+}
+
+fn push_decor_rect(svg: &mut String, r: &DecorativeRect) {
+    let fill_a = argb_alpha(r.fill_argb);
+    let stroke_a = argb_alpha(r.stroke_argb);
+    let _ = write!(
+        svg,
+        r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="{:.2}""#,
+        r.x, r.y, r.w, r.h, r.rx
+    );
+    if fill_a > 0.001 {
+        let _ = write!(
+            svg,
+            r#" fill="{}" fill-opacity="{fill_a:.3}""#,
+            argb_to_hex_rgb(r.fill_argb)
+        );
+    } else {
+        svg.push_str(r#" fill="none""#);
+    }
+    if stroke_a > 0.001 && r.stroke_width > 0.0 {
+        let _ = write!(
+            svg,
+            r#" stroke="{}" stroke-opacity="{stroke_a:.3}" stroke-width="{:.2}""#,
+            argb_to_hex_rgb(r.stroke_argb),
+            r.stroke_width
+        );
+    }
+    svg.push_str("/>");
+}
+
+fn push_text_segment(svg: &mut String, seg: &StyledSegment) {
+    if seg.text.is_empty() {
+        return;
+    }
+    let fill_hex = argb_to_hex_rgb(seg.style.color_argb);
+    let fill_a = argb_alpha(seg.style.color_argb);
+    let weight = if seg.style.bold { "bold" } else { "normal" };
+    let fstyle = if seg.style.italic { "italic" } else { "normal" };
+    let escaped = svg_escape_text(&seg.text);
+    let family = svg_escape_text(&seg.style.font_family);
+    if fill_a >= 0.999 || fill_a <= 0.001 {
+        let _ = write!(
+            svg,
+            r#"<text x="{:.2}" y="{:.2}" fill="{fill_hex}" font-family="{family}" font-size="{:.2}" font-weight="{weight}" font-style="{fstyle}" xml:space="preserve">{escaped}</text>"#,
+            seg.x, seg.baseline_y, seg.style.font_size_px
+        );
+    } else {
+        let _ = write!(
+            svg,
+            r#"<text x="{:.2}" y="{:.2}" fill="{fill_hex}" fill-opacity="{fill_a:.3}" font-family="{family}" font-size="{:.2}" font-weight="{weight}" font-style="{fstyle}" xml:space="preserve">{escaped}</text>"#,
+            seg.x, seg.baseline_y, seg.style.font_size_px
+        );
+    }
+
+    // Inline underline / strikethrough as crisp lines for reliable usvg rendering.
+    if seg.width > 0.0 && seg.style.underline {
+        let uy = seg.baseline_y + seg.style.font_size_px * 0.12;
+        let uw = (seg.style.font_size_px * 0.055).max(1.0);
+        let _ = write!(
+            svg,
+            r#"<line x1="{:.2}" y1="{uy:.2}" x2="{:.2}" y2="{uy:.2}" stroke="{fill_hex}" stroke-width="{uw:.2}"/>"#,
+            seg.x,
+            seg.x + seg.width
+        );
+    }
+    if seg.width > 0.0 && seg.style.strike {
+        let sy = seg.baseline_y - seg.style.font_size_px * 0.28;
+        let sw = (seg.style.font_size_px * 0.055).max(1.0);
+        let _ = write!(
+            svg,
+            r#"<line x1="{:.2}" y1="{sy:.2}" x2="{:.2}" y2="{sy:.2}" stroke="{fill_hex}" stroke-width="{sw:.2}"/>"#,
+            seg.x,
+            seg.x + seg.width
+        );
+    }
+}
+
+fn build_page_svg_with_media(
+    cfg: &PageViewportConfig,
+    page: &LaidOutPage,
+    overlays: &[PageOverlaySpan],
+    resolved_media: &[ResolvedMedia],
 ) -> String {
     let w = cfg.width_px;
     let h = cfg.height_px;
@@ -2820,31 +3807,41 @@ fn build_page_svg(
 
     // 1. Block decorative boxes (code blocks, blockquote bars, tables, placeholders).
     for r in &page.decor_rects {
-        let fill_a = argb_alpha(r.fill_argb);
-        let stroke_a = argb_alpha(r.stroke_argb);
-        let _ = write!(
-            svg,
-            r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="{:.2}""#,
-            r.x, r.y, r.w, r.h, r.rx
-        );
-        if fill_a > 0.001 {
-            let _ = write!(
-                svg,
-                r#" fill="{}" fill-opacity="{fill_a:.3}""#,
-                argb_to_hex_rgb(r.fill_argb)
-            );
-        } else {
-            svg.push_str(r#" fill="none""#);
+        push_decor_rect(&mut svg, r);
+    }
+
+    // 1b. Embedded media frames, inline SVGs, and fallback placeholder labels.
+    for (item, resolved) in page.media_items.iter().zip(resolved_media.iter()) {
+        match resolved {
+            ResolvedMedia::EmbeddedSvg(markup) => {
+                if item.draw_frame_always {
+                    push_decor_rect(&mut svg, &item.frame_rect);
+                }
+                svg.push_str(markup);
+            }
+            ResolvedMedia::RasterComposite { .. } => {
+                if item.draw_frame_always {
+                    push_decor_rect(&mut svg, &item.frame_rect);
+                }
+            }
+            ResolvedMedia::Fallback => {
+                push_decor_rect(&mut svg, &item.frame_rect);
+                let fallback_segs = match &item.kind {
+                    MediaKind::Image {
+                        fallback_segments, ..
+                    }
+                    | MediaKind::Svg {
+                        fallback_segments, ..
+                    }
+                    | MediaKind::Math {
+                        fallback_segments, ..
+                    } => fallback_segments,
+                };
+                for seg in fallback_segs {
+                    push_text_segment(&mut svg, seg);
+                }
+            }
         }
-        if stroke_a > 0.001 && r.stroke_width > 0.0 {
-            let _ = write!(
-                svg,
-                r#" stroke="{}" stroke-opacity="{stroke_a:.3}" stroke-width="{:.2}""#,
-                argb_to_hex_rgb(r.stroke_argb),
-                r.stroke_width
-            );
-        }
-        svg.push_str("/>");
     }
 
     // 2. Background overlays (0 = highlight, 2 = tts, 3 = search) drawn BEHIND text.
@@ -2888,50 +3885,7 @@ fn build_page_svg(
 
     // 4. Text runs.
     for seg in &page.segments {
-        if seg.text.is_empty() {
-            continue;
-        }
-        let fill_hex = argb_to_hex_rgb(seg.style.color_argb);
-        let fill_a = argb_alpha(seg.style.color_argb);
-        let weight = if seg.style.bold { "bold" } else { "normal" };
-        let fstyle = if seg.style.italic { "italic" } else { "normal" };
-        let escaped = svg_escape_text(&seg.text);
-        let family = svg_escape_text(&seg.style.font_family);
-        if fill_a >= 0.999 || fill_a <= 0.001 {
-            let _ = write!(
-                svg,
-                r#"<text x="{:.2}" y="{:.2}" fill="{fill_hex}" font-family="{family}" font-size="{:.2}" font-weight="{weight}" font-style="{fstyle}" xml:space="preserve">{escaped}</text>"#,
-                seg.x, seg.baseline_y, seg.style.font_size_px
-            );
-        } else {
-            let _ = write!(
-                svg,
-                r#"<text x="{:.2}" y="{:.2}" fill="{fill_hex}" fill-opacity="{fill_a:.3}" font-family="{family}" font-size="{:.2}" font-weight="{weight}" font-style="{fstyle}" xml:space="preserve">{escaped}</text>"#,
-                seg.x, seg.baseline_y, seg.style.font_size_px
-            );
-        }
-
-        // Inline underline / strikethrough as crisp lines for reliable usvg rendering.
-        if seg.width > 0.0 && seg.style.underline {
-            let uy = seg.baseline_y + seg.style.font_size_px * 0.12;
-            let uw = (seg.style.font_size_px * 0.055).max(1.0);
-            let _ = write!(
-                svg,
-                r#"<line x1="{:.2}" y1="{uy:.2}" x2="{:.2}" y2="{uy:.2}" stroke="{fill_hex}" stroke-width="{uw:.2}"/>"#,
-                seg.x,
-                seg.x + seg.width
-            );
-        }
-        if seg.width > 0.0 && seg.style.strike {
-            let sy = seg.baseline_y - seg.style.font_size_px * 0.28;
-            let sw = (seg.style.font_size_px * 0.055).max(1.0);
-            let _ = write!(
-                svg,
-                r#"<line x1="{:.2}" y1="{sy:.2}" x2="{:.2}" y2="{sy:.2}" stroke="{fill_hex}" stroke-width="{sw:.2}"/>"#,
-                seg.x,
-                seg.x + seg.width
-            );
-        }
+        push_text_segment(&mut svg, seg);
     }
 
     // 5. Underline overlays (kind == 1) drawn beneath line text.
