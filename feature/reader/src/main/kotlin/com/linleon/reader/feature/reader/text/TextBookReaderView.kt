@@ -469,7 +469,7 @@ internal fun buildTableGridLayout(
 
     fun ensureRow(rowIdx: Int): MutableSet<Int> {
         while (occupied.size <= rowIdx) {
-            occupied += mutableSetOf()
+            occupied.add(mutableSetOf())
         }
         return occupied[rowIdx]
     }
