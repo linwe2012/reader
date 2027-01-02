@@ -20,6 +20,15 @@ use super::{
     MAX_OUTLINE_SCAN_BYTES, MAX_OUTLINE_SCAN_CHAPTERS,
 };
 
+/// Maximum total decompressed text/flow bytes accepted from a single MOBI/AZW3 file.
+pub const MAX_MOBI_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum number of EXTH metadata records parsed from a MOBI/KF8 header.
+const MAX_EXTH_RECORDS: usize = 4_096;
+/// Maximum number of dictionary phrases loaded from CDIC records.
+const MAX_CDIC_PHRASES: usize = 1_048_576;
+/// Maximum recursion depth for HUFF/CDIC phrase expansion.
+const MAX_HUFF_RECURSION_DEPTH: u8 = 32;
+
 pub struct MobiBook {
     pub manifest: BookManifest,
     raw_chapters: Vec<String>,
@@ -74,14 +83,25 @@ impl MobiBook {
             return Err("File too small to be a PalmDB MOBI/AZW3 book".to_string());
         }
         let num_records = read_u16_be(data, 76) as usize;
-        if num_records == 0 || 78 + num_records * 8 > data.len() {
-            return Err("Invalid PalmDB record table".to_string());
-        }
+        let table_end = match num_records
+            .checked_mul(8)
+            .and_then(|n| 78usize.checked_add(n))
+        {
+            Some(end) if num_records > 0 && end <= data.len() => end,
+            _ => return Err("Invalid PalmDB record table".to_string()),
+        };
 
         let mut offsets = Vec::with_capacity(num_records);
+        let mut prev_off = table_end;
         for i in 0..num_records {
             let off = read_u32_be(data, 78 + i * 8) as usize;
+            if off < prev_off || off > data.len() {
+                return Err(format!(
+                    "Corrupt or non-monotonic PalmDB record offset at index {i}"
+                ));
+            }
             offsets.push(off);
+            prev_off = off;
         }
 
         let record_slice = |idx: usize| -> Result<&[u8], String> {
@@ -159,11 +179,15 @@ impl MobiBook {
             encoding_id = read_u32_be(active_header, 28);
             let full_name_offset = read_u32_be(active_header, 84) as usize;
             let full_name_len = read_u32_be(active_header, 88) as usize;
-            if full_name_len > 0 && full_name_offset + full_name_len <= active_header.len() {
-                title = decode_mobi_text(
-                    &active_header[full_name_offset..full_name_offset + full_name_len],
-                    encoding_id,
-                );
+            if full_name_len > 0 {
+                if let Some(full_name_end) = full_name_offset.checked_add(full_name_len) {
+                    if full_name_end <= active_header.len() {
+                        title = decode_mobi_text(
+                            &active_header[full_name_offset..full_name_end],
+                            encoding_id,
+                        );
+                    }
+                }
             }
             first_image_index = read_u32_be(active_header, 108);
             huff_record_offset = read_u32_be(active_header, 112);
@@ -219,14 +243,18 @@ impl MobiBook {
             let start = resolve_mobi_record_idx(header_record_idx, huff_record_offset, b"HUFF", &record_slice)
                 .unwrap_or(huff_record_offset as usize);
             let count = huff_record_count as usize;
-            if start + count > num_records {
-                return Ok(Self::fallback_book(
-                    format,
-                    &title,
-                    FallbackReason::ParseError,
-                    "MOBI HUFF/CDIC record range exceeds archive bounds",
-                ));
-            }
+            let huff_end = match start.checked_add(count) {
+                Some(end) if end <= num_records => end,
+                _ => {
+                    return Ok(Self::fallback_book(
+                        format,
+                        &title,
+                        FallbackReason::ParseError,
+                        "MOBI HUFF/CDIC record range exceeds archive bounds",
+                    ));
+                }
+            };
+            let _ = huff_end;
             let huff_rec = record_slice(start)?;
             let mut cdic_recs = Vec::with_capacity(count - 1);
             for i in 1..count {
@@ -254,19 +282,54 @@ impl MobiBook {
             ));
         };
 
-        // Decompress text records
-        let mut raw_html_bytes: Vec<u8> = Vec::with_capacity(text_record_count * 4096);
-        let first_text_rec = header_record_idx + 1;
-        let last_text_rec = (first_text_rec + text_record_count).min(num_records);
+        // Decompress text records (bounded to prevent decompression bombs / forged counts)
+        let first_text_rec = header_record_idx.saturating_add(1);
+        let last_text_rec = first_text_rec
+            .saturating_add(text_record_count)
+            .min(num_records);
+        let expected_recs = last_text_rec.saturating_sub(first_text_rec);
+        let mut raw_html_bytes: Vec<u8> = Vec::with_capacity(
+            expected_recs
+                .saturating_mul(4096)
+                .min(1024 * 1024),
+        );
         for idx in first_text_rec..last_text_rec {
             let rec = record_slice(idx)?;
             let trimmed = strip_trailing_entries(rec, extra_data_flags);
             if compression == 1 {
+                if raw_html_bytes.len().saturating_add(trimmed.len()) > MAX_MOBI_DECOMPRESSED_BYTES
+                {
+                    return Ok(Self::fallback_book(
+                        format,
+                        &title,
+                        FallbackReason::ParseError,
+                        "MOBI/AZW3 text exceeds maximum decompressed size limit",
+                    ));
+                }
                 raw_html_bytes.extend_from_slice(trimmed);
             } else if compression == 2 {
-                palmdoc_decompress(trimmed, &mut raw_html_bytes);
+                if !palmdoc_decompress_bounded(
+                    trimmed,
+                    &mut raw_html_bytes,
+                    MAX_MOBI_DECOMPRESSED_BYTES,
+                ) {
+                    return Ok(Self::fallback_book(
+                        format,
+                        &title,
+                        FallbackReason::ParseError,
+                        "MOBI/AZW3 PalmDOC decompression exceeded safety limit",
+                    ));
+                }
             } else if let Some(ref dec) = huff_decoder {
-                dec.decompress(trimmed, &mut raw_html_bytes);
+                if !dec.decompress_bounded(trimmed, &mut raw_html_bytes, MAX_MOBI_DECOMPRESSED_BYTES)
+                {
+                    return Ok(Self::fallback_book(
+                        format,
+                        &title,
+                        FallbackReason::ParseError,
+                        "MOBI/AZW3 HUFF/CDIC decompression exceeded safety limit",
+                    ));
+                }
             }
         }
 
@@ -699,10 +762,15 @@ fn parse_fdst_flow_ranges(rec: &[u8], max_len: usize) -> Vec<(usize, usize)> {
     let num_flows = (read_u32_be(rec, 8) as usize).min(1024);
     let mut out = Vec::with_capacity(num_flows);
     for i in 0..num_flows {
-        let off = entries_offset + i * 8;
-        if off + 8 > rec.len() {
-            break;
-        }
+        let off = match i.checked_mul(8).and_then(|d| entries_offset.checked_add(d)) {
+            Some(o) => o,
+            None => break,
+        };
+        let end_off = match off.checked_add(8) {
+            Some(e) if e <= rec.len() => e,
+            _ => break,
+        };
+        let _ = end_off;
         let start = read_u32_be(rec, off) as usize;
         let end = (read_u32_be(rec, off + 4) as usize).min(max_len);
         if start < end && end <= max_len {
@@ -853,32 +921,55 @@ fn parse_indx_table<'a>(
     // Parse TAGX schema
     let mut control_byte_count = 0usize;
     let mut tag_defs: Vec<(u8, u8, u8, u8)> = Vec::new();
-    if header_len + 12 <= hdr.len() && &hdr[header_len..header_len + 4] == b"TAGX" {
-        let tagx_len = read_u32_be(hdr, header_len + 4) as usize;
-        control_byte_count = read_u32_be(hdr, header_len + 8) as usize;
-        let end = (header_len + tagx_len).min(hdr.len());
-        let mut p = header_len + 12;
-        while p + 4 <= end {
-            tag_defs.push((hdr[p], hdr[p + 1], hdr[p + 2], hdr[p + 3]));
-            p += 4;
+    if let Some(tagx_hdr_end) = header_len.checked_add(12) {
+        if tagx_hdr_end <= hdr.len() && &hdr[header_len..header_len + 4] == b"TAGX" {
+            let tagx_len = read_u32_be(hdr, header_len + 4) as usize;
+            control_byte_count = read_u32_be(hdr, header_len + 8) as usize;
+            let end = header_len
+                .checked_add(tagx_len)
+                .map(|e| e.min(hdr.len()))
+                .unwrap_or(hdr.len());
+            let mut p = tagx_hdr_end;
+            while let Some(next_p) = p.checked_add(4) {
+                if next_p > end {
+                    break;
+                }
+                tag_defs.push((hdr[p], hdr[p + 1], hdr[p + 2], hdr[p + 3]));
+                p = next_p;
+            }
         }
     }
 
-    // Collect CNCX records
+    // Collect CNCX records (bounded)
     let mut cncx = Vec::new();
-    let cncx_start = header_rec_idx + 1 + num_sub_recs;
-    for i in 0..num_cncx {
-        if cncx_start + i < num_records {
-            if let Ok(rec) = record_slice(cncx_start + i) {
-                cncx.extend_from_slice(rec);
+    let cncx_start = match header_rec_idx
+        .checked_add(1)
+        .and_then(|x| x.checked_add(num_sub_recs))
+    {
+        Some(s) => s,
+        None => return None,
+    };
+    let capped_cncx = num_cncx.min(num_records.saturating_sub(cncx_start));
+    for i in 0..capped_cncx {
+        if let Some(idx) = cncx_start.checked_add(i) {
+            if idx < num_records {
+                if let Ok(rec) = record_slice(idx) {
+                    if cncx.len().saturating_add(rec.len()) > MAX_MOBI_DECOMPRESSED_BYTES {
+                        break;
+                    }
+                    cncx.extend_from_slice(rec);
+                }
             }
         }
     }
 
     // Read entries from secondary INDX records
     let mut entries = Vec::new();
-    for s in 0..num_sub_recs {
-        let rec_idx = header_rec_idx + 1 + s;
+    let capped_sub_recs = num_sub_recs.min(num_records.saturating_sub(header_rec_idx.saturating_add(1)));
+    for s in 0..capped_sub_recs {
+        let Some(rec_idx) = header_rec_idx.checked_add(1).and_then(|x| x.checked_add(s)) else {
+            break;
+        };
         if rec_idx >= num_records {
             break;
         }
@@ -888,8 +979,16 @@ fn parse_indx_table<'a>(
         };
         let idxt_start = read_u32_be(rec, 16) as usize;
         let entry_count = read_u32_be(rec, 20) as usize;
-        if idxt_start + 4 + entry_count * 2 > rec.len() || &rec[idxt_start..idxt_start + 4] != b"IDXT"
+        let idxt_end = match entry_count
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(4))
+            .and_then(|n| idxt_start.checked_add(n))
         {
+            Some(e) if e <= rec.len() => e,
+            _ => continue,
+        };
+        let _ = idxt_end;
+        if &rec[idxt_start..idxt_start + 4] != b"IDXT" {
             continue;
         }
         for e in 0..entry_count {
@@ -907,53 +1006,59 @@ fn parse_indx_table<'a>(
                 continue;
             }
             let label_len = slice[0] as usize;
-            if 1 + label_len > slice.len() {
+            let Some(ctrl_start) = 1usize.checked_add(label_len) else {
+                continue;
+            };
+            if ctrl_start > slice.len() {
                 continue;
             }
-            let label = String::from_utf8_lossy(&slice[1..1 + label_len]).into_owned();
+            let label = String::from_utf8_lossy(&slice[1..ctrl_start]).into_owned();
             let mut tags: HashMap<u8, Vec<u32>> = HashMap::new();
-            let ctrl_start = 1 + label_len;
-            if control_byte_count > 0 && ctrl_start + control_byte_count <= slice.len() {
-                let ctrl = &slice[ctrl_start..ctrl_start + control_byte_count];
-                let mut vpos = ctrl_start + control_byte_count;
-                let mut ctrl_idx = 0usize;
-                for &(tag_id, num_vals, bitmask, eof) in &tag_defs {
-                    if eof == 1 {
-                        ctrl_idx += 1;
-                        continue;
-                    }
-                    if ctrl_idx >= ctrl.len() || bitmask == 0 {
-                        continue;
-                    }
-                    let masked = ctrl[ctrl_idx] & bitmask;
-                    if masked == 0 {
-                        continue;
-                    }
-                    let shift = bitmask.trailing_zeros();
-                    let val = (masked >> shift) as usize;
-                    let max_val = (bitmask >> shift) as usize;
-                    let total_ints = if val == max_val {
-                        // Count is stored as a forward VWI before the values
-                        if let Some((cnt, used)) = read_forward_vwi(&slice[vpos..]) {
-                            vpos += used;
-                            cnt * (num_vals.max(1) as usize)
-                        } else {
-                            0
+            if control_byte_count > 0 {
+                if let Some(ctrl_end) = ctrl_start.checked_add(control_byte_count) {
+                    if ctrl_end <= slice.len() {
+                        let ctrl = &slice[ctrl_start..ctrl_end];
+                        let mut vpos = ctrl_end;
+                        let mut ctrl_idx = 0usize;
+                        for &(tag_id, num_vals, bitmask, eof) in &tag_defs {
+                            if eof == 1 {
+                                ctrl_idx += 1;
+                                continue;
+                            }
+                            if ctrl_idx >= ctrl.len() || bitmask == 0 {
+                                continue;
+                            }
+                            let masked = ctrl[ctrl_idx] & bitmask;
+                            if masked == 0 {
+                                continue;
+                            }
+                            let shift = bitmask.trailing_zeros();
+                            let val = (masked >> shift) as usize;
+                            let max_val = (bitmask >> shift) as usize;
+                            let total_ints = if val == max_val {
+                                // Count is stored as a forward VWI before the values
+                                if let Some((cnt, used)) = read_forward_vwi(&slice[vpos..]) {
+                                    vpos = vpos.saturating_add(used).min(slice.len());
+                                    cnt.min(64).saturating_mul(num_vals.max(1) as usize)
+                                } else {
+                                    0
+                                }
+                            } else {
+                                val.saturating_mul(num_vals.max(1) as usize)
+                            };
+                            let mut vals = Vec::with_capacity(total_ints.min(16));
+                            for _ in 0..total_ints {
+                                if let Some((v, used)) = read_forward_vwi(&slice[vpos..]) {
+                                    vpos = vpos.saturating_add(used).min(slice.len());
+                                    vals.push(v as u32);
+                                } else {
+                                    break;
+                                }
+                            }
+                            if !vals.is_empty() {
+                                tags.insert(tag_id, vals);
+                            }
                         }
-                    } else {
-                        val * (num_vals.max(1) as usize)
-                    };
-                    let mut vals = Vec::with_capacity(total_ints.min(16));
-                    for _ in 0..total_ints {
-                        if let Some((v, used)) = read_forward_vwi(&slice[vpos..]) {
-                            vpos += used;
-                            vals.push(v as u32);
-                        } else {
-                            break;
-                        }
-                    }
-                    if !vals.is_empty() {
-                        tags.insert(tag_id, vals);
                     }
                 }
             }
@@ -980,9 +1085,9 @@ fn read_cncx_string(cncx: &[u8], offset: usize, encoding_id: u32) -> Option<Stri
         return None;
     }
     let (len, used) = read_forward_vwi(&cncx[offset..])?;
-    let start = offset + used;
-    let end = (start + len).min(cncx.len());
-    if start > end {
+    let start = offset.checked_add(used)?;
+    let end = start.checked_add(len)?.min(cncx.len());
+    if start > end || end > cncx.len() {
         return None;
     }
     Some(decode_mobi_text(&cncx[start..end], encoding_id).trim().to_string())
@@ -1017,8 +1122,12 @@ fn reconstruct_kf8_chapters<'a>(
 
     let mut chapters: Vec<(usize, String)> = Vec::new();
     let mut frag_cursor = 0usize;
+    let mut total_bytes = 0usize;
 
     for skel_entry in &skel.entries {
+        if total_bytes >= MAX_MOBI_DECOMPRESSED_BYTES {
+            break;
+        }
         let chunk_count = skel_entry
             .tags
             .get(&1)
@@ -1033,11 +1142,15 @@ fn reconstruct_kf8_chapters<'a>(
             }
         };
         let (skel_start, skel_len) = geom;
-        if skel_start + skel_len > flow0.len() {
+        let Some(skel_end) = skel_start.checked_add(skel_len) else {
+            frag_cursor = frag_cursor.saturating_add(chunk_count);
+            continue;
+        };
+        if skel_end > flow0.len() {
             frag_cursor = frag_cursor.saturating_add(chunk_count);
             continue;
         }
-        let mut combined = flow0[skel_start..skel_start + skel_len].to_vec();
+        let mut combined = flow0[skel_start..skel_end].to_vec();
         let mut inserted_bytes = 0usize;
 
         for _ in 0..chunk_count {
@@ -1056,24 +1169,42 @@ fn reconstruct_kf8_chapters<'a>(
                 Some(v) if v.len() >= 2 => (v[0] as usize, v[1] as usize),
                 _ => continue,
             };
-            // Fragment offset is either absolute in flow0 or relative to skel_start + skel_len
-            let f_start = if f_off >= skel_start + skel_len && f_off + f_len <= flow0.len() {
+            // Fragment offset is either absolute in flow0 or relative to skel_end
+            let f_start = if f_off >= skel_end
+                && f_off
+                    .checked_add(f_len)
+                    .map_or(false, |e| e <= flow0.len())
+            {
                 f_off
             } else {
-                skel_start + skel_len + f_off
+                match skel_end.checked_add(f_off) {
+                    Some(s) => s,
+                    None => continue,
+                }
             };
-            if f_start + f_len > flow0.len() {
+            let Some(f_end) = f_start.checked_add(f_len) else {
+                continue;
+            };
+            if f_end > flow0.len() {
                 continue;
             }
-            let frag_slice = &flow0[f_start..f_start + f_len];
+            let frag_slice = &flow0[f_start..f_end];
+            if total_bytes
+                .saturating_add(combined.len())
+                .saturating_add(frag_slice.len())
+                > MAX_MOBI_DECOMPRESSED_BYTES
+            {
+                break;
+            }
             let local_pos = insert_pos
                 .saturating_sub(skel_start)
                 .saturating_add(inserted_bytes)
                 .min(combined.len());
             combined.splice(local_pos..local_pos, frag_slice.iter().copied());
-            inserted_bytes += frag_slice.len();
+            inserted_bytes = inserted_bytes.saturating_add(frag_slice.len());
         }
 
+        total_bytes = total_bytes.saturating_add(combined.len());
         let html = decode_mobi_text(&combined, encoding_id);
         if !html.trim().is_empty() {
             chapters.push((skel_start, html));
@@ -1171,7 +1302,13 @@ impl HuffCdicDecoder {
         }
         let offset1 = read_u32_be(huff, 16) as usize;
         let offset2 = read_u32_be(huff, 20) as usize;
-        if offset1 + 256 * 4 > huff.len() || offset2 + 64 * 4 > huff.len() {
+        let ok1 = offset1
+            .checked_add(256 * 4)
+            .map_or(false, |e| e <= huff.len());
+        let ok2 = offset2
+            .checked_add(64 * 4)
+            .map_or(false, |e| e <= huff.len());
+        if !ok1 || !ok2 {
             return Err("HUFF record tables truncated".to_string());
         }
 
@@ -1198,7 +1335,11 @@ impl HuffCdicDecoder {
             let max_raw = read_u32_le(huff, base + 4) as u64;
             let shift = 32 - (codelen as u32);
             mincode[codelen] = min_raw << shift;
-            maxcode[codelen] = ((max_raw + 1) << shift).saturating_sub(1);
+            maxcode[codelen] = max_raw
+                .saturating_add(1)
+                .checked_shl(shift)
+                .unwrap_or(u64::MAX)
+                .saturating_sub(1);
         }
 
         let mut phrases: Vec<(bool, Vec<u8>)> = Vec::new();
@@ -1207,7 +1348,7 @@ impl HuffCdicDecoder {
                 return Err("Invalid CDIC record magic".to_string());
             }
             let header_len = read_u32_be(cdic, 4) as usize;
-            let total_phrases = read_u32_be(cdic, 8) as usize;
+            let total_phrases = (read_u32_be(cdic, 8) as usize).min(MAX_CDIC_PHRASES);
             let code_length = read_u32_be(cdic, 12) as usize;
             if code_length == 0 || code_length > 20 || header_len > cdic.len() {
                 return Err("Invalid CDIC header parameters".to_string());
@@ -1216,21 +1357,30 @@ impl HuffCdicDecoder {
             let remaining = total_phrases.saturating_sub(phrases.len());
             let count = max_in_this.min(remaining);
             for i in 0..count {
-                let off_pos = header_len + i * 2;
-                if off_pos + 2 > cdic.len() {
+                let off_pos = match i.checked_mul(2).and_then(|d| header_len.checked_add(d)) {
+                    Some(p) => p,
+                    None => break,
+                };
+                if off_pos.checked_add(2).map_or(true, |e| e > cdic.len()) {
                     break;
                 }
                 let rel_off = read_u16_be(cdic, off_pos) as usize;
-                let entry_pos = header_len + rel_off;
-                if entry_pos + 2 > cdic.len() {
-                    phrases.push((true, Vec::new()));
-                    continue;
-                }
+                let entry_pos = match header_len.checked_add(rel_off) {
+                    Some(p) if p.checked_add(2).map_or(false, |e| e <= cdic.len()) => p,
+                    _ => {
+                        phrases.push((true, Vec::new()));
+                        continue;
+                    }
+                };
                 let blen = read_u16_be(cdic, entry_pos);
                 let is_terminal = (blen & 0x8000) != 0;
                 let slice_len = (blen & 0x7FFF) as usize;
-                let end = (entry_pos + 2 + slice_len).min(cdic.len());
-                phrases.push((is_terminal, cdic[entry_pos + 2..end].to_vec()));
+                let data_start = entry_pos + 2;
+                let end = data_start
+                    .checked_add(slice_len)
+                    .map(|e| e.min(cdic.len()))
+                    .unwrap_or(cdic.len());
+                phrases.push((is_terminal, cdic[data_start..end].to_vec()));
             }
         }
 
@@ -1242,15 +1392,36 @@ impl HuffCdicDecoder {
         })
     }
 
-    pub(crate) fn decompress(&self, data: &[u8], out: &mut Vec<u8>) {
-        self.unpack(data, out, 0);
+    /// Decompresses `data` into `out`, returning `false` if `max_total_bytes` or recursion limits
+    /// would be exceeded.
+    pub(crate) fn decompress_bounded(
+        &self,
+        data: &[u8],
+        out: &mut Vec<u8>,
+        max_total_bytes: usize,
+    ) -> bool {
+        self.unpack(data, out, 0, max_total_bytes)
     }
 
-    fn unpack(&self, data: &[u8], out: &mut Vec<u8>, depth: u8) {
-        if depth > 32 || data.is_empty() {
-            return;
+    #[cfg(test)]
+    pub(crate) fn decompress(&self, data: &[u8], out: &mut Vec<u8>) {
+        let _ = self.unpack(data, out, 0, MAX_MOBI_DECOMPRESSED_BYTES);
+    }
+
+    fn unpack(
+        &self,
+        data: &[u8],
+        out: &mut Vec<u8>,
+        depth: u8,
+        max_total_bytes: usize,
+    ) -> bool {
+        if depth > MAX_HUFF_RECURSION_DEPTH || data.is_empty() {
+            return depth <= MAX_HUFF_RECURSION_DEPTH;
         }
-        let total_bits = data.len() * 8;
+        if out.len() >= max_total_bytes {
+            return false;
+        }
+        let total_bits = data.len().saturating_mul(8);
         let mut bit_pos = 0usize;
 
         while bit_pos < total_bits {
@@ -1265,7 +1436,7 @@ impl HuffCdicDecoder {
                 maxc = self.maxcode[cl];
             }
             let cl = codelen as usize;
-            if cl == 0 || cl > 32 || bit_pos + cl > total_bits {
+            if cl == 0 || cl > 32 || bit_pos.checked_add(cl).map_or(true, |b| b > total_bits) {
                 break;
             }
             bit_pos += cl;
@@ -1274,12 +1445,16 @@ impl HuffCdicDecoder {
             let r = (maxc.saturating_sub(dw) >> shift) as usize;
             if let Some((is_terminal, bytes)) = self.phrases.get(r) {
                 if *is_terminal {
+                    if out.len().saturating_add(bytes.len()) > max_total_bytes {
+                        return false;
+                    }
                     out.extend_from_slice(bytes);
-                } else {
-                    self.unpack(bytes, out, depth + 1);
+                } else if !self.unpack(bytes, out, depth + 1, max_total_bytes) {
+                    return false;
                 }
             }
         }
+        true
     }
 }
 
@@ -1316,22 +1491,36 @@ fn parse_exth(header: &[u8]) -> ExthMeta {
     if (exth_flags & 0x40) == 0 {
         return meta;
     }
-    let exth_start = 16 + mobi_header_len;
-    if exth_start + 12 > header.len() || &header[exth_start..exth_start + 4] != b"EXTH" {
+    let exth_start = match 16usize.checked_add(mobi_header_len) {
+        Some(s) => s,
+        None => return meta,
+    };
+    let exth_hdr_end = match exth_start.checked_add(12) {
+        Some(e) if e <= header.len() => e,
+        _ => return meta,
+    };
+    if &header[exth_start..exth_start + 4] != b"EXTH" {
         return meta;
     }
-    let count = read_u32_be(header, exth_start + 8) as usize;
-    let mut pos = exth_start + 12;
+    let raw_count = read_u32_be(header, exth_start + 8) as usize;
+    let mut pos = exth_hdr_end;
+    let max_possible = (header.len().saturating_sub(pos)) / 8;
+    let count = raw_count.min(max_possible).min(MAX_EXTH_RECORDS);
     for _ in 0..count {
-        if pos + 8 > header.len() {
-            break;
-        }
+        let hdr_end = match pos.checked_add(8) {
+            Some(e) if e <= header.len() => e,
+            _ => break,
+        };
         let rec_type = read_u32_be(header, pos);
         let rec_len = read_u32_be(header, pos + 4) as usize;
-        if rec_len < 8 || pos + rec_len > header.len() {
+        if rec_len < 8 {
             break;
         }
-        let payload = &header[pos + 8..pos + rec_len];
+        let rec_end = match pos.checked_add(rec_len) {
+            Some(e) if e <= header.len() => e,
+            _ => break,
+        };
+        let payload = &header[hdr_end..rec_end];
         match rec_type {
             100 if meta.author.is_empty() => {
                 meta.author = String::from_utf8_lossy(payload).trim().to_string();
@@ -1363,7 +1552,7 @@ fn parse_exth(header: &[u8]) -> ExthMeta {
             }
             _ => {}
         }
-        pos += rec_len;
+        pos = rec_end;
     }
     meta
 }
@@ -1402,19 +1591,32 @@ fn read_trailing_vwi(data: &[u8]) -> usize {
     val
 }
 
-fn palmdoc_decompress(input: &[u8], out: &mut Vec<u8>) {
+fn palmdoc_decompress_bounded(input: &[u8], out: &mut Vec<u8>, max_total_bytes: usize) -> bool {
     let mut i = 0;
     while i < input.len() {
         let byte = input[i];
         i += 1;
         match byte {
-            0x00 => out.push(0x00),
+            0x00 => {
+                if out.len() >= max_total_bytes {
+                    return false;
+                }
+                out.push(0x00);
+            }
             0x01..=0x08 => {
                 let count = (byte as usize).min(input.len() - i);
+                if out.len().saturating_add(count) > max_total_bytes {
+                    return false;
+                }
                 out.extend_from_slice(&input[i..i + count]);
                 i += count;
             }
-            0x09..=0x7F => out.push(byte),
+            0x09..=0x7F => {
+                if out.len() >= max_total_bytes {
+                    return false;
+                }
+                out.push(byte);
+            }
             0x80..=0xBF => {
                 if i >= input.len() {
                     break;
@@ -1425,6 +1627,9 @@ fn palmdoc_decompress(input: &[u8], out: &mut Vec<u8>) {
                 let dist = (pair >> 3) as usize;
                 let len = ((pair & 0x07) as usize) + 3;
                 if dist > 0 && dist <= out.len() {
+                    if out.len().saturating_add(len) > max_total_bytes {
+                        return false;
+                    }
                     for _ in 0..len {
                         let src_idx = out.len() - dist;
                         let copied = out[src_idx];
@@ -1433,11 +1638,15 @@ fn palmdoc_decompress(input: &[u8], out: &mut Vec<u8>) {
                 }
             }
             0xC0..=0xFF => {
+                if out.len().saturating_add(2) > max_total_bytes {
+                    return false;
+                }
                 out.push(b' ');
                 out.push(byte ^ 0x80);
             }
         }
     }
+    true
 }
 
 fn decode_mobi_text(bytes: &[u8], encoding_id: u32) -> String {
@@ -1558,5 +1767,111 @@ mod tests {
         let ch0_second = book.chapter_ref(0).expect("chapter 0 should return cached ref");
         assert!(std::ptr::eq(ch0_first, ch0_second));
         assert!(book.chapter_ref(99).is_none());
+    }
+
+    #[test]
+    fn palmdoc_decompress_bounded_stops_at_cap() {
+        // Seed with 'A', then repeatedly emit (dist=1, len=10) pairs: 0x80 0x0F.
+        let mut input = vec![b'A'];
+        for _ in 0..100 {
+            input.push(0x80);
+            input.push(0x0F);
+        }
+        let mut out = Vec::new();
+        assert!(!palmdoc_decompress_bounded(&input, &mut out, 64));
+        assert!(out.len() <= 64);
+
+        // Benign small input succeeds within cap.
+        let mut ok_out = Vec::new();
+        assert!(palmdoc_decompress_bounded(b"Hello", &mut ok_out, 64));
+        assert_eq!(ok_out, b"Hello");
+    }
+
+    #[test]
+    fn huff_cdic_decoder_guards_recursion_and_output_cap() {
+        // Minimal HUFF header where all 1-byte codes map to codelen=1, term=true, phrase index 0.
+        let mut huff = vec![0u8; 24 + 256 * 4 + 64 * 4];
+        huff[0..4].copy_from_slice(b"HUFF");
+        huff[16..20].copy_from_slice(&24u32.to_be_bytes()); // offset1
+        huff[20..24].copy_from_slice(&(24 + 256 * 4u32).to_be_bytes()); // offset2
+        for i in 0..256 {
+            // codelen = 1, term = 1 (0x80), maxcode = 1 -> shifted_max covers 0x00..=0xFFFFFFFF
+            let entry: u32 = 1 | 0x80 | (1 << 8);
+            huff[24 + i * 4..24 + (i + 1) * 4].copy_from_slice(&entry.to_le_bytes());
+        }
+        // Build CDIC with 2 phrases: phrase 0 is terminal 64 bytes, phrase 1 is self-recursive.
+        let make_cdic = |is_terminal: bool, payload: &[u8]| -> Vec<u8> {
+            let mut cdic = vec![0u8; 16 + 2 + 2 + payload.len()];
+            cdic[0..4].copy_from_slice(b"CDIC");
+            cdic[4..8].copy_from_slice(&16u32.to_be_bytes()); // header_len
+            cdic[8..12].copy_from_slice(&1u32.to_be_bytes()); // total_phrases
+            cdic[12..16].copy_from_slice(&1u32.to_be_bytes()); // code_length
+            cdic[16..18].copy_from_slice(&2u16.to_be_bytes()); // rel_off = 2
+            let blen = (payload.len() as u16) | if is_terminal { 0x8000 } else { 0 };
+            cdic[18..20].copy_from_slice(&blen.to_be_bytes());
+            cdic[20..20 + payload.len()].copy_from_slice(payload);
+            cdic
+        };
+
+        let term_cdic = make_cdic(true, &[b'X'; 64]);
+        let dec = HuffCdicDecoder::new(&huff, &[&term_cdic]).unwrap();
+        let mut out = Vec::new();
+        // 1 byte = 8 bits -> 8 expansions of 64 bytes = 512 bytes; cap at 100 must stop cleanly.
+        assert!(!dec.decompress_bounded(&[0xFF], &mut out, 100));
+        assert!(out.len() <= 100);
+
+        let rec_cdic = make_cdic(false, &[0xFF]);
+        let rec_dec = HuffCdicDecoder::new(&huff, &[&rec_cdic]).unwrap();
+        let mut rec_out = Vec::new();
+        assert!(!rec_dec.decompress_bounded(&[0xFF], &mut rec_out, 1024));
+    }
+
+    #[test]
+    fn parse_exth_handles_truncated_and_forged_counts() {
+        let mut header = vec![0u8; 160];
+        header[16..20].copy_from_slice(b"MOBI");
+        header[20..24].copy_from_slice(&128u32.to_be_bytes()); // exth_start = 144
+        header[128..132].copy_from_slice(&0x40u32.to_be_bytes()); // has EXTH
+        header[144..148].copy_from_slice(b"EXTH");
+        header[148..152].copy_from_slice(&16u32.to_be_bytes());
+        header[152..156].copy_from_slice(&u32::MAX.to_be_bytes()); // forged count
+        header[156..160].copy_from_slice(&503u32.to_be_bytes()); // truncated record
+        let meta = parse_exth(&header);
+        assert!(meta.title.is_empty());
+
+        // Huge mobi_header_len overflowing checked_add must return empty safely.
+        header[20..24].copy_from_slice(&u32::MAX.to_be_bytes());
+        let meta2 = parse_exth(&header);
+        assert!(meta2.title.is_empty());
+    }
+
+    #[test]
+    fn kf8_skel_frag_rejects_out_of_bounds_ranges_without_panicking() {
+        let mut hdr = vec![0u8; 64];
+        hdr[0..4].copy_from_slice(b"INDX");
+        hdr[4..8].copy_from_slice(&52u32.to_be_bytes());
+        hdr[20..24].copy_from_slice(&1u32.to_be_bytes()); // 1 sub record
+        hdr[52..56].copy_from_slice(b"TAGX");
+        hdr[56..60].copy_from_slice(&16u32.to_be_bytes());
+        hdr[60..64].copy_from_slice(&1u32.to_be_bytes()); // 1 control byte
+        // Append 1 tag def for tag 6 (geom) in a properly sized hdr
+        hdr.extend_from_slice(&[6, 2, 0x01, 0]);
+        hdr.extend_from_slice(&[0, 0, 0, 1]);
+        hdr[56..60].copy_from_slice(&20u32.to_be_bytes());
+
+        // Secondary INDX with an entry whose IDXT points wildly out of bounds
+        let mut sub = vec![0u8; 32];
+        sub[0..4].copy_from_slice(b"INDX");
+        sub[16..20].copy_from_slice(&24u32.to_be_bytes());
+        sub[20..24].copy_from_slice(&1u32.to_be_bytes());
+        sub[24..28].copy_from_slice(b"IDXT");
+        sub[28..30].copy_from_slice(&0xFFFFu16.to_be_bytes());
+
+        let recs = vec![hdr.as_slice(), sub.as_slice()];
+        let slice_fn = |idx: usize| -> Result<&[u8], String> {
+            recs.get(idx).copied().ok_or_else(|| "oob".to_string())
+        };
+        let segs = reconstruct_kf8_chapters(b"<p>hi</p>", 65001, 0, 0, 0, &slice_fn, recs.len());
+        assert!(segs.is_empty());
     }
 }
