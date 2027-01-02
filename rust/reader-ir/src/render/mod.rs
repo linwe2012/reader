@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use quick_xml::events::Event;
 use quick_xml::Reader as XmlReader;
@@ -9,6 +11,85 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{self, fontdb};
 
 static FONT_DB: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
+static SMALL_SVG_CACHE: OnceLock<Mutex<SmallSvgCache>> = OnceLock::new();
+
+const MAX_SMALL_SVG_XML_BYTES: usize = 16 * 1024;
+const MAX_SMALL_SVG_BLOB_BYTES: usize = 256 * 1024;
+const MAX_SMALL_SVG_CACHE_ENTRIES: usize = 128;
+const MAX_SMALL_SVG_CACHE_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct SmallSvgCacheKey {
+    svg_xml: String,
+    max_width_px: u32,
+    /// `0` when the SVG does not reference `currentColor`, allowing theme-independent reuse.
+    effective_ink_argb: u32,
+}
+
+#[derive(Default)]
+struct SmallSvgCache {
+    entries: HashMap<SmallSvgCacheKey, Vec<u8>>,
+    order: VecDeque<SmallSvgCacheKey>,
+    total_bytes: usize,
+}
+
+impl SmallSvgCache {
+    fn get(&mut self, key: &SmallSvgCacheKey) -> Option<Vec<u8>> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: SmallSvgCacheKey, blob: Vec<u8>) {
+        if blob.len() > MAX_SMALL_SVG_BLOB_BYTES {
+            return;
+        }
+        if let Some(prev) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.len());
+            self.order.retain(|k| k != &key);
+        }
+        while !self.order.is_empty()
+            && (self.entries.len() >= MAX_SMALL_SVG_CACHE_ENTRIES
+                || self.total_bytes.saturating_add(blob.len()) > MAX_SMALL_SVG_CACHE_BYTES)
+        {
+            if let Some(oldest) = self.order.pop_front() {
+                if let Some(removed) = self.entries.remove(&oldest) {
+                    self.total_bytes = self.total_bytes.saturating_sub(removed.len());
+                }
+            }
+        }
+        self.total_bytes = self.total_bytes.saturating_add(blob.len());
+        self.order.push_back(key.clone());
+        self.entries.insert(key, blob);
+    }
+}
+
+fn svg_uses_current_color(svg_xml: &str) -> bool {
+    let bytes = svg_xml.as_bytes();
+    const NEEDLE: &[u8] = b"currentcolor";
+    if bytes.len() < NEEDLE.len() {
+        return false;
+    }
+    bytes
+        .windows(NEEDLE.len())
+        .any(|w| w.eq_ignore_ascii_case(NEEDLE))
+}
+
+fn small_svg_cache_key(svg_xml: &str, max_width_px: u32, ink_color_argb: u32) -> SmallSvgCacheKey {
+    let trimmed = svg_xml.trim();
+    let effective_ink_argb = if svg_uses_current_color(trimmed) {
+        ink_color_argb
+    } else {
+        0
+    };
+    SmallSvgCacheKey {
+        svg_xml: trimmed.to_string(),
+        max_width_px: max_width_px.clamp(32, 2048),
+        effective_ink_argb,
+    }
+}
+
+fn small_svg_cache() -> &'static Mutex<SmallSvgCache> {
+    SMALL_SVG_CACHE.get_or_init(|| Mutex::new(SmallSvgCache::default()))
+}
 
 const ANDROID_TARGET_FONTS: &[&str] = &[
     "/system/fonts/NotoSerif-Regular.ttf",
@@ -85,10 +166,16 @@ fn render_svg_to_pixmap(
     if trimmed.is_empty() {
         return Err("Empty SVG payload".to_string());
     }
-    let hex_color = argb_to_hex_rgb(ink_color_argb);
-    let normalized = trimmed
-        .replace("currentColor", &hex_color)
-        .replace("currentcolor", &hex_color);
+    let normalized: Cow<'_, str> = if svg_uses_current_color(trimmed) {
+        let hex_color = argb_to_hex_rgb(ink_color_argb);
+        Cow::Owned(
+            trimmed
+                .replace("currentColor", &hex_color)
+                .replace("currentcolor", &hex_color),
+        )
+    } else {
+        Cow::Borrowed(trimmed)
+    };
 
     let mut opts = usvg::Options::default();
     opts.fontdb = font_database();
@@ -143,13 +230,38 @@ fn pack_pixmap_rgba_blob(pixmap: &Pixmap) -> Vec<u8> {
 }
 
 /// Rasterize an SVG XML string into a self-describing premultiplied RGBA8888 blob (`"RGBA" + w + h + pixels`).
+///
+/// Repeated small SVG icons and ornaments are served from a bounded in-memory cache; SVGs that
+/// do not reference `currentColor` share cached blobs across theme ink colors.
 pub fn render_svg_to_rgba_blob(
     svg_xml: &str,
     max_width_px: u32,
     ink_color_argb: u32,
 ) -> Result<Vec<u8>, String> {
-    let pixmap = render_svg_to_pixmap(svg_xml, max_width_px, ink_color_argb, true)?;
-    Ok(pack_pixmap_rgba_blob(&pixmap))
+    let trimmed = svg_xml.trim();
+    if trimmed.is_empty() {
+        return Err("Empty SVG payload".to_string());
+    }
+    let cache_key = if trimmed.len() <= MAX_SMALL_SVG_XML_BYTES {
+        let key = small_svg_cache_key(trimmed, max_width_px, ink_color_argb);
+        if let Ok(mut cache) = small_svg_cache().lock() {
+            if let Some(hit) = cache.get(&key) {
+                return Ok(hit);
+            }
+        }
+        Some(key)
+    } else {
+        None
+    };
+
+    let pixmap = render_svg_to_pixmap(trimmed, max_width_px, ink_color_argb, true)?;
+    let blob = pack_pixmap_rgba_blob(&pixmap);
+    if let Some(key) = cache_key {
+        if let Ok(mut cache) = small_svg_cache().lock() {
+            cache.insert(key, blob.clone());
+        }
+    }
+    Ok(blob)
 }
 
 /// Render a Presentation MathML or LaTeX expression into a themed premultiplied RGBA8888 blob.
@@ -1422,6 +1534,25 @@ mod tests {
         let png = render_svg_to_png(svg, 400, 0xFF222222).expect("resvg png");
         assert!(png.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
         assert!(png.len() > 100);
+    }
+
+    #[test]
+    fn small_svg_cache_normalizes_key_without_current_color_and_reuses_blob() {
+        let static_svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="#333333"/></svg>"##;
+        let k1 = small_svg_cache_key(static_svg, 64, 0xFF111111);
+        let k2 = small_svg_cache_key(&format!("  {static_svg}\n"), 64, 0xFFEEEEEE);
+        assert_eq!(k1, k2);
+        assert_eq!(k1.effective_ink_argb, 0);
+
+        let themed_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="currentColor"/></svg>"#;
+        let tk1 = small_svg_cache_key(themed_svg, 64, 0xFF111111);
+        let tk2 = small_svg_cache_key(themed_svg, 64, 0xFFEEEEEE);
+        assert_ne!(tk1, tk2);
+
+        let b1 = render_svg_to_rgba_blob(static_svg, 64, 0xFF111111).expect("first render");
+        let b2 = render_svg_to_rgba_blob(static_svg, 64, 0xFFEEEEEE).expect("cached render");
+        assert_eq!(b1, b2);
+        assert!(b1.starts_with(b"RGBA"));
     }
 
     #[test]

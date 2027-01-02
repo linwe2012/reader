@@ -206,20 +206,23 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             return JByteArray::default();
         }
     };
-    let bytes = match book_arc.lock() {
-        Ok(mut entry) => match entry.book.load_resource(&res_str) {
-            Ok(data) => data,
-            Err(e) => {
-                set_last_error(e);
-                return JByteArray::default();
-            }
-        },
+    let result = match book_arc.lock() {
+        Ok(mut entry) => entry
+            .book
+            .load_resource_with(&res_str, |data| env.byte_array_from_slice(data)),
         Err(_) => {
             set_last_error("Book lock poisoned");
             return JByteArray::default();
         }
     };
-    env.byte_array_from_slice(&bytes).unwrap_or_default()
+    match result {
+        Ok(Ok(arr)) => arr,
+        Ok(Err(_)) => JByteArray::default(),
+        Err(e) => {
+            set_last_error(e);
+            JByteArray::default()
+        }
+    }
 }
 
 #[no_mangle]
@@ -328,19 +331,36 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
 }
 
 fn push_json_escaped(out: &mut String, s: &str) {
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
+    let bytes = s.as_bytes();
+    let mut start = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
+        let escaped = match b {
+            b'"' => Some("\\\""),
+            b'\\' => Some("\\\\"),
+            b'\n' => Some("\\n"),
+            b'\r' => Some("\\r"),
+            b'\t' => Some("\\t"),
+            0x00..=0x1F => {
+                if start < i {
+                    out.push_str(&s[start..i]);
+                }
                 use std::fmt::Write;
-                let _ = write!(out, "\\u{:04x}", c as u32);
+                let _ = write!(out, "\\u{:04x}", b as u32);
+                start = i + 1;
+                None
             }
-            c => out.push(c),
+            _ => None,
+        };
+        if let Some(esc) = escaped {
+            if start < i {
+                out.push_str(&s[start..i]);
+            }
+            out.push_str(esc);
+            start = i + 1;
         }
+    }
+    if start < bytes.len() {
+        out.push_str(&s[start..]);
     }
 }
 

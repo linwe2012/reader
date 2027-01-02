@@ -159,6 +159,36 @@ impl OpenedBook {
         }
     }
 
+    /// Borrows an already-parsed `ChapterIr` without deep-cloning (fast path for
+    /// MOBI/AZW3/Markdown/TXT search indexing).
+    pub fn chapter_ir_ref(&self, chapter_index: u32) -> Option<&ChapterIr> {
+        match self {
+            #[cfg(feature = "epub")]
+            Self::Epub(_) => None,
+            #[cfg(feature = "mobi")]
+            Self::Mobi(b) => b.chapter_ref(chapter_index),
+            #[cfg(feature = "txt")]
+            Self::Text(b) => b.chapters.get(chapter_index as usize),
+        }
+    }
+
+    /// Loads a resource and passes its borrowed bytes to `f`, avoiding an extra
+    /// `Vec<u8>` clone for in-memory backends such as MOBI/AZW3 images.
+    pub fn load_resource_with<R>(
+        &mut self,
+        resource_path: &str,
+        f: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, String> {
+        match self {
+            #[cfg(feature = "mobi")]
+            Self::Mobi(b) => b
+                .load_resource_ref(resource_path)
+                .map(f)
+                .ok_or_else(|| format!("MOBI image not found: {resource_path}")),
+            _ => self.load_resource(resource_path).map(|data| f(&data)),
+        }
+    }
+
     /// Load a chapter together with its optional separately framed layout extension.
     /// When `feature_mask == 0`, returns `(chapter, None)` with unchanged baseline output.
     pub fn load_chapter_with_layout(

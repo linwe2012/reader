@@ -10,7 +10,7 @@ use crate::{
 };
 
 use super::css::{
-    parse_css_color, parse_css_length, parse_stylesheet, resolve_element_style, ComputedStyle,
+    parse_css_color, parse_css_length, parse_stylesheet, ComputedStyle, CssRuleIndex,
     CssStyleRule, ElementNode, MAX_RULES_PER_CHAPTER,
 };
 
@@ -1075,16 +1075,18 @@ pub fn parse_html_to_chapter_with_layout(
     let emit_table_headers = (feature_mask & layout_features::TABLE_HEADERS) != 0;
 
     // Seed chapter CSS rules with pre-loaded linked stylesheets (capped at MAX_RULES_PER_CHAPTER).
-    let mut rules: Vec<CssStyleRule> = layout_ctx
+    let mut rules = CssRuleIndex::with_capacity(
+        layout_ctx.linked_stylesheets.len().min(MAX_RULES_PER_CHAPTER),
+    );
+    for r in layout_ctx
         .linked_stylesheets
         .iter()
         .take(MAX_RULES_PER_CHAPTER)
         .cloned()
-        .collect();
-    let mut css_order: u32 = rules
-        .last()
-        .map(|r| r.order.saturating_add(1))
-        .unwrap_or(0);
+    {
+        rules.push(r);
+    }
+    let mut css_order: u32 = rules.next_order();
 
     let mut blocks: Vec<Block> = Vec::new();
     // Insert before assigning subsequent layout indices. Adjacent requests share a boundary.
@@ -2067,12 +2069,10 @@ pub fn parse_html_to_chapter_with_layout(
                 .last()
                 .map(|f| f.style.clone())
                 .unwrap_or_else(ComputedStyle::default);
-            let mut eval_nodes: Vec<ElementNode> =
-                dom_stack.iter().map(|f| f.node.clone()).collect();
-            eval_nodes.push(el_node.clone());
-            let mut el_style = resolve_element_style(
-                &rules,
-                &eval_nodes,
+            let mut el_style = rules.resolve_element_style_with(
+                &dom_stack,
+                &el_node,
+                |f| &f.node,
                 attrs.get("style").map(|s| s.as_str()),
                 &parent_style,
                 doc_direction,

@@ -386,13 +386,18 @@ impl EpubBook {
     /// Collects all embedded `@font-face` declarations from the EPUB's CSS stylesheets
     /// (and their `@import` chains), resolved to verified archive resource paths.
     pub fn list_font_faces(&mut self) -> Vec<EmbeddedFontFace> {
+        let mut seen_queued: HashSet<&str> = self
+            .css_manifest_hrefs
+            .iter()
+            .map(String::as_str)
+            .collect();
         let mut queue: Vec<(String, usize)> = self
             .css_manifest_hrefs
             .iter()
             .map(|p| (p.clone(), 0))
             .collect();
         for cached_path in self.css_cache.keys() {
-            if !self.css_manifest_hrefs.iter().any(|p| p == cached_path) {
+            if seen_queued.insert(cached_path.as_str()) {
                 queue.push((cached_path.clone(), 0));
             }
         }
@@ -439,9 +444,9 @@ impl EpubBook {
                     continue;
                 };
                 let decoded = percent_decode(&resolved);
-                let archive_path = if self.archive.by_name(&resolved).is_ok() {
+                let archive_path = if self.archive.index_for_name(&resolved).is_some() {
                     resolved
-                } else if decoded != resolved && self.archive.by_name(&decoded).is_ok() {
+                } else if decoded != resolved && self.archive.index_for_name(&decoded).is_some() {
                     decoded
                 } else {
                     continue;
@@ -630,9 +635,9 @@ fn read_zip_string_bounded(
 
 fn find_first_opf(archive: &mut ZipArchive<File>) -> Option<String> {
     for i in 0..archive.len() {
-        if let Ok(entry) = archive.by_index(i) {
-            if entry.name().to_ascii_lowercase().ends_with(".opf") {
-                return Some(entry.name().to_string());
+        if let Some(name) = archive.name_for_index(i) {
+            if name.to_ascii_lowercase().ends_with(".opf") {
+                return Some(name.to_string());
             }
         }
     }

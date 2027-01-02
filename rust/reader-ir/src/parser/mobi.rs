@@ -450,16 +450,24 @@ impl MobiBook {
             .ok_or_else(|| format!("MOBI chapter {chapter_index} out of bounds"))
     }
 
-    pub fn load_resource(&self, resource_path: &str) -> Result<Vec<u8>, String> {
+    /// Borrows a parsed chapter IR without cloning (used by search indexing fast path).
+    pub fn chapter_ref(&self, chapter_index: u32) -> Option<&ChapterIr> {
+        self.chapters.get(chapter_index as usize)
+    }
+
+    /// Borrows an embedded image resource without cloning (used by JNI byte array copy).
+    pub fn load_resource_ref(&self, resource_path: &str) -> Option<&[u8]> {
         if let Some(bytes) = self.images.get(resource_path) {
-            return Ok(bytes.clone());
+            return Some(bytes.as_slice());
         }
-        if let Some(normalized) = super::html::normalize_kindle_embed_uri(resource_path) {
-            if let Some(bytes) = self.images.get(&normalized) {
-                return Ok(bytes.clone());
-            }
-        }
-        Err(format!("MOBI image not found: {resource_path}"))
+        let normalized = super::html::normalize_kindle_embed_uri(resource_path)?;
+        self.images.get(&normalized).map(Vec::as_slice)
+    }
+
+    pub fn load_resource(&self, resource_path: &str) -> Result<Vec<u8>, String> {
+        self.load_resource_ref(resource_path)
+            .map(|bytes| bytes.to_vec())
+            .ok_or_else(|| format!("MOBI image not found: {resource_path}"))
     }
 }
 

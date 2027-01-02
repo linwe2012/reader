@@ -781,6 +781,7 @@ class NativeBookIrSession private constructor(
         if (closed || handle == 0L || !NativeBookIrBridge.isAvailable) return
         val sidecar = File(dir, SEARCH_INDEX_FILENAME)
         if (sidecar.isFile) {
+            awaitForegroundIdle()
             val tLoad = ColdLaunchPerf.nowMs()
             val ok =
                 synchronized(this) {
@@ -1177,6 +1178,7 @@ class NativeBookIrSession private constructor(
         cachedEmbeddedFonts?.let { return it }
         return withContext(Dispatchers.IO) {
             if (closed) return@withContext emptyMap()
+            awaitForegroundIdle()
             val json =
                 synchronized(this@NativeBookIrSession) {
                     if (closed || handle == 0L || !NativeBookIrBridge.isAvailable) {
@@ -1205,6 +1207,7 @@ class NativeBookIrSession private constructor(
                 if (!seenVariants.add(dedupeKey)) continue
                 val fontFile = File(fontsDir, "${sha256HexPrefix(spec.resourcePath)}.ttf")
                 if (!fontFile.isFile || fontFile.length() < 12L) {
+                    awaitForegroundIdle()
                     val bytes =
                         synchronized(this@NativeBookIrSession) {
                             if (closed || handle == 0L) {
@@ -1299,11 +1302,24 @@ class NativeBookIrSession private constructor(
                 ext.blockCount == chapter.blocks.size &&
                 ext.baselineFingerprint == computeChapterBaselineFingerprint(chapter)
 
-        private fun svgCacheKey(
+        internal fun svgCacheKey(
             svgXml: String,
             maxWidthPx: Int,
             inkColorArgb: Int,
-        ): String = "svg:${svgXml.hashCode()}:${svgXml.length}:$maxWidthPx:$inkColorArgb"
+        ): String {
+            val trimmed = svgXml.trim()
+            val hash = fnv1a64Hex(trimmed)
+            return "svg:$hash:${trimmed.length}:$maxWidthPx:$inkColorArgb"
+        }
+
+        private fun fnv1a64Hex(input: String): String {
+            var h = -0x340d631b7bdddcdbL // 0xcbf29ce484222325
+            for (i in input.indices) {
+                h = h xor input[i].code.toLong()
+                h *= 0x100000001b3L
+            }
+            return java.lang.Long.toUnsignedString(h, 16)
+        }
 
         private fun mathCacheKey(
             source: String,

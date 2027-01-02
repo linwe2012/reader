@@ -916,6 +916,9 @@ fn load_indexed_chapter_from_book(
             &fallback_title,
         ));
     }
+    if let Some(chapter) = book.chapter_ir_ref(ref_index) {
+        return Ok(build_indexed_chapter(manifest, ch_idx, chapter));
+    }
     let chapter = book.load_chapter(ref_index)?;
     Ok(build_indexed_chapter(manifest, ch_idx, &chapter))
 }
@@ -2345,5 +2348,43 @@ mod tests {
         assert_eq!(indexed.section_heading(indexed.slots[1].heading_idx), "Strength Basics");
         assert_eq!(indexed.slots[2].kind, SearchBlockKind::Caption);
         assert_eq!(indexed.slots[2].text, "The diagram");
+    }
+
+    #[cfg(feature = "mobi")]
+    #[test]
+    fn mobi_fast_search_index_borrows_chapter_ir_without_clone() {
+        let html = b"<h1>MOBI Title</h1><p>Unique searchable phrase inside Kindle chapter.</p>";
+        let mut header = [0u8; 244];
+        header[0..2].copy_from_slice(&1u16.to_be_bytes());
+        header[4..8].copy_from_slice(&(html.len() as u32).to_be_bytes());
+        header[8..10].copy_from_slice(&1u16.to_be_bytes());
+        header[10..12].copy_from_slice(&4096u16.to_be_bytes());
+        header[16..20].copy_from_slice(b"MOBI");
+        header[20..24].copy_from_slice(&228u32.to_be_bytes());
+        header[28..32].copy_from_slice(&65001u32.to_be_bytes());
+        header[36..40].copy_from_slice(&8u32.to_be_bytes());
+        header[108..112].copy_from_slice(&u32::MAX.to_be_bytes());
+        let mut data = vec![0; 96];
+        data[60..68].copy_from_slice(b"BOOKMOBI");
+        data[76..78].copy_from_slice(&2u16.to_be_bytes());
+        for (i, record) in [&header[..], &html[..]].iter().enumerate() {
+            let n = data.len() as u32;
+            data[78 + 8 * i..82 + 8 * i].copy_from_slice(&n.to_be_bytes());
+            data.extend_from_slice(record);
+        }
+
+        let mobi = crate::parser::mobi::MobiBook::from_bytes(&data, "mobi-test", crate::BookFormatKind::Azw3)
+            .expect("valid mobi");
+        assert!(mobi.chapter_ref(0).is_some());
+        let mut opened = OpenedBook::Mobi(mobi);
+        assert!(opened.chapter_ir_ref(0).is_some());
+
+        let mut index = BookSearchIndex::new();
+        let res = opened
+            .search_with_index(&SearchQuery::literal("searchable phrase"), &mut index)
+            .expect("search succeeds");
+        assert_eq!(res.hits.len(), 1);
+        assert_eq!(res.hits[0].chapter_index, 0);
+        assert_eq!(res.hits[0].chapter_title, "MOBI Title");
     }
 }

@@ -10,6 +10,8 @@
 //! - Logical alignment resolution (`left`/`right`/`start`/`end`) aware of `direction`.
 //! - Strict memory/time bounds and path traversal / remote-fetch rejection.
 
+use std::collections::HashMap;
+
 use crate::{
     unsupported_layout_flags, BorderStyleKind, CssLength, CssLengthUnit, FontFamilyKind,
     TextAlign, WritingDirection,
@@ -620,47 +622,196 @@ fn parse_simple_selector(
 
 /// Match a parsed selector against an element stack (last element = target element).
 pub fn selector_matches(selector: &Selector, stack: &[ElementNode]) -> bool {
-    if stack.is_empty() || selector.parts.is_empty() {
+    if stack.is_empty() {
+        return false;
+    }
+    let last = stack.len() - 1;
+    selector_matches_with(selector, &stack[..last], &stack[last], |n| n)
+}
+
+/// Match a parsed selector against `ancestors` + `target` without cloning the ancestor stack.
+pub fn selector_matches_with<T>(
+    selector: &Selector,
+    ancestors: &[T],
+    target: &ElementNode,
+    node_of: impl Fn(&T) -> &ElementNode,
+) -> bool {
+    if selector.parts.is_empty() {
         return false;
     }
     let last_part = selector.parts.len() - 1;
-    let last_node = stack.len() - 1;
-    if !stack[last_node].matches_simple(&selector.parts[last_part]) {
+    if !target.matches_simple(&selector.parts[last_part]) {
         return false;
     }
     if last_part == 0 {
         return true;
     }
-    match_ancestors(&selector.parts, last_part, stack, last_node)
+    match_ancestors_with(&selector.parts, last_part, ancestors, ancestors.len(), &node_of)
 }
 
-fn match_ancestors(
+fn match_ancestors_with<T>(
     parts: &[SimpleSelector],
     part_idx: usize,
-    stack: &[ElementNode],
-    node_idx: usize,
+    ancestors: &[T],
+    ancestor_len: usize,
+    node_of: &impl Fn(&T) -> &ElementNode,
 ) -> bool {
     if part_idx == 0 {
         return true;
     }
-    if node_idx == 0 {
+    if ancestor_len == 0 {
         return false;
     }
     let prev_part_idx = part_idx - 1;
     let require_direct_child = parts[part_idx].direct_child_of_prev;
     if require_direct_child {
-        let parent_idx = node_idx - 1;
-        stack[parent_idx].matches_simple(&parts[prev_part_idx])
-            && match_ancestors(parts, prev_part_idx, stack, parent_idx)
+        let parent_idx = ancestor_len - 1;
+        node_of(&ancestors[parent_idx]).matches_simple(&parts[prev_part_idx])
+            && match_ancestors_with(parts, prev_part_idx, ancestors, parent_idx, node_of)
     } else {
-        for cand in (0..node_idx).rev() {
-            if stack[cand].matches_simple(&parts[prev_part_idx])
-                && match_ancestors(parts, prev_part_idx, stack, cand)
+        for cand in (0..ancestor_len).rev() {
+            if node_of(&ancestors[cand]).matches_simple(&parts[prev_part_idx])
+                && match_ancestors_with(parts, prev_part_idx, ancestors, cand, node_of)
             {
                 return true;
             }
         }
         false
+    }
+}
+
+/// Indexed CSS rule collection keyed by right-most simple selector (`#id`, `.class`, `tag`, `*`).
+///
+/// Preserves exact CSS cascade semantics (specificity, source order, `!important`, inline styles)
+/// while reducing per-element matching from O(rules) to O(bucket_size).
+#[derive(Debug, Clone, Default)]
+pub struct CssRuleIndex {
+    rules: Vec<CssStyleRule>,
+    by_id: HashMap<String, Vec<usize>>,
+    by_class: HashMap<String, Vec<usize>>,
+    by_tag: HashMap<String, Vec<usize>>,
+    universal: Vec<usize>,
+}
+
+impl CssRuleIndex {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_capacity(cap: usize) -> Self {
+        Self {
+            rules: Vec::with_capacity(cap),
+            by_id: HashMap::new(),
+            by_class: HashMap::new(),
+            by_tag: HashMap::new(),
+            universal: Vec::new(),
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.rules.len()
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    #[inline]
+    pub fn next_order(&self) -> u32 {
+        self.rules
+            .last()
+            .map(|r| r.order.saturating_add(1))
+            .unwrap_or(0)
+    }
+
+    pub fn push(&mut self, rule: CssStyleRule) {
+        let idx = self.rules.len();
+        if let Some(last) = rule.selector.parts.last() {
+            if let Some(ref id) = last.id {
+                self.by_id.entry(id.clone()).or_default().push(idx);
+            } else if !last.classes.is_empty() {
+                // Index under the smallest existing class bucket; lookup checks every class on target.
+                let key = last
+                    .classes
+                    .iter()
+                    .min_by_key(|c| self.by_class.get(c.as_str()).map_or(0, Vec::len))
+                    .expect("non-empty classes");
+                self.by_class.entry(key.clone()).or_default().push(idx);
+            } else if let Some(ref tag) = last.tag {
+                if tag != "*" {
+                    self.by_tag.entry(tag.clone()).or_default().push(idx);
+                } else {
+                    self.universal.push(idx);
+                }
+            } else {
+                self.universal.push(idx);
+            }
+        }
+        self.rules.push(rule);
+    }
+
+    #[inline]
+    fn for_each_candidate(&self, target: &ElementNode, mut visit: impl FnMut(&CssStyleRule)) {
+        if let Some(ref id) = target.id {
+            if let Some(bucket) = self.by_id.get(id.as_str()) {
+                for &idx in bucket {
+                    visit(&self.rules[idx]);
+                }
+            }
+        }
+        for cls in &target.classes {
+            if let Some(bucket) = self.by_class.get(cls.as_str()) {
+                for &idx in bucket {
+                    visit(&self.rules[idx]);
+                }
+            }
+        }
+        if let Some(bucket) = self.by_tag.get(target.tag.as_str()) {
+            for &idx in bucket {
+                visit(&self.rules[idx]);
+            }
+        }
+        for &idx in &self.universal {
+            visit(&self.rules[idx]);
+        }
+    }
+
+    pub fn resolve_element_style(
+        &self,
+        stack: &[ElementNode],
+        inline_style: Option<&str>,
+        parent: &ComputedStyle,
+        doc_direction: WritingDirection,
+    ) -> ComputedStyle {
+        let Some((target, ancestors)) = stack.split_last() else {
+            return resolve_element_style_candidates(
+                inline_style,
+                parent,
+                doc_direction,
+                |_apply| {},
+            );
+        };
+        self.resolve_element_style_with(ancestors, target, |n| n, inline_style, parent, doc_direction)
+    }
+
+    pub fn resolve_element_style_with<T>(
+        &self,
+        ancestors: &[T],
+        target: &ElementNode,
+        node_of: impl Fn(&T) -> &ElementNode,
+        inline_style: Option<&str>,
+        parent: &ComputedStyle,
+        doc_direction: WritingDirection,
+    ) -> ComputedStyle {
+        resolve_element_style_candidates(inline_style, parent, doc_direction, |apply| {
+            self.for_each_candidate(target, |rule| {
+                if selector_matches_with(&rule.selector, ancestors, target, &node_of) {
+                    apply(&rule.declarations, false, rule.selector.specificity, rule.order);
+                }
+            });
+        })
     }
 }
 
@@ -931,6 +1082,21 @@ pub fn resolve_element_style(
     inline_style: Option<&str>,
     parent: &ComputedStyle,
     doc_direction: WritingDirection,
+) -> ComputedStyle {
+    resolve_element_style_candidates(inline_style, parent, doc_direction, |apply| {
+        for rule in rules {
+            if selector_matches(&rule.selector, stack) {
+                apply(&rule.declarations, false, rule.selector.specificity, rule.order);
+            }
+        }
+    })
+}
+
+fn resolve_element_style_candidates(
+    inline_style: Option<&str>,
+    parent: &ComputedStyle,
+    doc_direction: WritingDirection,
+    match_rules: impl FnOnce(&mut dyn FnMut(&[Declaration], bool, Specificity, u32)),
 ) -> ComputedStyle {
     let mut font_size = Cascaded::<RawFontSize>::default();
     let mut font_weight = Cascaded::<u16>::default();
@@ -1251,11 +1417,7 @@ pub fn resolve_element_style(
         }
     };
 
-    for rule in rules {
-        if selector_matches(&rule.selector, stack) {
-            apply_decls(&rule.declarations, false, rule.selector.specificity, rule.order);
-        }
-    }
+    match_rules(&mut apply_decls);
 
     if let Some(inline) = inline_style {
         let inline_decls = parse_declaration_list(inline);
@@ -1785,6 +1947,118 @@ mod tests {
         assert_eq!(child_style.margin_top, CssLength::new(CssLengthUnit::Em, 40)); // !important won over div.box p.subhead
         assert_eq!(child_style.text_indent, CssLength::zero()); // explicit 0 reset
         assert_eq!(child_style.font_weight, Some(400)); // explicit normal reset
+    }
+
+    #[test]
+    fn rule_index_matches_linear_cascade_exactly() {
+        let mut order = 0;
+        let sheet = parse_stylesheet(
+            r#"
+            * { color: #111111; }
+            p { font-size: 1em; text-indent: 2em; font-weight: bold; }
+            .a.b { font-style: italic; margin-bottom: 0.5em; }
+            .subhead { font-size: 1.2em; line-height: 1em; margin-top: 0.4em; text-indent: 0; font-weight: normal; }
+            div.box p.subhead { margin-top: 0.8em; }
+            div.box > p { margin-left: 1em; }
+            .subhead { margin-top: 0.4em !important; }
+            #hero { font-size: 1.5em; }
+            p#hero.subhead { color: #222222; }
+            div.box > p#hero.a.b { margin-bottom: 1.2em; }
+            "#,
+            &mut order,
+        );
+        let mut index = CssRuleIndex::with_capacity(sheet.rules.len());
+        for rule in sheet.rules.iter().cloned() {
+            index.push(rule);
+        }
+
+        let cases: Vec<(Vec<ElementNode>, Option<&str>)> = vec![
+            (
+                vec![ElementNode {
+                    tag: "div".to_string(),
+                    id: None,
+                    classes: vec!["box".to_string()],
+                }],
+                None,
+            ),
+            (
+                vec![
+                    ElementNode {
+                        tag: "div".to_string(),
+                        id: None,
+                        classes: vec!["box".to_string()],
+                    },
+                    ElementNode {
+                        tag: "p".to_string(),
+                        id: None,
+                        classes: vec!["subhead".to_string()],
+                    },
+                ],
+                None,
+            ),
+            (
+                vec![
+                    ElementNode {
+                        tag: "div".to_string(),
+                        id: None,
+                        classes: vec!["box".to_string()],
+                    },
+                    ElementNode {
+                        tag: "p".to_string(),
+                        id: Some("hero".to_string()),
+                        classes: vec!["b".to_string(), "subhead".to_string(), "a".to_string()],
+                    },
+                ],
+                Some("text-indent: 3em; margin-left: 2em !important"),
+            ),
+            (
+                vec![
+                    ElementNode {
+                        tag: "div".to_string(),
+                        id: None,
+                        classes: vec!["box".to_string()],
+                    },
+                    ElementNode {
+                        tag: "section".to_string(),
+                        id: None,
+                        classes: vec![],
+                    },
+                    ElementNode {
+                        tag: "p".to_string(),
+                        id: None,
+                        classes: vec!["b".to_string(), "a".to_string()],
+                    },
+                ],
+                None,
+            ),
+        ];
+
+        for (stack, inline) in cases {
+            let expected = resolve_element_style(
+                &sheet.rules,
+                &stack,
+                inline,
+                &ComputedStyle::default(),
+                WritingDirection::Ltr,
+            );
+            let actual = index.resolve_element_style(
+                &stack,
+                inline,
+                &ComputedStyle::default(),
+                WritingDirection::Ltr,
+            );
+            assert_eq!(actual, expected, "mismatch for stack={stack:?} inline={inline:?}");
+            let (target, ancestors) = stack.split_last().unwrap();
+            let actual_split = index.resolve_element_style_with(
+                ancestors,
+                target,
+                |n| n,
+                inline,
+                &ComputedStyle::default(),
+                WritingDirection::Ltr,
+            );
+            assert_eq!(actual_split, expected);
+        }
     }
 
     #[test]
