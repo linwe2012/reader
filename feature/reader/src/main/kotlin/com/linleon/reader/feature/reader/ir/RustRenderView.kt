@@ -174,6 +174,7 @@ fun RustRenderView(
     onHighlightSelection: (blockIndex: Int, startChar: Int, endChar: Int, text: String) -> Unit = { _, _, _, _ -> },
     onNoteSelection: (blockIndex: Int, startChar: Int, endChar: Int, text: String) -> Unit = { _, _, _, _ -> },
     onBookPageCountsReady: (chapterPageCounts: IntArray, totalPages: Int) -> Unit = { _, _ -> },
+    guideLineYPx: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     val systemIsDark = isSystemInDarkTheme()
@@ -993,6 +994,23 @@ fun RustRenderView(
                         }
                     }
                 }
+            }
+        }
+
+        if (guideLineYPx != null &&
+            guideLineYPx.isFinite() &&
+            guideLineYPx >= 0f &&
+            guideLineYPx <= heightPx.toFloat()
+        ) {
+            val guideStrokePx = with(density) { 1.5.dp.toPx() }
+            val guideColor = accentColor.copy(alpha = if (isDark) 0.42f else 0.34f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawLine(
+                    color = guideColor,
+                    start = Offset(0f, guideLineYPx),
+                    end = Offset(size.width, guideLineYPx),
+                    strokeWidth = guideStrokePx,
+                )
             }
         }
 

@@ -2,6 +2,7 @@ pub mod font_metrics;
 pub mod media_embed;
 pub mod page_engine;
 pub mod txt_typography;
+pub mod vertical_layout;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};

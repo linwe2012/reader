@@ -142,12 +142,14 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -272,6 +274,7 @@ import com.linleon.reader.feature.reader.gaze.StationaryGazeCalibrationOverlay
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
+import com.linleon.reader.feature.reader.ir.RustOverlaySpan
 import com.linleon.reader.feature.reader.ir.RustRenderView
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
@@ -303,6 +306,7 @@ import com.linleon.reader.model.ReaderThemePreset
 import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsPlayerGlassStyle
+import com.linleon.reader.model.TtsSentence
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -2024,14 +2028,80 @@ fun ReaderScreen(
                                     ?.takeIf { it.href.startsWith("ir-ch:") }
                                     ?.position
                                     ?: 0
+                            val uriHandler = LocalUriHandler.current
+                            val rustOverlays =
+                                remember(
+                                    state.bookmarks,
+                                    state.searchMatches,
+                                    activeTtsSentence,
+                                    activeTtsWordStart,
+                                    activeTtsWordEnd,
+                                    rustChapterIndex,
+                                    chrome.accent,
+                                    palette.isDark,
+                                ) {
+                                    buildRustOverlays(
+                                        bookmarks = state.bookmarks,
+                                        searchMatches = state.searchMatches,
+                                        activeTtsSentence = activeTtsSentence,
+                                        activeTtsWordStart = activeTtsWordStart,
+                                        activeTtsWordEnd = activeTtsWordEnd,
+                                        rustChapterIndex = rustChapterIndex,
+                                        accentColor = chrome.accent,
+                                        isDark = palette.isDark,
+                                    )
+                                }
                             RustRenderView(
                                 bookHandle = state.rustRenderBookHandle,
                                 chapterIndex = rustChapterIndex,
                                 chapterCount = state.rustRenderChapterCount,
                                 settings = effectiveSettings,
                                 palette = effectiveSettings.themePreset,
+                                overlays = rustOverlays,
                                 initialPageIndex = rustInitialPage,
                                 onToggleOverlay = callbacks.onToggleOverlay,
+                                onLinkTap = { href, isFootnote, text ->
+                                    when {
+                                        href.startsWith("http://", ignoreCase = true) ||
+                                            href.startsWith("https://", ignoreCase = true) ||
+                                            href.startsWith("mailto:", ignoreCase = true) -> {
+                                            runCatching { uriHandler.openUri(href) }
+                                        }
+                                        href.startsWith("txtnote:inline:") -> {
+                                            val noteText = href.removePrefix("txtnote:inline:").ifBlank { text }
+                                            if (noteText.isNotBlank()) {
+                                                snapshotCaptureScope.launch {
+                                                    snackbarHostState.showSnackbar(noteText)
+                                                }
+                                            }
+                                        }
+                                        isFootnote && href.startsWith("txtnote:") -> {
+                                            val noteLabel = text.ifBlank { href.removePrefix("txtnote:") }
+                                            if (noteLabel.isNotBlank()) {
+                                                snapshotCaptureScope.launch {
+                                                    snackbarHostState.showSnackbar(noteLabel)
+                                                }
+                                            }
+                                        }
+                                        href.startsWith("ir-ch:") -> {
+                                            val targetIdx = parseIrChapterIndex(href)
+                                            if (targetIdx != null && targetIdx in 0 until state.rustRenderChapterCount) {
+                                                rustChapterIndex = targetIdx
+                                            }
+                                        }
+                                        href.startsWith("#") -> {
+                                            val anchor = href.removePrefix("#").trim()
+                                            val targetIdx =
+                                                anchor.toIntOrNull()
+                                                    ?: state.tocItems
+                                                        .indexOfFirst { it.href.substringAfter('#', "") == anchor }
+                                                        .takeIf { it >= 0 }
+                                            if (targetIdx != null && targetIdx in 0 until state.rustRenderChapterCount) {
+                                                rustChapterIndex = targetIdx
+                                            }
+                                        }
+                                    }
+                                },
                                 onPageChanged = { chIdx, pageIdx, pageCount ->
                                     rustChapterIndex = chIdx
                                     val safeChapters = state.rustRenderChapterCount.coerceAtLeast(1)
@@ -7621,4 +7691,162 @@ internal fun TextReaderNavigatorController.followSpeech(
 ) {
     val line = locator.href.removePrefix("line:").toIntOrNull() ?: return
     goToAnchor(line, locator.position ?: 0, onlyIfOffscreen)
+}
+
+private fun parseIrChapterIndex(href: String): Int? =
+    href
+        .takeIf { it.startsWith("ir-ch:") }
+        ?.removePrefix("ir-ch:")
+        ?.substringBefore('#')
+        ?.substringBefore('?')
+        ?.toIntOrNull()
+
+private fun buildRustOverlays(
+    bookmarks: List<Bookmark>,
+    searchMatches: List<TextSearchMatch>,
+    activeTtsSentence: TtsSentence?,
+    activeTtsWordStart: Int?,
+    activeTtsWordEnd: Int?,
+    rustChapterIndex: Int,
+    accentColor: Color,
+    isDark: Boolean,
+): List<RustOverlaySpan> {
+    val spans = ArrayList<RustOverlaySpan>(bookmarks.size + searchMatches.size + 2)
+    val highlightArgb = (if (isDark) Color(0x4AD6A84A) else Color(0x55F2C94C)).toArgb()
+    val underlineArgb = accentColor.copy(alpha = 0.90f).toArgb()
+    val searchArgb = accentColor.copy(alpha = if (isDark) 0.30f else 0.22f).toArgb()
+    val ttsSentenceArgb = accentColor.copy(alpha = if (isDark) 0.26f else 0.18f).toArgb()
+    val ttsWordArgb = accentColor.copy(alpha = if (isDark) 0.44f else 0.34f).toArgb()
+
+    for (bookmark in bookmarks) {
+        val kind = BookmarkAnnotationCodec.kindOf(bookmark)
+        if (!kind.isHighlighted && !kind.isUnderlined) continue
+        val locator = LocatorCodec.decode(bookmark.locatorJson) ?: continue
+        val matchesChapter =
+            when {
+                locator.href.startsWith("ir-ch:") ->
+                    parseIrChapterIndex(locator.href) == rustChapterIndex
+                locator.chapterIndex != null ->
+                    locator.chapterIndex == rustChapterIndex
+                locator.href.startsWith("line:") -> true
+                else -> false
+            }
+        if (!matchesChapter) continue
+        val blockIndex =
+            when {
+                locator.href.startsWith("line:") ->
+                    locator.href.removePrefix("line:").toIntOrNull()
+                else ->
+                    locator.blockIndex?.takeIf { it >= 0 }
+                        ?: locator.position?.takeIf { it >= 0 }
+            } ?: continue
+        if (blockIndex < 0) continue
+        val spanText = locator.highlightText?.takeIf { it.isNotEmpty() } ?: bookmark.excerpt
+        if (spanText.isEmpty()) continue
+        val startChar = (locator.utf16Offset ?: 0).coerceAtLeast(0)
+        val endChar = startChar + spanText.length
+        if (kind.isHighlighted) {
+            spans +=
+                RustOverlaySpan(
+                    blockIndex = blockIndex,
+                    startChar = startChar,
+                    endChar = endChar,
+                    argb = highlightArgb,
+                    kind = 0,
+                )
+        }
+        if (kind.isUnderlined) {
+            spans +=
+                RustOverlaySpan(
+                    blockIndex = blockIndex,
+                    startChar = startChar,
+                    endChar = endChar,
+                    argb = underlineArgb,
+                    kind = 1,
+                )
+        }
+    }
+
+    for (match in searchMatches) {
+        val decoded = match.locatorJson?.let(LocatorCodec::decode)
+        val matchesChapter =
+            when {
+                decoded != null && decoded.href.startsWith("ir-ch:") ->
+                    parseIrChapterIndex(decoded.href) == rustChapterIndex
+                decoded != null && decoded.chapterIndex != null ->
+                    decoded.chapterIndex == rustChapterIndex
+                decoded != null && decoded.href.startsWith("line:") -> true
+                decoded != null ->
+                    match.tocHref?.let { parseIrChapterIndex(it) == rustChapterIndex } == true
+                match.tocHref?.startsWith("ir-ch:") == true ->
+                    parseIrChapterIndex(match.tocHref) == rustChapterIndex
+                else -> true
+            }
+        if (!matchesChapter) continue
+        val blockIndex = decoded?.blockIndex?.takeIf { it >= 0 } ?: match.lineIndex
+        if (blockIndex < 0) continue
+        val startChar = match.charOffsetInLine.coerceAtLeast(0)
+        val matchLength =
+            if (match.matchEnd > match.matchStart && match.matchStart >= 0) {
+                match.matchEnd - match.matchStart
+            } else {
+                match.snippet.length
+            }
+        if (matchLength <= 0) continue
+        spans +=
+            RustOverlaySpan(
+                blockIndex = blockIndex,
+                startChar = startChar,
+                endChar = startChar + matchLength,
+                argb = searchArgb,
+                kind = 3,
+            )
+    }
+
+    if (activeTtsSentence != null) {
+        val loc = activeTtsSentence.locator
+        val matchesChapter =
+            when {
+                loc.href.startsWith("ir-ch:") ->
+                    parseIrChapterIndex(loc.href) == rustChapterIndex
+                loc.chapterIndex != null ->
+                    loc.chapterIndex == rustChapterIndex
+                loc.href.startsWith("line:") -> true
+                else -> false
+            }
+        val blockIndex =
+            loc.blockIndex?.takeIf { it >= 0 }
+                ?: loc.href.takeIf { it.startsWith("line:") }?.removePrefix("line:")?.toIntOrNull()
+                ?: loc.position?.takeIf { it >= 0 }
+        if (matchesChapter && blockIndex != null && blockIndex >= 0) {
+            val sentStart = activeTtsSentence.startOffset.coerceAtLeast(0)
+            val sentLength = activeTtsSentence.text.length
+            if (sentLength > 0) {
+                spans +=
+                    RustOverlaySpan(
+                        blockIndex = blockIndex,
+                        startChar = sentStart,
+                        endChar = sentStart + sentLength,
+                        argb = ttsSentenceArgb,
+                        kind = 2,
+                    )
+            }
+            if (activeTtsWordStart != null && activeTtsWordEnd != null && activeTtsWordEnd > activeTtsWordStart) {
+                val wordStart = sentStart + activeTtsWordStart.coerceAtLeast(0)
+                val wordEnd = sentStart + activeTtsWordEnd.coerceAtLeast(0)
+                if (wordEnd > wordStart) {
+                    spans +=
+                        RustOverlaySpan(
+                            blockIndex = blockIndex,
+                            startChar = wordStart,
+                            endChar = wordEnd,
+                            argb = ttsWordArgb,
+                            kind = 2,
+                        )
+                }
+            }
+        }
+    }
+
+    return spans
 }
