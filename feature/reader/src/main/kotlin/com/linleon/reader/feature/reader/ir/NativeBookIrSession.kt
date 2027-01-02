@@ -87,14 +87,14 @@ class NativeBookIrSession private constructor(
     private val appliedLayoutFeatures: Int,
 ) : Closeable {
     private val imageCache =
-        object : LruCache<String, Bitmap>(IMAGE_CACHE_BYTES) {
+        object : LruCache<String, Bitmap>(computeImageCacheBytes()) {
             override fun sizeOf(
                 key: String,
                 value: Bitmap,
             ): Int = value.allocationByteCount
         }
 
-    private val imageLoads = SharedImageLoads<String, Bitmap>()
+    private val imageLoads = SharedImageLoads<String, Bitmap>(parallelism = IMAGE_DECODE_PARALLELISM)
     private val chapterCache = LruCache<Int, BookIrChapter>(CHAPTER_MEMORY_CACHE_COUNT)
     private val imageDimensionsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
     private val foregroundWaitingCount =
@@ -1015,7 +1015,7 @@ class NativeBookIrSession private constructor(
     ): Bitmap? {
         if (closed || resourcePath.isBlank()) return null
         val isSvgExt = resourcePath.endsWith(".svg", ignoreCase = true)
-        val cacheKey = if (isSvgExt) "$resourcePath#$inkColorArgb" else resourcePath
+        val cacheKey = imageCacheKey(resourcePath, inkColorArgb)
         imageCache.get(cacheKey)?.let { return it }
         return imageLoads.load(cacheKey) {
             // Another caller may have populated the cache while this decode waited for a slot.
@@ -1085,14 +1085,20 @@ class NativeBookIrSession private constructor(
         if (closed || svgXml.isBlank() || !NativeBookIrBridge.isAvailable) return null
         val key = svgCacheKey(svgXml, maxWidthPx, inkColorArgb)
         imageCache.get(key)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            if (closed) return@withContext null
-            val rawBytes =
-                NativeBookIrBridge.nativeRenderSvg(svgXml, maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX), inkColorArgb)
-                    ?: return@withContext null
-            val decoded = decodeNativeRgbaOrSampledBitmap(rawBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
-            imageCache.put(key, decoded)
-            decoded
+        return imageLoads.load(key) {
+            imageCache.get(key)?.let { return@load it }
+            withContext(Dispatchers.IO) {
+                if (closed) return@withContext null
+                val rawBytes =
+                    NativeBookIrBridge.nativeRenderSvg(svgXml, maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX), inkColorArgb)
+                        ?: return@withContext null
+                val decoded = decodeNativeRgbaOrSampledBitmap(rawBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+                synchronized(this@NativeBookIrSession) {
+                    if (closed) return@withContext null
+                    imageCache.put(key, decoded)
+                }
+                decoded
+            }
         }
     }
 
@@ -1108,20 +1114,26 @@ class NativeBookIrSession private constructor(
         if (closed || source.isBlank() || !NativeBookIrBridge.isAvailable) return null
         val key = mathCacheKey(source, format, display, fontSizePx, maxWidthPx, inkColorArgb)
         imageCache.get(key)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            if (closed) return@withContext null
-            val rawBytes =
-                NativeBookIrBridge.nativeRenderMath(
-                    source = source,
-                    formatCode = format.code,
-                    display = display,
-                    fontSizePx = fontSizePx.coerceIn(14f, 96f),
-                    maxWidthPx = maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX),
-                    inkColorArgb = inkColorArgb,
-                ) ?: return@withContext null
-            val decoded = decodeNativeRgbaOrSampledBitmap(rawBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
-            imageCache.put(key, decoded)
-            decoded
+        return imageLoads.load(key) {
+            imageCache.get(key)?.let { return@load it }
+            withContext(Dispatchers.IO) {
+                if (closed) return@withContext null
+                val rawBytes =
+                    NativeBookIrBridge.nativeRenderMath(
+                        source = source,
+                        formatCode = format.code,
+                        display = display,
+                        fontSizePx = fontSizePx.coerceIn(14f, 96f),
+                        maxWidthPx = maxWidthPx.coerceIn(64, MAX_IMAGE_DIM_PX),
+                        inkColorArgb = inkColorArgb,
+                    ) ?: return@withContext null
+                val decoded = decodeNativeRgbaOrSampledBitmap(rawBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+                synchronized(this@NativeBookIrSession) {
+                    if (closed) return@withContext null
+                    imageCache.put(key, decoded)
+                }
+                decoded
+            }
         }
     }
 
@@ -1131,8 +1143,7 @@ class NativeBookIrSession private constructor(
         inkColorArgb: Int = DEFAULT_INK_ARGB,
     ): Bitmap? {
         if (closed || resourcePath.isBlank()) return null
-        val key = if (resourcePath.endsWith(".svg", ignoreCase = true)) "$resourcePath#$inkColorArgb" else resourcePath
-        return imageCache.get(key)
+        return imageCache.get(imageCacheKey(resourcePath, inkColorArgb))
     }
 
     fun getCachedSvgBitmap(
@@ -1248,7 +1259,21 @@ class NativeBookIrSession private constructor(
     }
 
     companion object {
-        private const val IMAGE_CACHE_BYTES = 24 * 1024 * 1024 // 24 MB LRU
+        internal const val MIN_IMAGE_CACHE_BYTES = 64 * 1024 * 1024 // 64 MiB floor
+        internal const val MAX_IMAGE_CACHE_BYTES = 128 * 1024 * 1024 // 128 MiB ceiling
+        private const val IMAGE_DECODE_PARALLELISM = 4
+
+        internal fun computeImageCacheBytes(maxHeapBytes: Long = Runtime.getRuntime().maxMemory()): Int {
+            if (maxHeapBytes <= 0L) return MIN_IMAGE_CACHE_BYTES
+            val target = (maxHeapBytes / 5L).coerceIn(MIN_IMAGE_CACHE_BYTES.toLong(), MAX_IMAGE_CACHE_BYTES.toLong())
+            return target.toInt()
+        }
+
+        internal fun imageCacheKey(
+            resourcePath: String,
+            inkColorArgb: Int = DEFAULT_INK_ARGB,
+        ): String = if (resourcePath.endsWith(".svg", ignoreCase = true)) "$resourcePath#$inkColorArgb" else resourcePath
+
         private const val CHAPTER_MEMORY_CACHE_COUNT = 16
         private const val MAX_IMAGE_DIM_PX = 1600
         private const val FULL_RES_IMAGE_MAX_DIM_PX = 4096

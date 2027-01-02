@@ -48,7 +48,7 @@ class CachedPageImageTest {
                     check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer))
                     "image-$index.png" to buffer.toByteArray()
                 }
-            val cache = LruCache<String, Bitmap>(2)
+            val cache = LruCache<String, Bitmap>(6)
             SharedImageLoads<String, Bitmap>().use { loads ->
                 suspend fun warm(index: Int) {
                     prefetchPageImages(pages, index, { cache.get(it) != null }) { path ->
@@ -63,12 +63,14 @@ class CachedPageImageTest {
                 assertEquals(null, firstPixel(0))
                 warm(0)
                 assertEquals(color(1), firstPixel(1))
+                assertEquals(color(2), firstPixel(2))
                 warm(1)
                 assertEquals(color(0), firstPixel(0))
                 assertEquals(null, firstPixel(16))
                 warm(16)
                 assertEquals(color(15), firstPixel(15))
                 assertEquals(color(17), firstPixel(17))
+                assertEquals(color(18), firstPixel(18))
             }
         }
 

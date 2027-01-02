@@ -1974,12 +1974,19 @@ fun TextBookReaderView(
                         if (!pageLayoutReady || pages.isEmpty()) return@LaunchedEffect
                         val textArgb = palette.textColor.toArgb()
                         val center = pagerState.currentPage
-                        val targets = listOf(center, center + 1, center - 1, center + 2)
-                        for (idx in targets) {
-                            val targetPage = pages.getOrNull(idx) ?: continue
-                            for (req in collectPageSvgRequests(targetPage.blocks, textArgb)) {
-                                if (irCachedSvgProvider?.invoke(req.svgXml, req.maxWidthPx, req.inkColorArgb) == null) {
-                                    renderer(req.svgXml, req.maxWidthPx, req.inkColorArgb)
+                        val pageGroups = listOf(listOf(center), listOf(center + 1, center - 1), listOf(center + 2, center - 2))
+                        for (group in pageGroups) {
+                            val requests =
+                                group
+                                    .flatMap { idx ->
+                                        pages.getOrNull(idx)?.let { collectPageSvgRequests(it.blocks, textArgb) }.orEmpty()
+                                    }.filter { req ->
+                                        irCachedSvgProvider?.invoke(req.svgXml, req.maxWidthPx, req.inkColorArgb) == null
+                                    }
+                            if (requests.isEmpty()) continue
+                            coroutineScope {
+                                for (req in requests) {
+                                    launch { renderer(req.svgXml, req.maxWidthPx, req.inkColorArgb) }
                                 }
                             }
                         }
@@ -5310,14 +5317,15 @@ internal suspend fun prefetchPageImages(
         }
     }
 
-    // Start visible media first on jumps. Two full-size figures nearly fill the 24 MiB
-    // session cache, so avoid evicting a neighbor just to speculate two turns ahead.
-    for (batch in paths(center).take(4).chunked(2)) warm(batch)
-    val forward = paths(center + 1).ifEmpty { paths(center + 2) }
-    val backward = paths(center - 1)
-    repeat(2) { index ->
-        warm(listOfNotNull(forward.getOrNull(index), backward.getOrNull(index)))
-    }
+    // Warm visible page media first on jumps, then immediate neighbors (+/-1), then lookahead (+/-2)
+    // in parallel so consecutive page turns hit the 64-128 MiB LRU synchronously.
+    warm(paths(center).take(4))
+    val next = paths(center + 1).take(4)
+    val prev = paths(center - 1).take(4)
+    warm(next + prev)
+    val nextTwo = paths(center + 2).take(2)
+    val prevTwo = paths(center - 2).take(2)
+    warm(nextTwo + prevTwo)
 }
 
 internal fun collectPageImagePaths(blocks: List<TextBlock>): List<String> {
