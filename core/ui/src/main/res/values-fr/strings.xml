@@ -1883,4 +1883,10 @@
     <string name="rust_selection_end_handle">Poignée de fin de sélection</string>
     <string name="rust_renderer_unavailable">Moteur de rendu Rust indisponible</string>
     <string name="rust_renderer_layout_failed">Impossible de mettre en page le chapitre avec Rust</string>
+    <string name="reader_book_narration_badge">Narration intégrée</string>
+    <string name="reader_book_narration_available">Audio inclus dans le livre</string>
+    <string name="reader_book_narration_switch_tts">TTS IA</string>
+    <string name="reader_book_narration_use_book">Audio du livre</string>
+    <string name="reader_book_narration_play">Lire</string>
+    <string name="reader_book_narration_error">Impossible de lire l\'audio du livre</string>
 </resources>

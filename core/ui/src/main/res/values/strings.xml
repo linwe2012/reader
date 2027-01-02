@@ -1883,4 +1883,10 @@
     <string name="rust_selection_end_handle">Selection end handle</string>
     <string name="rust_renderer_unavailable">Rust renderer unavailable</string>
     <string name="rust_renderer_layout_failed">Unable to layout chapter in Rust</string>
+    <string name="reader_book_narration_badge">Book narration</string>
+    <string name="reader_book_narration_available">Book includes narration</string>
+    <string name="reader_book_narration_switch_tts">AI TTS</string>
+    <string name="reader_book_narration_use_book">Book audio</string>
+    <string name="reader_book_narration_play">Play</string>
+    <string name="reader_book_narration_error">Unable to play book narration</string>
 </resources>

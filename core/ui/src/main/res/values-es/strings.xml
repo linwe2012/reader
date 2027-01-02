@@ -1883,4 +1883,10 @@
     <string name="rust_selection_end_handle">Controlador de fin de selección</string>
     <string name="rust_renderer_unavailable">Motor de renderizado Rust no disponible</string>
     <string name="rust_renderer_layout_failed">No se pudo maquetar el capítulo en Rust</string>
+    <string name="reader_book_narration_badge">Narración del libro</string>
+    <string name="reader_book_narration_available">Incluye narración</string>
+    <string name="reader_book_narration_switch_tts">TTS IA</string>
+    <string name="reader_book_narration_use_book">Audio del libro</string>
+    <string name="reader_book_narration_play">Reproducir</string>
+    <string name="reader_book_narration_error">No se pudo reproducir la narración</string>
 </resources>

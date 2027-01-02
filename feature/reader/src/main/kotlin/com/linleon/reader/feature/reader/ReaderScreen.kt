@@ -402,6 +402,11 @@ data class ReaderScreenCallbacks(
     val onTtsSkipNext: () -> Unit = {},
     val onTtsStop: () -> Unit = {},
     val onTtsTapSentence: (lineIndex: Int?, href: String?, sentenceText: String) -> Unit = { _, _, _ -> },
+    val onBookNarrationPlayPause: () -> Unit = {},
+    val onBookNarrationSkipPrevious: () -> Unit = {},
+    val onBookNarrationSkipNext: () -> Unit = {},
+    val onBookNarrationStop: () -> Unit = {},
+    val onSetUseBookNarration: (Boolean) -> Unit = {},
     val onSearchQueryChanged: (String) -> Unit = {},
     val onClearSearch: () -> Unit = {},
     val onToggleSearchRegex: () -> Unit = {},
@@ -3068,6 +3073,187 @@ fun ReaderScreen(
                                     bottom = if (effectiveShowHud && !voiceDrawerExpanded && !searchExpanded) 0.dp else 10.dp,
                                 ),
                     )
+                }
+            }
+
+            // Subtle badge advertising publisher-supplied SMIL audio narration when HUD is open.
+            AnimatedVisibility(
+                visible =
+                    state.hasBookNarration &&
+                        !state.bookNarrationState.isActive &&
+                        !isTtsPlayerActive &&
+                        effectiveShowHud &&
+                        !isModalSheetOrDialogOpen,
+                enter = fadeIn(animationSpec = tween(160)),
+                exit = fadeOut(animationSpec = tween(140)),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 96.dp),
+            ) {
+                com.linleon.reader.core.ui.components.QuietSurface(
+                    role = com.linleon.reader.core.ui.components.QuietMaterialRole.CHROME_BAR,
+                    chrome = chrome,
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Lucide.Volume2,
+                            contentDescription = null,
+                            tint = chrome.accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(UiR.string.reader_book_narration_available),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(
+                            onClick = {
+                                callbacks.onSetUseBookNarration(true)
+                                callbacks.onBookNarrationPlayPause()
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.reader_book_narration_play),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.accent,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Compact inline mini-player for publisher-supplied EPUB 3 Media Overlay narration.
+            AnimatedVisibility(
+                visible =
+                    state.hasBookNarration &&
+                        state.bookNarrationState.isActive &&
+                        !isModalSheetOrDialogOpen,
+                enter = fadeIn(animationSpec = tween(160)),
+                exit = fadeOut(animationSpec = tween(140)),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                val ns = state.bookNarrationState
+                val frac =
+                    if (ns.durationMs > 0L) {
+                        (ns.positionMs.toFloat() / ns.durationMs.toFloat()).coerceIn(0f, 1f)
+                    } else if (ns.totalSegments > 0) {
+                        ((ns.currentIndex + 1).toFloat() / ns.totalSegments.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                com.linleon.reader.core.ui.components.QuietSurface(
+                    role = com.linleon.reader.core.ui.components.QuietMaterialRole.CHROME_BAR,
+                    chrome = chrome,
+                    shape = RoundedCornerShape(22.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.Volume2,
+                                contentDescription = null,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text =
+                                    if (ns.errorMessage != null) {
+                                        stringResource(UiR.string.reader_book_narration_error)
+                                    } else {
+                                        stringResource(UiR.string.reader_book_narration_badge)
+                                    },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (ns.errorMessage != null) MaterialTheme.colorScheme.error else chrome.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${(ns.currentIndex + 1).coerceAtMost(ns.totalSegments)}/${ns.totalSegments}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.inkMuted,
+                            )
+                            TextButton(
+                                onClick = {
+                                    callbacks.onSetUseBookNarration(false)
+                                    callbacks.onTtsPlayPause()
+                                },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(UiR.string.reader_book_narration_switch_tts),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = chrome.accent,
+                                )
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { frac },
+                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                            color = chrome.accent,
+                            trackColor = chrome.ink.copy(alpha = 0.14f),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            IconButton(onClick = callbacks.onBookNarrationSkipPrevious) {
+                                Icon(
+                                    imageVector = Lucide.SkipBack,
+                                    contentDescription = stringResource(UiR.string.tts_prev_sentence),
+                                    tint = chrome.ink,
+                                )
+                            }
+                            IconButton(onClick = callbacks.onBookNarrationPlayPause) {
+                                Icon(
+                                    imageVector = if (ns.isPlaying) Lucide.Pause else Lucide.Play,
+                                    contentDescription =
+                                        stringResource(
+                                            if (ns.isPlaying) UiR.string.reader_media_pause_cd else UiR.string.reader_media_play_cd,
+                                        ),
+                                    tint = chrome.accent,
+                                )
+                            }
+                            IconButton(onClick = callbacks.onBookNarrationSkipNext) {
+                                Icon(
+                                    imageVector = Lucide.SkipForward,
+                                    contentDescription = stringResource(UiR.string.tts_next_sentence),
+                                    tint = chrome.ink,
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = callbacks.onBookNarrationStop) {
+                                Icon(
+                                    imageVector = Lucide.X,
+                                    contentDescription = stringResource(UiR.string.action_close),
+                                    tint = chrome.inkMuted,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

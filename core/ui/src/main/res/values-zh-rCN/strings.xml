@@ -1883,4 +1883,10 @@
     <string name="rust_selection_end_handle">选择结束手柄</string>
     <string name="rust_renderer_unavailable">Rust 渲染引擎不可用</string>
     <string name="rust_renderer_layout_failed">无法在 Rust 中排版章节</string>
+    <string name="reader_book_narration_badge">原书朗读</string>
+    <string name="reader_book_narration_available">此书自带原声朗读</string>
+    <string name="reader_book_narration_switch_tts">AI 朗读</string>
+    <string name="reader_book_narration_use_book">原书音频</string>
+    <string name="reader_book_narration_play">播放</string>
+    <string name="reader_book_narration_error">无法播放原书朗读</string>
 </resources>

@@ -22,6 +22,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.ir.BookNarrationController
+import com.linleon.reader.feature.reader.ir.BookNarrationState
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchFields
 import com.linleon.reader.feature.reader.ir.IrSearchMode
@@ -203,6 +205,9 @@ data class ReaderUiState(
     val rustRenderChapterCount: Int = 0,
     val rustRenderChapterIndex: Int = 0,
     val irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
+    val hasBookNarration: Boolean = false,
+    val useBookNarration: Boolean = true,
+    val bookNarrationState: BookNarrationState = BookNarrationState(),
     val activeRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val renderEngineFallbackReason: IrFallbackReason = IrFallbackReason.NONE,
     val renderEngineFallbackDetail: String? = null,
@@ -468,6 +473,9 @@ class ReaderViewModel(
     }
 
     private var embeddedFontsJob: Job? = null
+    private var mediaOverlaysJob: Job? = null
+    private var bookNarrationStateJob: Job? = null
+    private var bookNarrationController: BookNarrationController? = null
     private var unsupportedFlagsJob: Job? = null
     private var backgroundTxtIndexJob: Job? = null
     private val progressWriteMutex = Mutex()
@@ -724,6 +732,7 @@ class ReaderViewModel(
                     when (outcome) {
                         is NativeIrOpenOutcome.Ready -> {
                             embeddedFontsJob?.cancel()
+                            clearBookNarration()
                             unsupportedFlagsJob?.cancel()
                             stopBackgroundPaginator()
                             activeNativeIrSession?.close()
@@ -843,6 +852,35 @@ class ReaderViewModel(
                                         }
                                     }
                             }
+                            mediaOverlaysJob =
+                                viewModelScope.launch {
+                                    val points = openedSession.loadMediaOverlays()
+                                    if (activeNativeIrSession === openedSession && points.isNotEmpty()) {
+                                        val controller =
+                                            BookNarrationController(
+                                                scope = viewModelScope,
+                                                syncPoints = points,
+                                                extractAudio = openedSession::extractMediaToCache,
+                                            )
+                                        bookNarrationController = controller
+                                        _uiState.update {
+                                            it.copy(
+                                                hasBookNarration = true,
+                                                useBookNarration = true,
+                                                bookNarrationState = controller.state.value,
+                                            )
+                                        }
+                                        bookNarrationStateJob?.cancel()
+                                        bookNarrationStateJob =
+                                            viewModelScope.launch {
+                                                controller.state.collect { ns ->
+                                                    if (bookNarrationController === controller) {
+                                                        _uiState.update { it.copy(bookNarrationState = ns) }
+                                                    }
+                                                }
+                                            }
+                                    }
+                                }
                             ColdLaunchPerf.mark("vm_isLoading_false", "engine=ir blocks=${outcome.analyzedBook.blocks.size}")
                             return
                         }
@@ -3972,6 +4010,42 @@ class ReaderViewModel(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    private fun clearBookNarration() {
+        mediaOverlaysJob?.cancel()
+        mediaOverlaysJob = null
+        bookNarrationStateJob?.cancel()
+        bookNarrationStateJob = null
+        bookNarrationController?.stop()
+        bookNarrationController = null
+    }
+
+    fun toggleBookNarrationPlayback() {
+        val controller = bookNarrationController ?: return
+        val locator = _uiState.value.currentLocator
+        val anchorId =
+            locator?.blockId?.takeIf { it.isNotBlank() }
+                ?: locator?.href?.substringAfter('#', missingDelimiterValue = "")
+        controller.startOrToggle(
+            chapterHref = locator?.href,
+            anchorId = anchorId?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    fun skipBookNarration(delta: Int) {
+        bookNarrationController?.skip(delta)
+    }
+
+    fun stopBookNarration() {
+        bookNarrationController?.stop()
+    }
+
+    fun setUseBookNarration(useBook: Boolean) {
+        if (!useBook) {
+            bookNarrationController?.stop()
+        }
+        _uiState.update { it.copy(useBookNarration = useBook) }
+    }
+
     override fun onCleared() {
         readingTimerJob?.cancel()
         keepAwakeJob?.cancel()
@@ -3980,6 +4054,7 @@ class ReaderViewModel(
         loadMoreSearchJob?.cancel()
         activeSearchCursorId = 0L
         embeddedFontsJob?.cancel()
+        clearBookNarration()
         backgroundTxtIndexJob?.cancel()
         flushProgressNow()
         activeTextSession?.close()

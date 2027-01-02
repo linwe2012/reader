@@ -4138,8 +4138,12 @@ class MainActivity : AppCompatActivity() {
                             onExitReader()
                         },
                         onOpenTts = {
-                            showTtsSheet = true
-                            readerViewModel.startReadAloud()
+                            if (state.hasBookNarration && state.useBookNarration) {
+                                readerViewModel.toggleBookNarrationPlayback()
+                            } else {
+                                showTtsSheet = true
+                                readerViewModel.startReadAloud()
+                            }
                         },
                         onPickCustomFont = {
                             fontPicker.launch(arrayOf("*/*"))
@@ -4246,6 +4250,11 @@ class MainActivity : AppCompatActivity() {
                         onTtsSkipNext = ttsController::skipNext,
                         onTtsStop = ttsController::stop,
                         onTtsTapSentence = readerViewModel::jumpToTtsSentence,
+                        onBookNarrationPlayPause = readerViewModel::toggleBookNarrationPlayback,
+                        onBookNarrationSkipPrevious = { readerViewModel.skipBookNarration(-1) },
+                        onBookNarrationSkipNext = { readerViewModel.skipBookNarration(1) },
+                        onBookNarrationStop = readerViewModel::stopBookNarration,
+                        onSetUseBookNarration = readerViewModel::setUseBookNarration,
                         onSearchQueryChanged = readerViewModel::onSearchQueryChanged,
                         onClearSearch = readerViewModel::clearBookSearch,
                         onToggleSearchRegex = readerViewModel::toggleSearchRegex,

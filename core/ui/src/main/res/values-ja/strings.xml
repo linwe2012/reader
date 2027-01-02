@@ -1877,4 +1877,10 @@
     <string name="rust_selection_end_handle">選択終了ハンドル</string>
     <string name="rust_renderer_unavailable">Rust レンダラーが利用できません</string>
     <string name="rust_renderer_layout_failed">Rust で章をレイアウトできませんでした</string>
+    <string name="reader_book_narration_badge">書籍の音声</string>
+    <string name="reader_book_narration_available">音声付き書籍</string>
+    <string name="reader_book_narration_switch_tts">AI 音声</string>
+    <string name="reader_book_narration_use_book">書籍音声</string>
+    <string name="reader_book_narration_play">再生</string>
+    <string name="reader_book_narration_error">書籍の音声を再生できません</string>
 </resources>
