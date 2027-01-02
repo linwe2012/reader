@@ -2063,6 +2063,15 @@ fun ReaderScreen(
                                 onHighlightSelection = { blockIndex, _, _, text ->
                                     callbacks.onAddTextAnnotation(AnnotationKind.HIGHLIGHT, blockIndex, text, "")
                                 },
+                                onNoteSelection = { blockIndex, _, _, text ->
+                                    pendingNoteLocator = null
+                                    noteDraft =
+                                        NoteEditorDraft(
+                                            selectedText = text,
+                                            lineIndex = blockIndex,
+                                            initialKind = AnnotationKind.HIGHLIGHT,
+                                        )
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

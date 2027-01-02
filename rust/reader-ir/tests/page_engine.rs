@@ -1027,3 +1027,186 @@ fn table_with_col_span_and_row_span_paginates_consistently_and_renders() {
     }
     assert!(hit_table, "expected hit_test to locate text inside table block");
 }
+
+#[test]
+fn page_plain_text_handles_empty_wrapped_cjk_english_and_blank_paragraphs() {
+    // Empty page and out-of-range page index return empty string.
+    let cfg = default_cfg(280, 480);
+    let empty_layout = layout_chapter(&empty_chapter(Vec::new()), cfg);
+    assert_eq!(empty_layout.page_plain_text(0), "");
+    assert_eq!(empty_layout.page_plain_text(1), "");
+
+    // Multi-block chapter with wrapped English, wrapped CJK, mixed CJK+English,
+    // an empty paragraph, and a whitespace-only paragraph.
+    let english = "Alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu.";
+    let cjk = "这是一段用于测试无障碍朗读与中文自动换行的长文本内容，应当保持连贯。";
+    let chapter = empty_chapter(vec![
+        Block::Heading {
+            level: 1,
+            id: "h1".to_string(),
+            style: BlockStyle::default(),
+            inlines: vec![Inline::plain("Title")],
+        },
+        Block::Paragraph {
+            id: "p_en".to_string(),
+            style: BlockStyle::default(),
+            inlines: vec![Inline::plain(english)],
+        },
+        Block::Paragraph {
+            id: "p_empty".to_string(),
+            style: BlockStyle::default(),
+            inlines: Vec::new(),
+        },
+        Block::Paragraph {
+            id: "p_ws".to_string(),
+            style: BlockStyle::default(),
+            inlines: vec![Inline::plain("   ")],
+        },
+        Block::Paragraph {
+            id: "p_cjk".to_string(),
+            style: BlockStyle::default(),
+            inlines: vec![Inline::plain(cjk)],
+        },
+        Block::Paragraph {
+            id: "p_mixed".to_string(),
+            style: BlockStyle::default(),
+            inlines: vec![Inline::plain("中文 English 中文 English 中文 English 中文 English")],
+        },
+    ]);
+    let layout = layout_chapter(&chapter, cfg);
+    let text = layout.page_plain_text(0);
+    let expected = format!(
+        "Title\n{english}\n{cjk}\n中文 English 中文 English 中文 English 中文 English"
+    );
+    assert_eq!(text, expected);
+    assert!(!text.contains("\n\n"), "blank paragraphs should not duplicate newlines");
+    assert_eq!(layout.page_plain_text(layout.page_count()), "");
+}
+
+#[test]
+fn selection_handle_rects_match_endpoints_and_reject_invalid_ranges() {
+    let chapter = empty_chapter(vec![
+        Block::Heading {
+            level: 1,
+            id: "h1".to_string(),
+            style: BlockStyle {
+                align: TextAlign::Start,
+                ..BlockStyle::default()
+            },
+            inlines: vec![Inline::plain("Chapter One")],
+        },
+        Block::Paragraph {
+            id: "p1".to_string(),
+            style: BlockStyle::default(),
+            inlines: vec![Inline::plain(
+                "Alpha beta gamma delta epsilon zeta eta theta iota kappa.",
+            )],
+        },
+    ]);
+    let cfg = default_cfg(300, 480);
+    let layout = layout_chapter(&chapter, cfg);
+    assert_eq!(layout.page_count(), 1);
+
+    // Multi-block, multi-line selection endpoints match selection rects.
+    let sel = layout.select_range(0, 26.0, 26.0, 260.0, 180.0);
+    assert!(sel.rects.len() >= 2, "expected multi-line selection");
+    let (start_r, end_r) = layout
+        .selection_handle_rects(0, sel.start_block, sel.start_char, sel.end_block, sel.end_char)
+        .expect("handle rects for valid selection");
+    for r in [start_r, end_r] {
+        assert!(r[2] > r[0] && r[3] > r[1]);
+    }
+    let first_sel = sel.rects.first().unwrap();
+    let last_sel = sel.rects.last().unwrap();
+    assert!((start_r[0] - first_sel[0]).abs() < 0.01);
+    assert!((start_r[1] - first_sel[1]).abs() < 0.01);
+    assert!((start_r[3] - first_sel[3]).abs() < 0.01);
+    assert!((end_r[2] - last_sel[2]).abs() < 0.01);
+    assert!((end_r[1] - last_sel[1]).abs() < 0.01);
+    assert!((end_r[3] - last_sel[3]).abs() < 0.01);
+
+    // Single-glyph range returns identical start and end rects.
+    let (s1, e1) = layout
+        .selection_handle_rects(0, 0, 2, 0, 3)
+        .expect("single glyph handle rects");
+    assert_eq!(s1, e1);
+
+    // Empty, reversed, negative, out-of-range page, and non-matching ranges return None.
+    assert!(layout.selection_handle_rects(0, 0, 3, 0, 3).is_none());
+    assert!(layout.selection_handle_rects(0, 0, 5, 0, 2).is_none());
+    assert!(layout.selection_handle_rects(0, 1, 0, 0, 5).is_none());
+    assert!(layout.selection_handle_rects(0, -1, 0, 0, 3).is_none());
+    assert!(layout.selection_handle_rects(0, 0, -1, 0, 3).is_none());
+    assert!(layout.selection_handle_rects(0, 0, 0, -1, 3).is_none());
+    assert!(layout.selection_handle_rects(0, 0, 0, 0, -1).is_none());
+    assert!(layout.selection_handle_rects(5, 0, 0, 0, 3).is_none());
+    assert!(layout.selection_handle_rects(0, 99, 0, 99, 5).is_none());
+}
+
+#[test]
+fn page_image_hrefs_deduplicates_and_scopes_to_page() {
+    let chapter = empty_chapter(vec![
+        Block::Image {
+            id: "i1".to_string(),
+            resource_path: "images/a.png".to_string(),
+            alt: "A".to_string(),
+            caption: String::new(),
+            width_px: 400,
+            height_px: 60,
+        },
+        Block::Image {
+            id: "i2".to_string(),
+            resource_path: "images/b.jpg".to_string(),
+            alt: "B".to_string(),
+            caption: String::new(),
+            width_px: 400,
+            height_px: 60,
+        },
+        Block::Image {
+            id: "i3".to_string(),
+            resource_path: "images/a.png".to_string(),
+            alt: "A dup".to_string(),
+            caption: String::new(),
+            width_px: 400,
+            height_px: 60,
+        },
+        Block::Image {
+            id: "i_empty".to_string(),
+            resource_path: "   ".to_string(),
+            alt: "Empty".to_string(),
+            caption: String::new(),
+            width_px: 400,
+            height_px: 60,
+        },
+        Block::Svg {
+            id: "svg1".to_string(),
+            svg_xml: r##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="40"><rect width="400" height="40" fill="#000"/></svg>"##.to_string(),
+            width_px: 400,
+            height_px: 40,
+            alt: "SVG".to_string(),
+        },
+        Block::PageBreak,
+        Block::Image {
+            id: "i4".to_string(),
+            resource_path: "images/c.webp".to_string(),
+            alt: "C".to_string(),
+            caption: String::new(),
+            width_px: 400,
+            height_px: 60,
+        },
+    ]);
+
+    let cfg = default_cfg(360, 640);
+    let layout = layout_chapter(&chapter, cfg);
+    assert_eq!(layout.page_count(), 2);
+
+    assert_eq!(
+        layout.page_image_hrefs(0),
+        vec!["images/a.png".to_string(), "images/b.jpg".to_string()]
+    );
+    assert_eq!(layout.page_image_hrefs(1), vec!["images/c.webp".to_string()]);
+    assert!(layout.page_image_hrefs(2).is_empty());
+
+    let empty_layout = layout_chapter(&empty_chapter(Vec::new()), cfg);
+    assert!(empty_layout.page_image_hrefs(0).is_empty());
+}

@@ -5,7 +5,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -39,6 +41,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -52,6 +55,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -60,6 +67,7 @@ import com.composables.icons.lucide.BookOpen
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Highlighter
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.quietGlassBackground
@@ -93,8 +101,13 @@ private const val MAX_CACHED_PAGES = 5
 private const val PREFETCH_RADIUS = 2
 private const val CHAPTER_SWIPE_THRESHOLD_DP = 76f
 private const val SELECTION_PILL_HEIGHT_DP = 44f
-private const val SELECTION_PILL_EST_WIDTH_DP = 256f
+private const val SELECTION_PILL_EST_WIDTH_DP = 328f
 private const val SELECTION_PILL_MARGIN_DP = 10f
+private const val SELECTION_HANDLE_DROP_DP = 20f
+private const val SELECTION_HANDLE_TOUCH_DP = 44f
+private const val SELECTION_HANDLE_TIP_TOP_DP = 4f
+private const val SELECTION_HANDLE_TIP_EDGE_DP = 12f
+private const val SELECTION_STEM_STROKE_DP = 2f
 
 private data class RustLayoutKey(
     val bookHandle: Long,
@@ -136,6 +149,7 @@ private data class RustBookPageCountKey(
 private data class ActiveRustSelection(
     val pageIndex: Int,
     val result: RustSelectionResult,
+    val handles: RustSelectionHandles?,
     val showActions: Boolean,
 )
 
@@ -158,6 +172,7 @@ fun RustRenderView(
     onCopySelection: (String) -> Unit = {},
     onDefineSelection: (String) -> Unit = {},
     onHighlightSelection: (blockIndex: Int, startChar: Int, endChar: Int, text: String) -> Unit = { _, _, _, _ -> },
+    onNoteSelection: (blockIndex: Int, startChar: Int, endChar: Int, text: String) -> Unit = { _, _, _, _ -> },
     onBookPageCountsReady: (chapterPageCounts: IntArray, totalPages: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
@@ -189,6 +204,7 @@ fun RustRenderView(
     val currentOnCopySelection by rememberUpdatedState(onCopySelection)
     val currentOnDefineSelection by rememberUpdatedState(onDefineSelection)
     val currentOnHighlightSelection by rememberUpdatedState(onHighlightSelection)
+    val currentOnNoteSelection by rememberUpdatedState(onNoteSelection)
     val currentOnBookPageCountsReady by rememberUpdatedState(onBookPageCountsReady)
 
     BoxWithConstraints(
@@ -295,6 +311,7 @@ fun RustRenderView(
         var bookTotalPages by remember { mutableIntStateOf(0) }
         var lastCountedKey by remember { mutableStateOf<RustBookPageCountKey?>(null) }
         val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
+        val pagePlainTexts = remember { mutableStateMapOf<Int, String>() }
         val lruOrder = remember { ArrayDeque<Int>() }
         var renderedOverlays by remember { mutableStateOf<List<RustOverlaySpan>?>(null) }
         var activeSelection by remember { mutableStateOf<ActiveRustSelection?>(null) }
@@ -355,6 +372,7 @@ fun RustRenderView(
                     if (!bmp.isRecycled) bmp.recycle()
                 }
                 pageBitmaps.clear()
+                pagePlainTexts.clear()
                 lruOrder.clear()
                 if (oldHandle > 0L) {
                     RustRenderBridge.disposeLayout(oldHandle)
@@ -404,6 +422,7 @@ fun RustRenderView(
                 }
 
             pageBitmaps.clear()
+            pagePlainTexts.clear()
             lruOrder.clear()
             layoutHandle = newHandle
             pageCount = newCount
@@ -446,12 +465,23 @@ fun RustRenderView(
                 if (activeSelection?.pageIndex != idx) {
                     activeSelection = null
                 }
+                if (!pagePlainTexts.containsKey(idx)) {
+                    val handleSnapshot = layoutHandle
+                    val plainText =
+                        withContext(Dispatchers.Default) {
+                            RustRenderBridge.getPagePlainText(handleSnapshot, idx)
+                        }
+                    if (layoutHandle == handleSnapshot && plainText.isNotEmpty()) {
+                        pagePlainTexts[idx] = plainText
+                    }
+                }
             }
         }
 
         // Async page renderer + LRU cache (current +/- 2 pages, capped at MAX_CACHED_PAGES)
         val overlaySnapshot = remember(overlays) { overlays.toList() }
-        LaunchedEffect(layoutHandle, pageCount, pagerState.currentPage, overlaySnapshot) {
+        val bookHandleSnapshot = layoutKey.bookHandle
+        LaunchedEffect(bookHandleSnapshot, layoutHandle, pageCount, pagerState.currentPage, overlaySnapshot) {
             if (layoutHandle <= 0L || pageCount <= 0) return@LaunchedEffect
             val handleSnapshot = layoutHandle
             val center = pagerState.currentPage.coerceIn(0, pageCount - 1)
@@ -480,7 +510,13 @@ fun RustRenderView(
                 }
                 val bitmap =
                     withContext(Dispatchers.Default) {
-                        val rgba = RustRenderBridge.renderPageRgba(handleSnapshot, pageIdx, overlaySnapshot)
+                        val rgba =
+                            RustRenderBridge.renderPageRgbaWithBookImages(
+                                bookHandle = bookHandleSnapshot,
+                                layoutHandle = handleSnapshot,
+                                pageIndex = pageIdx,
+                                overlays = overlaySnapshot,
+                            )
                         rgbaToBitmap(rgba, widthPx, heightPx)
                     } ?: continue
                 if (layoutHandle != handleSnapshot) {
@@ -587,6 +623,7 @@ fun RustRenderView(
                         .nestedScroll(overscrollNestedConnection),
             ) { pageIdx ->
                 val pageBitmap = pageBitmaps[pageIdx]
+                val pagePlainText = pagePlainTexts[pageIdx].orEmpty()
                 val pageSelection = activeSelection?.takeIf { it.pageIndex == pageIdx }
                 var dragStart by remember(layoutHandle, pageIdx) { mutableStateOf(Offset.Zero) }
                 var dragSeq by remember(layoutHandle, pageIdx) { mutableIntStateOf(0) }
@@ -596,7 +633,11 @@ fun RustRenderView(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .pointerInput(layoutHandle, pageIdx, pageCount, chapterIndex, chapterCount) {
+                            .semantics {
+                                if (pagePlainText.isNotEmpty()) {
+                                    text = AnnotatedString(pagePlainText)
+                                }
+                            }.pointerInput(layoutHandle, pageIdx, pageCount, chapterIndex, chapterCount) {
                                 detectTapGestures { tapOffset ->
                                     if (activeSelection != null) {
                                         activeSelection = null
@@ -654,21 +695,29 @@ fun RustRenderView(
                                         isDragging = true
                                         dragStart = startOffset
                                         scope.launch {
-                                            val sel =
+                                            val (sel, handles) =
                                                 withContext(Dispatchers.Default) {
-                                                    RustRenderBridge.selectRange(
-                                                        layoutHandle = handleSnapshot,
-                                                        pageIndex = pageIdx,
-                                                        x1 = startOffset.x,
-                                                        y1 = startOffset.y,
-                                                        x2 = startOffset.x,
-                                                        y2 = startOffset.y,
-                                                    )
+                                                    val s =
+                                                        RustRenderBridge.selectRange(
+                                                            layoutHandle = handleSnapshot,
+                                                            pageIndex = pageIdx,
+                                                            x1 = startOffset.x,
+                                                            y1 = startOffset.y,
+                                                            x2 = startOffset.x,
+                                                            y2 = startOffset.y,
+                                                        )
+                                                    val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                    s to h
                                                 }
                                             if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
                                             activeSelection =
                                                 if (!sel.isEmpty) {
-                                                    ActiveRustSelection(pageIdx, sel, showActions = !isDragging)
+                                                    ActiveRustSelection(
+                                                        pageIndex = pageIdx,
+                                                        result = sel,
+                                                        handles = handles,
+                                                        showActions = !isDragging,
+                                                    )
                                                 } else {
                                                     null
                                                 }
@@ -681,21 +730,29 @@ fun RustRenderView(
                                         val seq = ++dragSeq
                                         val endPos = change.position
                                         scope.launch {
-                                            val sel =
+                                            val (sel, handles) =
                                                 withContext(Dispatchers.Default) {
-                                                    RustRenderBridge.selectRange(
-                                                        layoutHandle = handleSnapshot,
-                                                        pageIndex = pageIdx,
-                                                        x1 = dragStart.x,
-                                                        y1 = dragStart.y,
-                                                        x2 = endPos.x,
-                                                        y2 = endPos.y,
-                                                    )
+                                                    val s =
+                                                        RustRenderBridge.selectRange(
+                                                            layoutHandle = handleSnapshot,
+                                                            pageIndex = pageIdx,
+                                                            x1 = dragStart.x,
+                                                            y1 = dragStart.y,
+                                                            x2 = endPos.x,
+                                                            y2 = endPos.y,
+                                                        )
+                                                    val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                    s to h
                                                 }
                                             if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
                                             if (!sel.isEmpty) {
                                                 activeSelection =
-                                                    ActiveRustSelection(pageIdx, sel, showActions = !isDragging)
+                                                    ActiveRustSelection(
+                                                        pageIndex = pageIdx,
+                                                        result = sel,
+                                                        handles = handles,
+                                                        showActions = !isDragging,
+                                                    )
                                             }
                                         }
                                     },
@@ -731,8 +788,10 @@ fun RustRenderView(
                     }
 
                     if (pageSelection != null && !pageSelection.result.isEmpty) {
+                        val resolvedHandles = resolveSelectionHandles(pageSelection.result, pageSelection.handles)
                         val selTint = accentColor.copy(alpha = if (isDark) 0.34f else 0.24f)
                         val cornerPx = with(density) { 4.dp.toPx() }
+                        val stemStrokePx = with(density) { SELECTION_STEM_STROKE_DP.dp.toPx() }
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             for (rect in pageSelection.result.rects) {
                                 val w = (rect.right - rect.left).coerceAtLeast(1f)
@@ -744,6 +803,160 @@ fun RustRenderView(
                                     cornerRadius = CornerRadius(cornerPx, cornerPx),
                                 )
                             }
+                            if (resolvedHandles != null) {
+                                drawLine(
+                                    color = accentColor,
+                                    start = Offset(resolvedHandles.startLeft, resolvedHandles.startTop),
+                                    end = Offset(resolvedHandles.startLeft, resolvedHandles.startBottom),
+                                    strokeWidth = stemStrokePx,
+                                )
+                                drawLine(
+                                    color = accentColor,
+                                    start = Offset(resolvedHandles.endRight, resolvedHandles.endTop),
+                                    end = Offset(resolvedHandles.endRight, resolvedHandles.endBottom),
+                                    strokeWidth = stemStrokePx,
+                                )
+                            }
+                        }
+
+                        if (resolvedHandles != null) {
+                            val currentHandlesState by rememberUpdatedState(resolvedHandles)
+                            RustSelectionTeardropHandle(
+                                isStart = true,
+                                tipX = resolvedHandles.startLeft,
+                                tipY = resolvedHandles.startBottom,
+                                accentColor = accentColor,
+                                surfaceColor = effectivePalette.backgroundColor,
+                                layoutHandle = layoutHandle,
+                                pageIndex = pageIdx,
+                                onDragBegin = {
+                                    isDragging = true
+                                    val h = currentHandlesState
+                                    val anchor =
+                                        Offset(
+                                            (h.endLeft + h.endRight) * 0.5f,
+                                            (h.endTop + h.endBottom) * 0.5f,
+                                        )
+                                    val startPoint =
+                                        Offset(
+                                            (h.startLeft + h.startRight) * 0.5f,
+                                            (h.startTop + h.startBottom) * 0.5f,
+                                        )
+                                    val current = activeSelection
+                                    if (current != null && current.pageIndex == pageIdx) {
+                                        activeSelection = current.copy(showActions = false)
+                                    }
+                                    anchor to startPoint
+                                },
+                                onDragMove = { anchor, moving ->
+                                    val handleSnapshot = layoutHandle
+                                    if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
+                                    val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
+                                    val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
+                                    val seq = ++dragSeq
+                                    scope.launch {
+                                        val (sel, handles) =
+                                            withContext(Dispatchers.Default) {
+                                                val s =
+                                                    RustRenderBridge.selectRange(
+                                                        layoutHandle = handleSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x1 = anchor.x,
+                                                        y1 = anchor.y,
+                                                        x2 = clampedX,
+                                                        y2 = clampedY,
+                                                    )
+                                                val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                s to h
+                                            }
+                                        if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
+                                        if (!sel.isEmpty) {
+                                            activeSelection =
+                                                ActiveRustSelection(
+                                                    pageIndex = pageIdx,
+                                                    result = sel,
+                                                    handles = handles,
+                                                    showActions = false,
+                                                )
+                                        }
+                                    }
+                                },
+                                onDragFinished = {
+                                    isDragging = false
+                                    val current = activeSelection
+                                    if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
+                                        activeSelection = current.copy(showActions = true)
+                                    }
+                                },
+                            )
+                            RustSelectionTeardropHandle(
+                                isStart = false,
+                                tipX = resolvedHandles.endRight,
+                                tipY = resolvedHandles.endBottom,
+                                accentColor = accentColor,
+                                surfaceColor = effectivePalette.backgroundColor,
+                                layoutHandle = layoutHandle,
+                                pageIndex = pageIdx,
+                                onDragBegin = {
+                                    isDragging = true
+                                    val h = currentHandlesState
+                                    val anchor =
+                                        Offset(
+                                            (h.startLeft + h.startRight) * 0.5f,
+                                            (h.startTop + h.startBottom) * 0.5f,
+                                        )
+                                    val startPoint =
+                                        Offset(
+                                            (h.endLeft + h.endRight) * 0.5f,
+                                            (h.endTop + h.endBottom) * 0.5f,
+                                        )
+                                    val current = activeSelection
+                                    if (current != null && current.pageIndex == pageIdx) {
+                                        activeSelection = current.copy(showActions = false)
+                                    }
+                                    anchor to startPoint
+                                },
+                                onDragMove = { anchor, moving ->
+                                    val handleSnapshot = layoutHandle
+                                    if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
+                                    val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
+                                    val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
+                                    val seq = ++dragSeq
+                                    scope.launch {
+                                        val (sel, handles) =
+                                            withContext(Dispatchers.Default) {
+                                                val s =
+                                                    RustRenderBridge.selectRange(
+                                                        layoutHandle = handleSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x1 = anchor.x,
+                                                        y1 = anchor.y,
+                                                        x2 = clampedX,
+                                                        y2 = clampedY,
+                                                    )
+                                                val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                s to h
+                                            }
+                                        if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
+                                        if (!sel.isEmpty) {
+                                            activeSelection =
+                                                ActiveRustSelection(
+                                                    pageIndex = pageIdx,
+                                                    result = sel,
+                                                    handles = handles,
+                                                    showActions = false,
+                                                )
+                                        }
+                                    }
+                                },
+                                onDragFinished = {
+                                    isDragging = false
+                                    val current = activeSelection
+                                    if (current != null && current.pageIndex == pageIdx && !current.result.isEmpty) {
+                                        activeSelection = current.copy(showActions = true)
+                                    }
+                                },
+                            )
                         }
 
                         if (pageSelection.showActions) {
@@ -766,6 +979,11 @@ fun RustRenderView(
                                 onHighlight = {
                                     val r = pageSelection.result
                                     currentOnHighlightSelection(r.startBlock, r.startChar, r.endChar, r.text)
+                                    activeSelection = null
+                                },
+                                onNote = {
+                                    val r = pageSelection.result
+                                    currentOnNoteSelection(r.startBlock, r.startChar, r.endChar, r.text)
                                     activeSelection = null
                                 },
                                 onDismiss = {
@@ -827,6 +1045,101 @@ fun RustRenderView(
 }
 
 @Composable
+private fun RustSelectionTeardropHandle(
+    isStart: Boolean,
+    tipX: Float,
+    tipY: Float,
+    accentColor: Color,
+    surfaceColor: Color,
+    layoutHandle: Long,
+    pageIndex: Int,
+    onDragBegin: () -> Pair<Offset, Offset>,
+    onDragMove: (anchor: Offset, moving: Offset) -> Unit,
+    onDragFinished: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val touchPx = with(density) { SELECTION_HANDLE_TOUCH_DP.dp.toPx() }
+    val tipTopPx = with(density) { SELECTION_HANDLE_TIP_TOP_DP.dp.toPx() }
+    val tipEdgePx = with(density) { SELECTION_HANDLE_TIP_EDGE_DP.dp.toPx() }
+
+    val currentOnDragBegin by rememberUpdatedState(onDragBegin)
+    val currentOnDragMove by rememberUpdatedState(onDragMove)
+    val currentOnDragFinished by rememberUpdatedState(onDragFinished)
+
+    val shape =
+        if (isStart) {
+            RoundedCornerShape(
+                topStartPercent = 50,
+                topEndPercent = 0,
+                bottomEndPercent = 50,
+                bottomStartPercent = 50,
+            )
+        } else {
+            RoundedCornerShape(
+                topStartPercent = 0,
+                topEndPercent = 50,
+                bottomEndPercent = 50,
+                bottomStartPercent = 50,
+            )
+        }
+
+    val offsetX =
+        if (isStart) {
+            (tipX - (touchPx - tipEdgePx)).roundToInt()
+        } else {
+            (tipX - tipEdgePx).roundToInt()
+        }
+    val offsetY = (tipY - tipTopPx).roundToInt()
+
+    Box(
+        modifier =
+            Modifier
+                .offset { IntOffset(offsetX, offsetY) }
+                .size(SELECTION_HANDLE_TOUCH_DP.dp)
+                .semantics {
+                    contentDescription =
+                        if (isStart) {
+                            "Selection start handle"
+                        } else {
+                            "Selection end handle"
+                        }
+                }.pointerInput(layoutHandle, pageIndex, isStart) {
+                    var anchor = Offset.Zero
+                    var moving = Offset.Zero
+                    detectDragGestures(
+                        onDragStart = {
+                            val pair = currentOnDragBegin()
+                            anchor = pair.first
+                            moving = pair.second
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            moving += dragAmount
+                            currentOnDragMove(anchor, moving)
+                        },
+                        onDragEnd = { currentOnDragFinished() },
+                        onDragCancel = { currentOnDragFinished() },
+                    )
+                },
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .align(if (isStart) Alignment.TopEnd else Alignment.TopStart)
+                    .padding(
+                        top = SELECTION_HANDLE_TIP_TOP_DP.dp,
+                        start = if (isStart) 0.dp else SELECTION_HANDLE_TIP_EDGE_DP.dp,
+                        end = if (isStart) SELECTION_HANDLE_TIP_EDGE_DP.dp else 0.dp,
+                    ).size(SELECTION_HANDLE_DROP_DP.dp)
+                    .shadow(elevation = 3.dp, shape = shape, clip = false)
+                    .background(color = accentColor, shape = shape)
+                    .border(width = 1.dp, color = surfaceColor.copy(alpha = 0.85f), shape = shape)
+                    .clip(shape),
+        )
+    }
+}
+
+@Composable
 private fun RustSelectionActionPill(
     selection: RustSelectionResult,
     viewportWidthPx: Int,
@@ -838,6 +1151,7 @@ private fun RustSelectionActionPill(
     onCopy: () -> Unit,
     onDefine: () -> Unit,
     onHighlight: () -> Unit,
+    onNote: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -846,6 +1160,7 @@ private fun RustSelectionActionPill(
     val pillHeightPx = with(density) { SELECTION_PILL_HEIGHT_DP.dp.toPx() }
     val pillWidthEstPx = with(density) { SELECTION_PILL_EST_WIDTH_DP.dp.toPx() }
     val marginPx = with(density) { SELECTION_PILL_MARGIN_DP.dp.toPx() }
+    val handleClearancePx = with(density) { (SELECTION_HANDLE_DROP_DP + 6f).dp.toPx() }
 
     val minLeft = selection.rects.minOf { it.left }
     val maxRight = selection.rects.maxOf { it.right }
@@ -858,7 +1173,7 @@ private fun RustSelectionActionPill(
     val offsetX = rawOffsetX.coerceIn(marginPx, maxOffsetX).roundToInt()
 
     val aboveY = minTop - pillHeightPx - marginPx
-    val belowY = maxBottom + marginPx
+    val belowY = maxBottom + handleClearancePx
     val offsetY =
         if (aboveY >= marginPx) {
             aboveY
@@ -917,6 +1232,12 @@ private fun RustSelectionActionPill(
             tint = accentColor,
             onClick = onHighlight,
         )
+        SelectionPillButton(
+            icon = Lucide.Pencil,
+            label = "Note",
+            tint = inkColor,
+            onClick = onNote,
+        )
         Box(
             modifier =
                 Modifier
@@ -933,6 +1254,41 @@ private fun RustSelectionActionPill(
             )
         }
     }
+}
+
+private fun fetchSelectionHandles(
+    layoutHandle: Long,
+    pageIndex: Int,
+    selection: RustSelectionResult,
+): RustSelectionHandles? {
+    if (selection.isEmpty) return null
+    return RustRenderBridge.getSelectionHandleRects(
+        layoutHandle = layoutHandle,
+        pageIndex = pageIndex,
+        startBlock = selection.startBlock,
+        startChar = selection.startChar,
+        endBlock = selection.endBlock,
+        endChar = selection.endChar,
+    )
+}
+
+private fun resolveSelectionHandles(
+    selection: RustSelectionResult,
+    exact: RustSelectionHandles?,
+): RustSelectionHandles? {
+    if (exact != null) return exact
+    val first = selection.rects.firstOrNull() ?: return null
+    val last = selection.rects.lastOrNull() ?: return null
+    return RustSelectionHandles(
+        startLeft = first.left,
+        startTop = first.top,
+        startRight = first.right,
+        startBottom = first.bottom,
+        endLeft = last.left,
+        endTop = last.top,
+        endRight = last.right,
+        endBottom = last.bottom,
+    )
 }
 
 @Composable

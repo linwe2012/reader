@@ -1759,3 +1759,219 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridg
     }
     arr
 }
+
+fn detect_image_mime_and_dims(href: &str, bytes: &[u8]) -> (String, u32, u32) {
+    if bytes.len() >= 8 && &bytes[..8] == b"\x89PNG\r\n\x1a\n" {
+        let (w, h) = if bytes.len() >= 24 && &bytes[12..16] == b"IHDR" {
+            let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+            let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+            (w, h)
+        } else {
+            (0, 0)
+        };
+        return ("image/png".to_string(), w, h);
+    }
+
+    let path_no_frag = href
+        .split('#')
+        .next()
+        .unwrap_or(href)
+        .split('?')
+        .next()
+        .unwrap_or(href)
+        .trim();
+    if path_no_frag.to_ascii_lowercase().ends_with(".svg") {
+        return ("image/svg+xml".to_string(), 0, 0);
+    }
+
+    let prefix_len = bytes.len().min(512);
+    let head = match std::str::from_utf8(&bytes[..prefix_len]) {
+        Ok(s) => s,
+        Err(e) => std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or(""),
+    };
+    let trimmed = head.trim_start_matches('\u{feff}').trim_start();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("<svg") || (lower.starts_with("<?xml") && lower.contains("<svg")) {
+        return ("image/svg+xml".to_string(), 0, 0);
+    }
+
+    if bytes.len() >= 3 && bytes[..3] == [0xFF, 0xD8, 0xFF] {
+        return ("image/jpeg".to_string(), 0, 0);
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return ("image/webp".to_string(), 0, 0);
+    }
+    if bytes.len() >= 6 && (&bytes[..6] == b"GIF87a" || &bytes[..6] == b"GIF89a") {
+        return ("image/gif".to_string(), 0, 0);
+    }
+
+    ("application/octet-stream".to_string(), 0, 0)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeGetPagePlainText<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+) -> JString<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust page plain text");
+        return env.new_string("").unwrap_or_default();
+    }
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string("").unwrap_or_default();
+        }
+    };
+    let text = layout.page_plain_text(page_index as usize);
+    env.new_string(text).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeGetSelectionHandleRects<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    start_block: jint,
+    start_char: jint,
+    end_block: jint,
+    end_char: jint,
+) -> jni::objects::JFloatArray<'local> {
+    if page_index < 0 || start_block < 0 || start_char < 0 || end_block < 0 || end_char < 0 {
+        return jni::objects::JFloatArray::default();
+    }
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return jni::objects::JFloatArray::default();
+        }
+    };
+    let Some((start_rect, end_rect)) = layout.selection_handle_rects(
+        page_index as usize,
+        start_block,
+        start_char,
+        end_block,
+        end_char,
+    ) else {
+        return jni::objects::JFloatArray::default();
+    };
+    let vals = [
+        json_f32(start_rect[0]),
+        json_f32(start_rect[1]),
+        json_f32(start_rect[2]),
+        json_f32(start_rect[3]),
+        json_f32(end_rect[0]),
+        json_f32(end_rect[1]),
+        json_f32(end_rect[2]),
+        json_f32(end_rect[3]),
+    ];
+    let arr = match env.new_float_array(8) {
+        Ok(a) => a,
+        Err(e) => {
+            set_last_error(format!("Failed allocating selection handle array: {e}"));
+            return jni::objects::JFloatArray::default();
+        }
+    };
+    if let Err(e) = env.set_float_array_region(&arr, 0, &vals) {
+        set_last_error(format!("Failed writing selection handle array: {e}"));
+        return jni::objects::JFloatArray::default();
+    }
+    arr
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeRenderPageRgbaWithBookImages<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    book_handle: jlong,
+    layout_handle: jlong,
+    page_index: jint,
+    overlay_block_indices: JIntArray<'local>,
+    overlay_start_chars: JIntArray<'local>,
+    overlay_end_chars: JIntArray<'local>,
+    overlay_colors: JIntArray<'local>,
+    overlay_kinds: JByteArray<'local>,
+) -> JByteArray<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust render with images");
+        return JByteArray::default();
+    }
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let overlays = match decode_overlay_spans(
+        &env,
+        &overlay_block_indices,
+        &overlay_start_chars,
+        &overlay_end_chars,
+        &overlay_colors,
+        &overlay_kinds,
+    ) {
+        Ok(list) => list,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+
+    let page_idx = page_index as usize;
+    let hrefs = layout.page_image_hrefs(page_idx);
+    let mut images: HashMap<String, reader_ir_core::render::page_engine::PageImageBlob> =
+        HashMap::new();
+    if !hrefs.is_empty() && book_handle > 0 {
+        if let Ok(book_arc) = get_book(book_handle) {
+            if let Ok(mut entry) = book_arc.lock() {
+                for href in hrefs {
+                    if href.is_empty() || images.contains_key(&href) {
+                        continue;
+                    }
+                    if let Ok(bytes) = entry.book.load_resource(&href) {
+                        if bytes.is_empty() {
+                            continue;
+                        }
+                        let (mime, width_px, height_px) =
+                            detect_image_mime_and_dims(&href, &bytes);
+                        images.insert(
+                            href,
+                            reader_ir_core::render::page_engine::PageImageBlob {
+                                width_px,
+                                height_px,
+                                png_or_jpeg_bytes: bytes,
+                                mime,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    let rendered = if images.is_empty() {
+        layout.render_page_rgba(page_idx, &overlays)
+    } else {
+        layout.render_page_rgba_with_images(page_idx, &overlays, &images)
+    };
+    match rendered {
+        Some(bytes) => env.byte_array_from_slice(&bytes).unwrap_or_default(),
+        None => {
+            set_last_error(format!("Page index {page_index} out of bounds"));
+            JByteArray::default()
+        }
+    }
+}

@@ -5,7 +5,7 @@
 //! exact per-glyph hit-testing and drag selection, and rasterizes each page directly
 //! to a premultiplied RGBA8888 pixel buffer via `usvg`/`resvg`/`tiny-skia`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
@@ -385,18 +385,7 @@ impl ChapterPageLayout {
 
         for g in slice {
             if let Some(p) = prev {
-                if g.block_index != p.block_index {
-                    if !text.ends_with('\n') {
-                        text.push('\n');
-                    }
-                } else if g.line_index != p.line_index
-                    && !p.ch.is_whitespace()
-                    && !g.ch.is_whitespace()
-                    && !is_cjk_char(p.ch)
-                    && !is_cjk_char(g.ch)
-                {
-                    text.push(' ');
-                }
+                append_glyph_separator(&mut text, p, g, false);
             }
             text.push(g.ch);
 
@@ -426,6 +415,120 @@ impl ChapterPageLayout {
             end_block: last.block_index as i32,
             end_char: last.char_offset.saturating_add(1) as i32,
         }
+    }
+
+    /// Returns the readable plain text of `page_index` for accessibility / screen readers,
+    /// reusing the same soft-wrap space restoration logic as [`Self::select_range`] and
+    /// [`extract_hit_text`], separating distinct blocks cleanly with `\n`.
+    pub fn page_plain_text(&self, page_index: usize) -> String {
+        let Some(page) = self.pages.get(page_index) else {
+            return String::new();
+        };
+        if page.glyphs.is_empty() {
+            return String::new();
+        }
+
+        let mut text = String::with_capacity(page.glyphs.len() * 2);
+        let mut prev: Option<&GlyphBox> = None;
+        for g in &page.glyphs {
+            if let Some(p) = prev {
+                append_glyph_separator(&mut text, p, g, true);
+            }
+            text.push(g.ch);
+            prev = Some(g);
+        }
+        text.trim().to_string()
+    }
+
+    /// Returns `(start_glyph_rect, end_glyph_rect)` (`[left, top, right, bottom]`) for the
+    /// first and last glyph in the normalized half-open range
+    /// `[(start_block, start_char), (end_block, end_char))` on `page_index`.
+    ///
+    /// Returns `None` for out-of-range pages, negative indices, empty or reversed ranges,
+    /// or when no glyphs on `page_index` fall within the range.
+    pub fn selection_handle_rects(
+        &self,
+        page_index: usize,
+        start_block: i32,
+        start_char: i32,
+        end_block: i32,
+        end_char: i32,
+    ) -> Option<([f32; 4], [f32; 4])> {
+        let page = self.pages.get(page_index)?;
+        if start_block < 0 || start_char < 0 || end_block < 0 || end_char < 0 {
+            return None;
+        }
+        let start = (start_block as u32, start_char as u32);
+        let end = (end_block as u32, end_char as u32);
+        if start >= end {
+            return None;
+        }
+
+        let mut first: Option<&GlyphBox> = None;
+        let mut last: Option<&GlyphBox> = None;
+        for g in &page.glyphs {
+            let pos = (g.block_index, g.char_offset);
+            if pos >= start && pos < end {
+                if first.is_none() {
+                    first = Some(g);
+                }
+                last = Some(g);
+            }
+        }
+
+        let f = first?;
+        let l = last?;
+        Some((
+            [f.left, f.top, f.right, f.bottom],
+            [l.left, l.top, l.right, l.bottom],
+        ))
+    }
+
+    /// Returns the deduplicated list of [`Block::Image`] resource hrefs referenced on
+    /// `page_index`, preserving first-seen order so hosts can lazily load only the images
+    /// needed for that page.
+    pub fn page_image_hrefs(&self, page_index: usize) -> Vec<String> {
+        let Some(page) = self.pages.get(page_index) else {
+            return Vec::new();
+        };
+        let mut seen = HashSet::new();
+        let mut hrefs = Vec::new();
+        for item in &page.media_items {
+            if let MediaKind::Image { resource_path, .. } = &item.kind {
+                if !resource_path.trim().is_empty() && seen.insert(resource_path.as_str()) {
+                    hrefs.push(resource_path.clone());
+                }
+            }
+        }
+        hrefs
+    }
+}
+
+fn needs_soft_wrap_space(prev: &GlyphBox, cur: &GlyphBox) -> bool {
+    !prev.ch.is_whitespace()
+        && !cur.ch.is_whitespace()
+        && prev.char_offset.saturating_add(1) < cur.char_offset
+}
+
+fn append_glyph_separator(
+    text: &mut String,
+    prev: &GlyphBox,
+    cur: &GlyphBox,
+    trim_before_newline: bool,
+) {
+    if cur.block_index != prev.block_index {
+        if trim_before_newline {
+            while text.ends_with([' ', '\t']) {
+                text.pop();
+            }
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+        } else if !text.ends_with('\n') {
+            text.push('\n');
+        }
+    } else if cur.line_index != prev.line_index && needs_soft_wrap_space(prev, cur) {
+        text.push(' ');
     }
 }
 
@@ -484,7 +587,7 @@ fn extract_hit_text(glyphs: &[GlyphBox], idx: usize) -> String {
         for i in start..end {
             if i > start
                 && glyphs[i - 1].line_index != glyphs[i].line_index
-                && glyphs[i - 1].char_offset + 1 < glyphs[i].char_offset
+                && needs_soft_wrap_space(&glyphs[i - 1], &glyphs[i])
             {
                 out.push(' ');
             }
@@ -515,7 +618,7 @@ fn extract_hit_text(glyphs: &[GlyphBox], idx: usize) -> String {
         for i in start..end {
             if i > start
                 && glyphs[i - 1].line_index != glyphs[i].line_index
-                && glyphs[i - 1].char_offset + 1 < glyphs[i].char_offset
+                && needs_soft_wrap_space(&glyphs[i - 1], &glyphs[i])
             {
                 out.push(' ');
             }

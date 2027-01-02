@@ -55,6 +55,28 @@ data class RustSelectionResult(
 }
 
 /**
+ * Bounding boxes for the start and end glyphs of an active selection in page-local pixels.
+ */
+data class RustSelectionHandles(
+    val startLeft: Float,
+    val startTop: Float,
+    val startRight: Float,
+    val startBottom: Float,
+    val endLeft: Float,
+    val endTop: Float,
+    val endRight: Float,
+    val endBottom: Float,
+)
+
+private class EncodedOverlayArrays(
+    val blockIndices: IntArray?,
+    val startChars: IntArray?,
+    val endChars: IntArray?,
+    val colors: IntArray?,
+    val kinds: ByteArray?,
+)
+
+/**
  * Thin JNI bridge to the Rust `reader_ir` native page layout & RGBA8888 renderer.
  */
 object RustRenderBridge {
@@ -147,6 +169,34 @@ object RustRenderBridge {
         chapterPageBreak: Boolean,
     ): IntArray?
 
+    @JvmStatic
+    external fun nativeGetPagePlainText(
+        layoutHandle: Long,
+        pageIndex: Int,
+    ): String
+
+    @JvmStatic
+    external fun nativeGetSelectionHandleRects(
+        layoutHandle: Long,
+        pageIndex: Int,
+        startBlock: Int,
+        startChar: Int,
+        endBlock: Int,
+        endChar: Int,
+    ): FloatArray?
+
+    @JvmStatic
+    external fun nativeRenderPageRgbaWithBookImages(
+        bookHandle: Long,
+        layoutHandle: Long,
+        pageIndex: Int,
+        overlayBlockIndices: IntArray?,
+        overlayStartChars: IntArray?,
+        overlayEndChars: IntArray?,
+        overlayColors: IntArray?,
+        overlayKinds: ByteArray?,
+    ): ByteArray?
+
     fun layoutChapter(
         bookHandle: Long,
         chapterIndex: Int,
@@ -201,50 +251,129 @@ object RustRenderBridge {
         }.getOrDefault(0)
     }
 
+    private fun encodeOverlayArrays(overlays: List<RustOverlaySpan>): EncodedOverlayArrays {
+        val count = overlays.size
+        if (count == 0) {
+            return EncodedOverlayArrays(null, null, null, null, null)
+        }
+        val blockIndices = IntArray(count)
+        val startChars = IntArray(count)
+        val endChars = IntArray(count)
+        val colors = IntArray(count)
+        val kinds = ByteArray(count)
+        for (i in 0 until count) {
+            val span = overlays[i]
+            blockIndices[i] = span.blockIndex
+            startChars[i] = span.startChar
+            endChars[i] = span.endChar
+            colors[i] = span.argb
+            kinds[i] = span.kind
+        }
+        return EncodedOverlayArrays(blockIndices, startChars, endChars, colors, kinds)
+    }
+
     fun renderPageRgba(
         layoutHandle: Long,
         pageIndex: Int,
         overlays: List<RustOverlaySpan> = emptyList(),
     ): ByteArray? {
         if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return null
-        val count = overlays.size
-        val blockIndices: IntArray?
-        val startChars: IntArray?
-        val endChars: IntArray?
-        val colors: IntArray?
-        val kinds: ByteArray?
-        if (count == 0) {
-            blockIndices = null
-            startChars = null
-            endChars = null
-            colors = null
-            kinds = null
-        } else {
-            blockIndices = IntArray(count)
-            startChars = IntArray(count)
-            endChars = IntArray(count)
-            colors = IntArray(count)
-            kinds = ByteArray(count)
-            for (i in 0 until count) {
-                val span = overlays[i]
-                blockIndices[i] = span.blockIndex
-                startChars[i] = span.startChar
-                endChars[i] = span.endChar
-                colors[i] = span.argb
-                kinds[i] = span.kind
-            }
-        }
+        val encoded = encodeOverlayArrays(overlays)
         return runCatching {
             nativeRenderPageRgba(
                 layoutHandle = layoutHandle,
                 pageIndex = pageIndex,
-                overlayBlockIndices = blockIndices,
-                overlayStartChars = startChars,
-                overlayEndChars = endChars,
-                overlayColors = colors,
-                overlayKinds = kinds,
+                overlayBlockIndices = encoded.blockIndices,
+                overlayStartChars = encoded.startChars,
+                overlayEndChars = encoded.endChars,
+                overlayColors = encoded.colors,
+                overlayKinds = encoded.kinds,
             )
         }.getOrNull()
+    }
+
+    fun renderPageRgbaWithBookImages(
+        bookHandle: Long,
+        layoutHandle: Long,
+        pageIndex: Int,
+        overlays: List<RustOverlaySpan> = emptyList(),
+    ): ByteArray? {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return null
+        if (bookHandle <= 0L) {
+            return renderPageRgba(layoutHandle, pageIndex, overlays)
+        }
+        val encoded = encodeOverlayArrays(overlays)
+        val attempt =
+            runCatching {
+                nativeRenderPageRgbaWithBookImages(
+                    bookHandle = bookHandle,
+                    layoutHandle = layoutHandle,
+                    pageIndex = pageIndex,
+                    overlayBlockIndices = encoded.blockIndices,
+                    overlayStartChars = encoded.startChars,
+                    overlayEndChars = encoded.endChars,
+                    overlayColors = encoded.colors,
+                    overlayKinds = encoded.kinds,
+                )
+            }
+        val result = attempt.getOrNull()
+        if (result != null) return result
+        return renderPageRgba(layoutHandle, pageIndex, overlays)
+    }
+
+    fun getPagePlainText(
+        layoutHandle: Long,
+        pageIndex: Int,
+    ): String {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return ""
+        return runCatching {
+            nativeGetPagePlainText(layoutHandle, pageIndex)
+        }.getOrDefault("")
+    }
+
+    fun getSelectionHandleRects(
+        layoutHandle: Long,
+        pageIndex: Int,
+        startBlock: Int,
+        startChar: Int,
+        endBlock: Int,
+        endChar: Int,
+    ): RustSelectionHandles? {
+        if (!isAvailable ||
+            layoutHandle <= 0L ||
+            pageIndex < 0 ||
+            startBlock < 0 ||
+            startChar < 0 ||
+            endBlock < 0 ||
+            endChar < 0
+        ) {
+            return null
+        }
+        val rects =
+            runCatching {
+                nativeGetSelectionHandleRects(
+                    layoutHandle = layoutHandle,
+                    pageIndex = pageIndex,
+                    startBlock = startBlock,
+                    startChar = startChar,
+                    endBlock = endBlock,
+                    endChar = endChar,
+                )
+            }.getOrNull() ?: return null
+        if (rects.size < 8) return null
+        for (i in 0 until 8) {
+            if (!rects[i].isFinite()) return null
+        }
+        return RustSelectionHandles(
+            startLeft = rects[0],
+            startTop = rects[1],
+            startRight = rects[2],
+            startBottom = rects[3],
+            endLeft = rects[4],
+            endTop = rects[5],
+            endRight = rects[6],
+            endBottom = rects[7],
+        )
     }
 
     fun hitTest(
