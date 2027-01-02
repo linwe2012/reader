@@ -200,6 +200,9 @@ import com.linleon.reader.feature.reader.ReaderLiveGuideGeometry
 import com.linleon.reader.feature.reader.TextInlineAnnotation
 import com.linleon.reader.feature.reader.computeEdgeDragDelta
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
+import com.linleon.reader.feature.reader.ir.clampUtf16Offset
+import com.linleon.reader.feature.reader.ir.isAnchorSnippetCompatible
+import com.linleon.reader.feature.reader.ir.scoreQuoteContextMatch
 import com.linleon.reader.feature.reader.pagination.MeasuredLineBox
 import com.linleon.reader.feature.reader.pagination.MeasuredPagePacker
 import com.linleon.reader.feature.reader.pageturn.LocalOnPageMediaLoaded
@@ -771,6 +774,7 @@ internal data class RenderedPage(
     val progression: Double,
     val blockSlices: Map<Int, BlockLineSlice> = emptyMap(),
     val repeatedTableHeaders: Map<Int, List<List<TextTableCell>>> = emptyMap(),
+    val firstBlockUtf16Offset: Int = 0,
 )
 
 private data class ContinuousListSnapshot(
@@ -2415,14 +2419,16 @@ fun TextBookReaderView(
                                     }
                                 latestOnVisibleRange?.invoke(page.firstLineIndex, endLine)
                                 onLocatorChanged(
-                                    LocatorData(
+                                    buildLocatorForBlock(
                                         href = "line:${page.firstLineIndex}",
-                                        type = format.mimeType,
+                                        mimeType = format.mimeType,
                                         title = headingTitle,
                                         progression = page.progression,
                                         totalProgression = totalProg,
                                         position = page.charOffsetInLine,
-                                        highlightText = firstBlock?.let(::extractExcerpt),
+                                        firstBlock = firstBlock,
+                                        localUtf16Offset = page.firstBlockUtf16Offset,
+                                        contextBlocks = effectiveBlocks,
                                     ),
                                 )
                                 // Prefetch/slide chunk window smoothly when nearing either edge.
@@ -3362,14 +3368,16 @@ fun TextBookReaderView(
                                 val endBlock = blocks.getOrNull(snapshot.lastVisibleItemIndex) ?: block
                                 latestOnVisibleRange?.invoke(block.lineIndex, endBlock.lineIndex)
                                 onLocatorChanged(
-                                    LocatorData(
+                                    buildLocatorForBlock(
                                         href = "line:${block.lineIndex}",
-                                        type = format.mimeType,
+                                        mimeType = format.mimeType,
                                         title = headingTitle.ifBlank { null },
                                         progression = block.progression,
                                         totalProgression = totalProg,
                                         position = blockCharacterOffsets.getOrElse(idx) { 0 }.takeIf { it > 0 },
-                                        highlightText = extractExcerpt(block),
+                                        firstBlock = block,
+                                        localUtf16Offset = (block as? TextBlock.Paragraph)?.lineOffset ?: 0,
+                                        contextBlocks = blocks,
                                     ),
                                 )
                             }
@@ -7878,6 +7886,7 @@ internal suspend fun paginateBlocksForViewport(
     val currentBlockSlices = mutableMapOf<Int, BlockLineSlice>()
     val currentRepeatedTableHeaders = mutableMapOf<Int, List<List<TextTableCell>>>()
     var currentStartCharOffset = 0
+    var currentStartBlockOffset = 0
     var usedHeight = 0f
     val maxHeight = maxHeightPx
     var offsetLineIndex: Int? = null
@@ -7896,11 +7905,13 @@ internal suspend fun paginateBlocksForViewport(
                     blockSlices = if (currentBlockSlices.isEmpty()) emptyMap() else currentBlockSlices.toMap(),
                     repeatedTableHeaders =
                         if (currentRepeatedTableHeaders.isEmpty()) emptyMap() else currentRepeatedTableHeaders.toMap(),
+                    firstBlockUtf16Offset = currentStartBlockOffset,
                 )
             current.clear()
             currentBlockSlices.clear()
             currentRepeatedTableHeaders.clear()
             currentStartCharOffset = 0
+            currentStartBlockOffset = 0
             usedHeight = 0f
         }
     }
@@ -7983,7 +7994,10 @@ internal suspend fun paginateBlocksForViewport(
                 if (current.isNotEmpty() && usedHeight + gap + blockHeightPx > maxHeight) {
                     flushPage()
                 }
-                if (current.isEmpty()) currentStartCharOffset = blockCharOffset
+                if (current.isEmpty()) {
+                    currentStartCharOffset = blockCharOffset
+                    currentStartBlockOffset = block.lineOffset ?: 0
+                }
                 val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
                 usedHeight += gapHere + blockHeightPx
                 current += block
@@ -8057,7 +8071,10 @@ internal suspend fun paginateBlocksForViewport(
                                 maxDisplayLines = Int.MAX_VALUE,
                             )
                         }
-                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + srcStart
+                    if (current.isEmpty()) {
+                        currentStartCharOffset = blockCharOffset + srcStart
+                        currentStartBlockOffset = (block.lineOffset ?: 0) + srcStart
+                    }
                     val topOffsetPx = if (startLine == 0) 0f else layout.getLineTop(startLine)
                     currentBlockSlices[piece.index] =
                         BlockLineSlice(
@@ -8118,7 +8135,10 @@ internal suspend fun paginateBlocksForViewport(
                                     layoutGroup = blockGroup?.copy(isFirstInGroup = false),
                                 )
                             }
-                        if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
+                        if (current.isEmpty()) {
+                            currentStartCharOffset = blockCharOffset + consumedChars
+                            currentStartBlockOffset = (block.lineOffset ?: 0) + consumedChars
+                        }
                         usedHeight += gapHere + topExtraHere + totalHeightPx + bottomExtraPx
                         current += piece
                         remaining = ""
@@ -8144,7 +8164,10 @@ internal suspend fun paginateBlocksForViewport(
                                 ""
                             }
                         if (head.isNotEmpty()) {
-                            if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
+                            if (current.isEmpty()) {
+                                currentStartCharOffset = blockCharOffset + consumedChars
+                                currentStartBlockOffset = (block.lineOffset ?: 0) + consumedChars
+                            }
                             current +=
                                 block.copy(
                                     index = block.index * 100 + subIdx,
@@ -8170,6 +8193,7 @@ internal suspend fun paginateBlocksForViewport(
                         val fullPageLines = floor((fullAvailHeight / effectiveLineHeightPx).toDouble()).toInt().coerceAtLeast(1)
                         if (totalNeededLines <= fullPageLines && (totalHeightPx + bottomExtraPx <= fullAvailHeight)) {
                             currentStartCharOffset = blockCharOffset + consumedChars
+                            currentStartBlockOffset = (block.lineOffset ?: 0) + consumedChars
                             current +=
                                 block.copy(
                                     index = block.index * 100 + subIdx,
@@ -8193,6 +8217,7 @@ internal suspend fun paginateBlocksForViewport(
                                 }
                             if (head.isNotEmpty()) {
                                 currentStartCharOffset = blockCharOffset + consumedChars
+                                currentStartBlockOffset = (block.lineOffset ?: 0) + consumedChars
                                 current +=
                                     block.copy(
                                         index = block.index * 100 + subIdx,
@@ -8290,7 +8315,10 @@ internal suspend fun paginateBlocksForViewport(
                                 maxDisplayLines = Int.MAX_VALUE,
                             )
                         }
-                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + srcStart
+                    if (current.isEmpty()) {
+                        currentStartCharOffset = blockCharOffset + srcStart
+                        currentStartBlockOffset = srcStart
+                    }
                     val topOffsetPx = if (startLine == 0) 0f else layout.getLineTop(startLine)
                     currentBlockSlices[piece.index] =
                         BlockLineSlice(
@@ -8412,7 +8440,10 @@ internal suspend fun paginateBlocksForViewport(
                                 maxDisplayLines = if (preview.isNotEmpty() && measured != null) takeLines else Int.MAX_VALUE,
                             )
                         }
-                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + start
+                    if (current.isEmpty()) {
+                        currentStartCharOffset = blockCharOffset + start
+                        currentStartBlockOffset = start
+                    }
                     val pieceHeight =
                         if (last) {
                             height
@@ -8527,7 +8558,10 @@ internal suspend fun paginateBlocksForViewport(
                 if (activeHeaderRows.isNotEmpty()) {
                     currentRepeatedTableHeaders[piece.index] = activeHeaderRows
                 }
-                if (current.isEmpty()) currentStartCharOffset = blockCharOffset + sourceOffset
+                if (current.isEmpty()) {
+                    currentStartCharOffset = blockCharOffset + sourceOffset
+                    currentStartBlockOffset = sourceOffset
+                }
                 usedHeight += gapHere + height
                 current += piece
                 sourceOffset += chunkRows.sumOf { row -> row.sumOf { it.length } }
@@ -8570,7 +8604,10 @@ internal suspend fun paginateBlocksForViewport(
                             block.copy(index = block.index * 100 + subIdx, code = chunkCode)
                         }
                     val sliceHeight = computeLineRangeHeightPx(layout, startLine, endLineExclusive, tailExtra)
-                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + srcStart
+                    if (current.isEmpty()) {
+                        currentStartCharOffset = blockCharOffset + srcStart
+                        currentStartBlockOffset = srcStart
+                    }
                     val topOffsetPx = if (startLine == 0) 0f else layout.getLineTop(startLine)
                     currentBlockSlices[piece.index] =
                         BlockLineSlice(
@@ -8617,7 +8654,10 @@ internal suspend fun paginateBlocksForViewport(
                         } else {
                             block.copy(index = block.index * 100 + subIdx, code = chunkCode)
                         }
-                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + sourceOffset
+                    if (current.isEmpty()) {
+                        currentStartCharOffset = blockCharOffset + sourceOffset
+                        currentStartBlockOffset = sourceOffset
+                    }
                     sourceOffset += chunkCode.length + if (lineCursor + takeLines < codeLines.size) 1 else 0
                     usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + takeLines * codeLineHeight + codeOverhead
                     current += piece
@@ -8634,7 +8674,10 @@ internal suspend fun paginateBlocksForViewport(
                 if (current.isNotEmpty() && usedHeight + gap + blockHeight > maxHeight) {
                     flushPage()
                 }
-                if (current.isEmpty()) currentStartCharOffset = blockCharOffset
+                if (current.isEmpty()) {
+                    currentStartCharOffset = blockCharOffset
+                    currentStartBlockOffset = 0
+                }
                 usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + blockHeight
                 current += block
             }
@@ -8649,7 +8692,10 @@ internal suspend fun paginateBlocksForViewport(
             if (current.isNotEmpty() && usedHeight + gap + blockHeight > maxHeight) {
                 flushPage()
             }
-            if (current.isEmpty()) currentStartCharOffset = blockCharOffset
+            if (current.isEmpty()) {
+                currentStartCharOffset = blockCharOffset
+                currentStartBlockOffset = 0
+            }
             usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + blockHeight
             current += block
         }
@@ -9064,6 +9110,7 @@ internal fun resolvePageForLocator(
     locator: LocatorData?,
 ): Int {
     if (pages.isEmpty() || locator == null) return 0
+    resolveDurablePageForLocator(pages, locator)?.let { return it }
     if (locator.href.startsWith("line:")) {
         val line = locator.href.removePrefix("line:").toIntOrNull()
         if (line != null) return resolvePageForAnchor(pages, line, locator.position ?: 0)
@@ -9078,6 +9125,7 @@ internal fun resolveInitialBlockIndex(
     characterOffsets: IntArray = textBlockCharacterOffsets(blocks),
 ): Int {
     if (blocks.isEmpty() || locator == null) return 0
+    resolveDurableBlockIndexForLocator(blocks, locator)?.let { return it }
     if (locator.href.startsWith("line:")) {
         val line = locator.href.removePrefix("line:").toIntOrNull()
         if (line != null) {
@@ -9086,6 +9134,348 @@ internal fun resolveInitialBlockIndex(
     }
     val prog = locator.totalProgression ?: locator.progression ?: 0.0
     return progressionPageIndex(prog, blocks.size)
+}
+
+private const val ANCHOR_CONTEXT_LEN = 32
+
+internal fun buildLocatorForBlock(
+    href: String,
+    mimeType: String,
+    title: String?,
+    progression: Double,
+    totalProgression: Double,
+    position: Int?,
+    firstBlock: TextBlock?,
+    localUtf16Offset: Int,
+    contextBlocks: List<TextBlock> = emptyList(),
+): LocatorData {
+    val snippet = firstBlock?.let(::extractExcerpt)?.takeIf { it.isNotEmpty() }
+    val (textBefore, textAfter) =
+        if (firstBlock != null) {
+            extractAnchorContext(contextBlocks, firstBlock, localUtf16Offset, snippet)
+        } else {
+            null to null
+        }
+    val irBlock =
+        if (firstBlock != null &&
+            firstBlock.sourceChapterIndex >= 0 &&
+            (firstBlock.sourceBlockId.isNotBlank() || firstBlock.sourceBlockIndex >= 0)
+        ) {
+            firstBlock
+        } else {
+            null
+        }
+    val clampedOffset =
+        if (irBlock != null) {
+            val fullText =
+                resolveOriginalBlockText(contextBlocks, irBlock)
+                    ?: extractExcerptFull(irBlock)
+            clampUtf16Offset(fullText, localUtf16Offset)
+        } else {
+            null
+        }
+    return LocatorData(
+        href = href,
+        type = mimeType,
+        title = title,
+        progression = progression,
+        totalProgression = totalProgression,
+        position = position,
+        highlightText = snippet,
+        textBefore = textBefore,
+        textAfter = textAfter,
+        chapterIndex = irBlock?.sourceChapterIndex,
+        blockId = irBlock?.sourceBlockId?.takeIf { it.isNotBlank() },
+        blockIndex = irBlock?.sourceBlockIndex?.takeIf { it >= 0 },
+        utf16Offset = clampedOffset,
+        anchorVersion = if (irBlock != null) LocatorData.CURRENT_ANCHOR_VERSION else null,
+    )
+}
+
+private fun resolveOriginalBlockText(
+    contextBlocks: List<TextBlock>,
+    target: TextBlock,
+): String? {
+    if (contextBlocks.isEmpty()) return null
+    if (target.sourceChapterIndex >= 0 && (target.sourceBlockId.isNotBlank() || target.sourceBlockIndex >= 0)) {
+        val matching =
+            contextBlocks.filter { b ->
+                b.sourceChapterIndex == target.sourceChapterIndex &&
+                    (
+                        (target.sourceBlockId.isNotBlank() && b.sourceBlockId == target.sourceBlockId) ||
+                            (target.sourceBlockIndex >= 0 && b.sourceBlockIndex == target.sourceBlockIndex)
+                    )
+            }
+        if (matching.size == 1) return extractExcerptFull(matching[0])
+        if (matching.size > 1) return matching.joinToString("") { extractExcerptFull(it) }
+    }
+    val exact = contextBlocks.firstOrNull { it.index == target.index }
+    return exact?.let(::extractExcerptFull)
+}
+
+private fun extractAnchorContext(
+    contextBlocks: List<TextBlock>,
+    firstBlock: TextBlock,
+    localUtf16Offset: Int,
+    highlight: String?,
+): Pair<String?, String?> {
+    val blockText = extractExcerptFull(firstBlock)
+    val fullSource = resolveOriginalBlockText(contextBlocks, firstBlock) ?: blockText
+    val safeOffset = clampUtf16Offset(fullSource, localUtf16Offset)
+    val before =
+        if (safeOffset > 0 && fullSource.isNotEmpty()) {
+            val start = clampUtf16Offset(fullSource, (safeOffset - ANCHOR_CONTEXT_LEN).coerceAtLeast(0))
+            fullSource.substring(start, safeOffset).takeIf { it.isNotBlank() }
+        } else {
+            val prevIdx =
+                contextBlocks.indexOfFirst { it.index == firstBlock.index }
+                    .let { if (it >= 0) it else contextBlocks.indexOfFirst { b -> b.lineIndex == firstBlock.lineIndex } }
+            contextBlocks
+                .getOrNull(prevIdx - 1)
+                ?.let(::extractExcerptFull)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { prevText ->
+                    val start = clampUtf16Offset(prevText, (prevText.length - ANCHOR_CONTEXT_LEN).coerceAtLeast(0))
+                    prevText.substring(start)
+                }
+        }
+    val highlightLen = highlight?.length ?: 0
+    val afterStart = clampUtf16Offset(fullSource, (safeOffset + highlightLen).coerceAtMost(fullSource.length))
+    val after =
+        if (afterStart < fullSource.length) {
+            val end = clampUtf16Offset(fullSource, (afterStart + ANCHOR_CONTEXT_LEN).coerceAtMost(fullSource.length))
+            fullSource.substring(afterStart, end).takeIf { it.isNotBlank() }
+        } else {
+            val curIdx =
+                contextBlocks.indexOfLast { it.index == firstBlock.index }
+                    .let { if (it >= 0) it else contextBlocks.indexOfLast { b -> b.lineIndex == firstBlock.lineIndex } }
+            contextBlocks
+                .getOrNull(curIdx + 1)
+                ?.let(::extractExcerptFull)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { nextText ->
+                    val end = clampUtf16Offset(nextText, minOf(nextText.length, ANCHOR_CONTEXT_LEN))
+                    nextText.substring(0, end)
+                }
+        }
+    return before to after
+}
+
+private data class PageFragmentRef(
+    val pageIndex: Int,
+    val block: TextBlock,
+    val startOffset: Int,
+    val endOffset: Int,
+)
+
+private data class SourceBlockKey(
+    val chapterIndex: Int,
+    val blockIndex: Int,
+    val blockId: String,
+)
+
+private fun resolveDurablePageForLocator(
+    pages: List<RenderedPage>,
+    locator: LocatorData,
+): Int? {
+    val targetChapter = locator.chapterIndex?.takeIf { it >= 0 }
+    val targetBlockId = locator.blockId?.takeIf { it.isNotBlank() }
+    val targetBlockIndex = locator.blockIndex?.takeIf { it >= 0 }
+    val targetOffset = (locator.utf16Offset ?: locator.position ?: 0).coerceAtLeast(0)
+
+    // Collect source-block fragment ranges across all pages so sliced paragraphs resolve accurately.
+    val fragmentsByKey = LinkedHashMap<SourceBlockKey, MutableList<PageFragmentRef>>()
+    val runningEndByKey = HashMap<SourceBlockKey, Int>()
+    for (pageIdx in pages.indices) {
+        val page = pages[pageIdx]
+        for (block in page.blocks) {
+            if (block.sourceChapterIndex < 0 && block.sourceBlockIndex < 0 && block.sourceBlockId.isBlank()) continue
+            val key = SourceBlockKey(block.sourceChapterIndex, block.sourceBlockIndex, block.sourceBlockId)
+            val slice = page.blockSlices[block.index]
+            val baseLineOffset = (block as? TextBlock.Paragraph)?.lineOffset ?: 0
+            val fragText = extractExcerptFull(block)
+            val prevEnd = runningEndByKey[key] ?: 0
+            val startOff =
+                when {
+                    slice != null -> baseLineOffset + slice.sourceStartChar
+                    baseLineOffset > prevEnd -> baseLineOffset
+                    else -> prevEnd
+                }
+            val endOff =
+                if (slice != null) {
+                    maxOf(startOff, baseLineOffset + slice.sourceEndChar)
+                } else {
+                    startOff + fragText.length
+                }
+            fragmentsByKey.getOrPut(key) { mutableListOf() } += PageFragmentRef(pageIdx, block, startOff, endOff)
+            runningEndByKey[key] = maxOf(prevEnd, endOff)
+        }
+    }
+
+    fun pickPageForFragments(fragments: List<PageFragmentRef>): Int? {
+        if (fragments.isEmpty()) return null
+        val combinedText = fragments.joinToString("") { extractExcerptFull(it.block) }
+        if (!isAnchorSnippetCompatible(combinedText, targetOffset, locator.highlightText)) return null
+        val containing =
+            fragments.firstOrNull { ref ->
+                targetOffset >= ref.startOffset && targetOffset < ref.endOffset
+            }
+        if (containing != null) return containing.pageIndex
+        var best = fragments.first()
+        for (ref in fragments) {
+            if (ref.startOffset <= targetOffset) {
+                best = ref
+            } else {
+                break
+            }
+        }
+        return best.pageIndex
+    }
+
+    // Priority 1: chapterIndex + blockId + utf16Offset (with snippet similarity verification).
+    if (targetChapter != null && targetBlockId != null) {
+        val matching =
+            fragmentsByKey.entries
+                .filter { (k, _) -> k.chapterIndex == targetChapter && k.blockId == targetBlockId }
+                .flatMap { it.value }
+        pickPageForFragments(matching)?.let { return it }
+    }
+
+    // Priority 2: chapterIndex + blockIndex + utf16Offset (with snippet similarity verification).
+    if (targetChapter != null && targetBlockIndex != null) {
+        val matching =
+            fragmentsByKey.entries
+                .filter { (k, _) -> k.chapterIndex == targetChapter && k.blockIndex == targetBlockIndex }
+                .flatMap { it.value }
+        pickPageForFragments(matching)?.let { return it }
+    }
+
+    // Priority 3: quote-context fallback inside the same chapter (handles parser renumbering).
+    if (!locator.highlightText.isNullOrBlank()) {
+        val hasChapterScoped =
+            targetChapter != null &&
+                pages.any { p -> p.blocks.any { it.sourceChapterIndex == targetChapter } }
+        var bestPage: Int? = null
+        var bestScore = 0
+        val targetProg = locator.totalProgression ?: locator.progression
+        for (pageIdx in pages.indices) {
+            val page = pages[pageIdx]
+            for (block in page.blocks) {
+                if (hasChapterScoped && block.sourceChapterIndex != targetChapter) continue
+                val text = extractExcerptFull(block)
+                if (text.isEmpty()) continue
+                val scored =
+                    scoreQuoteContextMatch(
+                        blockText = text,
+                        highlightText = locator.highlightText,
+                        textBefore = locator.textBefore,
+                        textAfter = locator.textAfter,
+                    ) ?: continue
+                val score = scored.first
+                val better =
+                    score > bestScore ||
+                        (
+                            score == bestScore &&
+                                bestPage != null &&
+                                targetProg != null &&
+                                kotlin.math.abs(page.progression - targetProg) <
+                                kotlin.math.abs(pages[bestPage].progression - targetProg)
+                        )
+                if (better) {
+                    bestScore = score
+                    bestPage = pageIdx
+                }
+            }
+        }
+        if (bestPage != null && bestScore >= 50) return bestPage
+    }
+
+    return null
+}
+
+private fun resolveDurableBlockIndexForLocator(
+    blocks: List<TextBlock>,
+    locator: LocatorData,
+): Int? {
+    val targetChapter = locator.chapterIndex?.takeIf { it >= 0 }
+    val targetBlockId = locator.blockId?.takeIf { it.isNotBlank() }
+    val targetBlockIndex = locator.blockIndex?.takeIf { it >= 0 }
+    val targetOffset = (locator.utf16Offset ?: locator.position ?: 0).coerceAtLeast(0)
+
+    fun pickBlock(indices: List<Int>): Int? {
+        if (indices.isEmpty()) return null
+        val combinedText = indices.joinToString("") { extractExcerptFull(blocks[it]) }
+        if (!isAnchorSnippetCompatible(combinedText, targetOffset, locator.highlightText)) return null
+        if (indices.size == 1) return indices[0]
+        var cursor = 0
+        for (idx in indices) {
+            val block = blocks[idx]
+            val base = (block as? TextBlock.Paragraph)?.lineOffset ?: cursor
+            val len = extractExcerptFull(block).length
+            if (targetOffset >= base && targetOffset < base + len) return idx
+            cursor = maxOf(cursor, base + len)
+        }
+        return indices.lastOrNull { idx ->
+            ((blocks[idx] as? TextBlock.Paragraph)?.lineOffset ?: 0) <= targetOffset
+        } ?: indices.first()
+    }
+
+    // Priority 1: chapterIndex + blockId + utf16Offset (with snippet similarity verification).
+    if (targetChapter != null && targetBlockId != null) {
+        val matching =
+            blocks.indices.filter { i ->
+                blocks[i].sourceChapterIndex == targetChapter && blocks[i].sourceBlockId == targetBlockId
+            }
+        pickBlock(matching)?.let { return it }
+    }
+
+    // Priority 2: chapterIndex + blockIndex + utf16Offset (with snippet similarity verification).
+    if (targetChapter != null && targetBlockIndex != null) {
+        val matching =
+            blocks.indices.filter { i ->
+                blocks[i].sourceChapterIndex == targetChapter && blocks[i].sourceBlockIndex == targetBlockIndex
+            }
+        pickBlock(matching)?.let { return it }
+    }
+
+    // Priority 3: quote-context fallback inside the same chapter.
+    if (!locator.highlightText.isNullOrBlank()) {
+        val hasChapterScoped =
+            targetChapter != null && blocks.any { it.sourceChapterIndex == targetChapter }
+        var bestIdx: Int? = null
+        var bestScore = 0
+        val targetProg = locator.totalProgression ?: locator.progression
+        for (i in blocks.indices) {
+            val block = blocks[i]
+            if (hasChapterScoped && block.sourceChapterIndex != targetChapter) continue
+            val text = extractExcerptFull(block)
+            if (text.isEmpty()) continue
+            val scored =
+                scoreQuoteContextMatch(
+                    blockText = text,
+                    highlightText = locator.highlightText,
+                    textBefore = locator.textBefore,
+                    textAfter = locator.textAfter,
+                ) ?: continue
+            val score = scored.first
+            val better =
+                score > bestScore ||
+                    (
+                        score == bestScore &&
+                            bestIdx != null &&
+                            targetProg != null &&
+                            kotlin.math.abs(block.progression - targetProg) <
+                            kotlin.math.abs(blocks[bestIdx].progression - targetProg)
+                    )
+            if (better) {
+                bestScore = score
+                bestIdx = i
+            }
+        }
+        if (bestIdx != null && bestScore >= 50) return bestIdx
+    }
+
+    return null
 }
 
 private fun extractExcerpt(block: TextBlock): String =

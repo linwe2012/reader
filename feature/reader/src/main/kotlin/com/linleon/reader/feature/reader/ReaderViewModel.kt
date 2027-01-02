@@ -701,6 +701,7 @@ class ReaderViewModel(
                             ?.takeIf { it.startsWith(LINE_HREF_PREFIX) }
                             ?.removePrefix(LINE_HREF_PREFIX)
                             ?.toIntOrNull()
+                    val initialChapterIndex = restoredLocator?.chapterIndex?.takeIf { it >= 0 }
                     val initialProgression = savedProgress?.progression ?: 0.0
                     val tIrOpen = ColdLaunchPerf.nowMs()
                     val outcome =
@@ -713,6 +714,7 @@ class ReaderViewModel(
                             cacheDir = appContext?.cacheDir,
                             initialLine = initialLine,
                             initialProgression = initialProgression,
+                            initialChapterIndex = initialChapterIndex,
                         )
                     ColdLaunchPerf.mark(
                         "ir_open_done",
@@ -735,15 +737,53 @@ class ReaderViewModel(
                             activeTextSession = null
                             _openedPublication.value = null
                             openedLocalPath = book.localFilePath
-                            val effectiveLocator =
-                                if (initialLine != null &&
-                                    !outcome.session.isLineConsistentWithProgression(initialLine, initialProgression)
-                                ) {
-                                    null
-                                } else {
-                                    restoredLocator
-                                }
                             val openedSession = outcome.session
+                            val resolvedDurable =
+                                if (restoredLocator != null &&
+                                    (restoredLocator.hasDurableAnchor || !restoredLocator.highlightText.isNullOrBlank())
+                                ) {
+                                    withContext(Dispatchers.IO) {
+                                        openedSession.resolveDurableAnchor(restoredLocator)
+                                    }
+                                } else {
+                                    null
+                                }
+                            val effectiveLocator =
+                                when {
+                                    resolvedDurable != null && restoredLocator != null ->
+                                        restoredLocator.copy(
+                                            href = "$LINE_HREF_PREFIX${resolvedDurable.virtualLineIndex}",
+                                            rawJson = null,
+                                            chapterIndex = resolvedDurable.chapterIndex,
+                                            blockId = resolvedDurable.blockId.takeIf { it.isNotBlank() },
+                                            blockIndex = resolvedDurable.blockIndex,
+                                            utf16Offset = resolvedDurable.utf16Offset,
+                                            anchorVersion = LocatorData.CURRENT_ANCHOR_VERSION,
+                                        )
+                                    initialLine != null &&
+                                        !openedSession.isLineConsistentWithProgression(initialLine, initialProgression) ->
+                                        null
+                                    else -> restoredLocator
+                                }
+                            val effectiveWindow =
+                                if (resolvedDurable != null) {
+                                    val resolvedManifestIdx =
+                                        openedSession.manifest.chapters
+                                            .indexOfFirst { it.index == resolvedDurable.chapterIndex }
+                                            .takeIf { it >= 0 }
+                                            ?: openedSession.findChapterForLine(resolvedDurable.virtualLineIndex)
+                                    val curWin = outcome.initialWindow
+                                    if (curWin == null || resolvedManifestIdx !in curWin.startChunk..curWin.endChunkInclusive) {
+                                        withContext(Dispatchers.IO) {
+                                            openedSession.openWindowForChapter(resolvedManifestIdx)
+                                        }
+                                    } else {
+                                        curWin
+                                    }
+                                } else {
+                                    outcome.initialWindow
+                                }
+                            val effectiveAnalyzedBook = effectiveWindow?.analyzedBook ?: outcome.analyzedBook
                             val fontsDeferred =
                                 viewModelScope.async {
                                     openedSession.loadEmbeddedFontFamilies()
@@ -753,8 +793,14 @@ class ReaderViewModel(
                                     fontsDeferred.await()
                                 }
                             val initChapter =
-                                effectiveLocator?.position?.let { openedSession.findChapterForLine(it) }
-                                    ?: outcome.initialWindow?.startChunk
+                                effectiveLocator?.chapterIndex?.let { ch ->
+                                    openedSession.manifest.chapters
+                                        .indexOfFirst { it.index == ch }
+                                        .takeIf { it >= 0 }
+                                        ?: ch.takeIf { it in openedSession.manifest.chapters.indices }
+                                }
+                                    ?: parseLineIndex(effectiveLocator?.href.orEmpty())?.let { openedSession.findChapterForLine(it) }
+                                    ?: effectiveWindow?.startChunk
                                     ?: 0
                             val initStartLine = openedSession.chapterStartLine(initChapter)
                             val isRustRender =
@@ -765,11 +811,11 @@ class ReaderViewModel(
                                     book = book,
                                     isLoading = false,
                                     isFixedLayout = false,
-                                    analyzedTextBook = outcome.analyzedBook,
-                                    textWindow = outcome.initialWindow,
+                                    analyzedTextBook = effectiveAnalyzedBook,
+                                    textWindow = effectiveWindow,
                                     currentChapterIndex = initChapter,
                                     currentChapterStartLine = initStartLine,
-                                    tocItems = outcome.analyzedBook.tocItems,
+                                    tocItems = effectiveAnalyzedBook.tocItems,
                                     currentLocator = effectiveLocator,
                                     currentProgression = initialProgression,
                                     isUsingNativeIrEngine = true,
@@ -1623,6 +1669,14 @@ class ReaderViewModel(
                             title = chRef.title.ifBlank { currentLoc.title },
                             progression = chapterProg,
                             totalProgression = preservedProgression,
+                            highlightText = currentLoc.highlightText,
+                            textBefore = currentLoc.textBefore,
+                            textAfter = currentLoc.textAfter,
+                            chapterIndex = currentLoc.chapterIndex ?: chIdx,
+                            blockId = currentLoc.blockId,
+                            blockIndex = currentLoc.blockIndex,
+                            utf16Offset = currentLoc.utf16Offset,
+                            anchorVersion = currentLoc.anchorVersion,
                         )
                     } else {
                         null
