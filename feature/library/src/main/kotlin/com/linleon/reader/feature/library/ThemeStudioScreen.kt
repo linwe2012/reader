@@ -736,6 +736,19 @@ private fun PresetsStudioTab(
         }
     }
 
+    val previewRatio = QuietReaderPalettes.contrastRatio(editingBgHex, editingInkHex)
+    val previewBadgeLabel =
+        when {
+            previewRatio >= 7.0 -> stringResource(UiR.string.theme_studio_contrast_aaa)
+            previewRatio >= 4.5 -> stringResource(UiR.string.theme_studio_contrast_aa)
+            else -> stringResource(UiR.string.theme_studio_contrast_low)
+        }
+    val previewContrastText = "${"%.1f".format(previewRatio)}:1 · $previewBadgeLabel"
+    val previewIllustrationId =
+        activeSavedPreset?.illustrationId
+            ?: latestSavedPreset?.illustrationId
+            ?: CUSTOM_CURRENT_ILLUSTRATION_ID
+
     QuietGroupCard(chrome = chrome) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -743,17 +756,50 @@ private fun PresetsStudioTab(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(UiR.string.theme_studio_custom_palette), style = MaterialTheme.typography.titleSmall, color = chrome.ink)
-            Text(
-                text = "$editingBgHex · $editingInkHex",
-                style = MaterialTheme.typography.labelSmall,
-                color = chrome.inkMuted,
-            )
+            if (previewRatio < 4.5) {
+                StudioPill(
+                    label = stringResource(UiR.string.theme_studio_soft_fix),
+                    selected = true,
+                    chrome = chrome,
+                    onClick = {
+                        val optimized = QuietReaderPalettes.autoOptimizeInkHex(editingBgHex, editingInkHex)
+                        onUpdateSettings { current ->
+                            updateCustomPaletteSlot(
+                                current = current,
+                                forDark = editingDark,
+                                bgHex = editingBgHex,
+                                textHex = optimized,
+                                isCurrentlyDark = isPaperDark,
+                            )
+                        }
+                    },
+                )
+            } else {
+                Text(
+                    text = "$editingBgHex · $editingInkHex",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = chrome.inkMuted,
+                )
+            }
         }
 
         QuietSegmentedControl(
             items = listOf(stringResource(UiR.string.reader_theme_light), stringResource(UiR.string.settings_dark)),
             selectedIndex = if (editingDark) 1 else 0,
             onSelect = { idx -> editingDark = idx == 1 },
+            chrome = chrome,
+        )
+
+        PaletteLivePreviewSurface(
+            bgHex = editingBgHex,
+            inkHex = editingInkHex,
+            accentHex = activeAccentHex,
+            texture = settings.backgroundTexture,
+            textureIntensity = settings.sanitizedTextureIntensity,
+            customTexture = settings.activeCustomTexture,
+            isDarkSlot = editingDark,
+            illustrationId = previewIllustrationId,
+            badgeText = previewContrastText,
             chrome = chrome,
         )
 
@@ -1334,41 +1380,18 @@ private fun CustomPaletteStudioTab(
                 },
             )
         }
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = paperColor,
-            border = BorderStroke(1.dp, chrome.border),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = stringResource(UiR.string.theme_studio_live_preview_sample),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = inkColor,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .width(28.dp)
-                                .height(3.dp)
-                                .clip(CircleShape)
-                                .background(accentColor),
-                    )
-                    Text(
-                        text = "$editingBgHex · $editingInkHex",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accentColor,
-                    )
-                }
-            }
-        }
+        PaletteLivePreviewSurface(
+            bgHex = editingBgHex,
+            inkHex = editingInkHex,
+            accentHex = activeAccentHex,
+            texture = settings.backgroundTexture,
+            textureIntensity = settings.sanitizedTextureIntensity,
+            customTexture = settings.activeCustomTexture,
+            isDarkSlot = editingDark,
+            illustrationId = selectedIllustrationId,
+            badgeText = "$editingBgHex · $editingInkHex",
+            chrome = chrome,
+        )
     }
 
     // 2. Visual HSV color picker card (Paper / Ink / Accent selector + 2D plane + Hue slider + Quick swatches + optional Hex)
@@ -2004,6 +2027,195 @@ private val ACCENT_QUICK_SWATCHES =
         "#A86B78",
         "#7E7499",
     )
+
+@Composable
+private fun PaletteLivePreviewSurface(
+    bgHex: String,
+    inkHex: String,
+    accentHex: String,
+    texture: BackgroundTexture,
+    textureIntensity: Float,
+    customTexture: CustomBackgroundTexture?,
+    isDarkSlot: Boolean,
+    illustrationId: String,
+    badgeText: String,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val paperColor = QuietReaderPalettes.parseHexColor(bgHex)
+    val inkColor = QuietReaderPalettes.parseHexColor(inkHex)
+    val accentColor = QuietReaderPalettes.parseHexColor(accentHex)
+    val isPaperBgDark = QuietReaderPalettes.relativeLuminance(paperColor) < 0.24
+    val markColor = if (isPaperBgDark) Color(0xFFE6D2AE) else Color(0xFF5A432B)
+    val customFilePath =
+        if (texture == BackgroundTexture.CUSTOM && customTexture != null) {
+            if (isDarkSlot) customTexture.darkFilePath else customTexture.lightFilePath
+        } else {
+            null
+        }
+    val initialCustomBmp =
+        remember(customFilePath) {
+            customFilePath?.let { CustomTextureStore.cachedThumbnail(it)?.asImageBitmap() }
+        }
+    val customBmp =
+        produceState<ImageBitmap?>(initialCustomBmp, customFilePath) {
+            value =
+                if (customFilePath == null) {
+                    null
+                } else {
+                    initialCustomBmp
+                        ?: withContext(Dispatchers.IO) {
+                            CustomTextureStore.loadThumbnail(customFilePath)?.asImageBitmap()
+                        }
+                }
+        }.value
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = paperColor,
+        border = BorderStroke(1.dp, chrome.border),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (customBmp != null) {
+                Image(
+                    bitmap = customBmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = (textureIntensity * 0.45f).coerceIn(0.08f, 0.45f),
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else if (texture != BackgroundTexture.NONE && texture != BackgroundTexture.CUSTOM) {
+                val strength = (textureIntensity / WARM_NIGHT_TEXTURE_INTENSITY).coerceIn(0.45f, 1.35f)
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    when (texture) {
+                        BackgroundTexture.PAPER_GRAIN, BackgroundTexture.NEWSPRINT -> {
+                            val density = if (texture == BackgroundTexture.NEWSPRINT) 140 else 110
+                            var seed = if (texture == BackgroundTexture.NEWSPRINT) 73 else 31
+                            repeat(density) {
+                                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                                val x = (seed % 1000) / 1000f * size.width
+                                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                                val y = (seed % 1000) / 1000f * size.height
+                                val alpha = ((if (it % 3 == 0) 0.18f else 0.10f) * strength).coerceAtMost(0.32f)
+                                val radius = if (it % 5 == 0) 1.3f else 0.8f
+                                drawCircle(markColor.copy(alpha = alpha), radius = radius, center = Offset(x, y))
+                            }
+                        }
+                        BackgroundTexture.DOT_GRID -> {
+                            val step = 11.dp.toPx()
+                            val alpha = (0.18f * strength).coerceAtMost(0.30f)
+                            var x = step * 0.5f
+                            while (x < size.width) {
+                                var y = step * 0.5f
+                                while (y < size.height) {
+                                    drawCircle(markColor.copy(alpha = alpha), radius = 1f, center = Offset(x, y))
+                                    y += step
+                                }
+                                x += step
+                            }
+                        }
+                        BackgroundTexture.LINEN, BackgroundTexture.RULED -> {
+                            val step = 10.dp.toPx()
+                            val hAlpha = (0.14f * strength).coerceAtMost(0.26f)
+                            var y = step
+                            while (y < size.height) {
+                                drawLine(markColor.copy(alpha = hAlpha), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                                y += step
+                            }
+                            if (texture == BackgroundTexture.LINEN) {
+                                val vAlpha = (0.09f * strength).coerceAtMost(0.18f)
+                                var x = step
+                                while (x < size.width) {
+                                    drawLine(markColor.copy(alpha = vAlpha), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                                    x += step
+                                }
+                            }
+                        }
+                        BackgroundTexture.NONE, BackgroundTexture.CUSTOM -> Unit
+                        else -> {
+                            drawRect(color = markColor.copy(alpha = (0.10f * strength).coerceAtMost(0.20f)))
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier.matchParentSize(),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxHeight()
+                            .width(148.dp)
+                            .graphicsLayer(
+                                compositingStrategy = CompositingStrategy.Offscreen,
+                                alpha = 0.78f,
+                            ).drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush =
+                                        Brush.horizontalGradient(
+                                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black),
+                                            startX = 0f,
+                                            endX = size.width,
+                                        ),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            },
+                ) {
+                    QuietAmbientIllustrationCanvas(
+                        illustrationId = illustrationId,
+                        bgColor = paperColor,
+                        accentColor = accentColor,
+                        inkColor = inkColor,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.theme_studio_live_preview_sample),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = inkColor,
+                    modifier = Modifier.padding(end = 52.dp),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(28.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(accentColor),
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(accentColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = accentColor,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun TexturePreviewThumbnail(
