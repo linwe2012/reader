@@ -1123,9 +1123,16 @@ fun RustRenderView(
                             },
                 ) {
                     if (pageDisplayList != null) {
+                        val selectedCustomFont =
+                            remember(settings.customFonts, settings.customFontId) {
+                                settings.customFontId?.let { id -> settings.customFonts.firstOrNull { it.id == id } }
+                            }
                         RustDisplayListPage(
                             displayList = pageDisplayList,
                             imageBitmaps = pageImageBitmaps,
+                            preferredFontFamily = settings.fontFamily,
+                            selectedCustomFont = selectedCustomFont,
+                            respectPublisherStyles = settings.publisherStyles,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else if (pageBitmap != null && !pageBitmap.isRecycled) {

@@ -3371,12 +3371,19 @@ fn image_box_height(
     label: &str,
 ) -> f32 {
     let label_h = placeholder_box_natural_height(cfg, content_w, label);
-    let max_media_h = (max_page_h * 0.55).max(cfg.font_size_px * 2.4);
+    let max_media_h = (max_page_h * 0.72).max(cfg.font_size_px * 4.0);
     let min_h = if width_px > 0 && height_px > 0 {
-        let ratio = (height_px as f32 / width_px as f32).clamp(0.2, 1.5);
-        (content_w * ratio).min(max_media_h).max(cfg.font_size_px * 2.4)
+        let ratio = (height_px as f32 / width_px as f32).clamp(0.2, 1.8);
+        (content_w * ratio)
+            .min(max_media_h)
+            .max(cfg.font_size_px * 3.0)
     } else {
-        cfg.font_size_px * 2.4
+        // Most EPUB <img> tags omit explicit HTML width/height attributes; reserve a readable
+        // illustration box instead of shrinking covers/diagrams into a 2-line strip.
+        (content_w * 0.65)
+            .max(max_page_h * 0.42)
+            .min(max_media_h)
+            .max(cfg.font_size_px * 4.0)
     };
     label_h.max(min_h).min(max_page_h)
 }
@@ -3392,11 +3399,11 @@ fn svg_box_plan(
 ) -> (Option<(String, f32, f32)>, f32) {
     if let Some((clean, nat_w, nat_h)) = media_embed::sanitize_embedded_svg(svg_xml) {
         let ratio = (nat_h / nat_w).clamp(0.15, 2.0);
-        let max_media_h = (max_page_h * 0.55).max(cfg.font_size_px * 2.2);
-        let target_w = content_w.min((nat_w * 2.5).max(cfg.font_size_px * 3.0));
+        let max_media_h = (max_page_h * 0.72).max(cfg.font_size_px * 3.0);
+        let target_w = content_w.min((nat_w * 4.0).max(content_w * 0.75));
         let fit_h = (target_w * ratio)
             .min(max_media_h)
-            .max(cfg.font_size_px * 1.5)
+            .max(cfg.font_size_px * 2.2)
             .min(max_page_h);
         (Some((clean, nat_w, nat_h)), fit_h)
     } else {

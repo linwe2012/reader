@@ -71,6 +71,39 @@ object SystemFontCatalog {
         return fonts.filter { it.displayName.contains(needle, ignoreCase = true) }
     }
 
+    /** Resolves an Android [Typeface] matching [resolveComposeFontFamily] for direct Canvas/display-list rendering. */
+    fun resolveTypeface(
+        familyName: String,
+        customFont: CustomFont? = null,
+        style: Int = Typeface.NORMAL,
+    ): Typeface {
+        if (customFont != null) {
+            val loaded =
+                runCatching {
+                    val file = toFile(customFont.filePath)
+                    if (file.exists() && file.isFile) {
+                        val base = Typeface.createFromFile(file)
+                        if (style != Typeface.NORMAL) Typeface.create(base, style) else base
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+            if (loaded != null) return loaded
+        }
+        val base =
+            when (familyName.lowercase()) {
+                "system serif", "literata", "serif" -> Typeface.SERIF
+                "system sans", "sans-serif", "sans" -> Typeface.SANS_SERIF
+                "monospace", "mono" -> Typeface.MONOSPACE
+                else -> runCatching { Typeface.create(familyName, style) }.getOrNull() ?: Typeface.SERIF
+            }
+        return if (base === Typeface.SERIF || base === Typeface.SANS_SERIF || base === Typeface.MONOSPACE) {
+            Typeface.create(base, style)
+        } else {
+            base
+        }
+    }
+
     /** Resolves a Compose [FontFamily] for previews and native TXT/Markdown rendering with safe fallback. */
     fun resolveComposeFontFamily(
         familyName: String,

@@ -9,8 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.nativeCanvas
+import com.linleon.reader.feature.reader.style.SystemFontCatalog
+import com.linleon.reader.model.CustomFont
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import android.graphics.Canvas as AndroidCanvas
 
 private const val RBDL_HEADER_LEN = 24
@@ -231,18 +234,23 @@ internal class RustDisplayListPainter {
         }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val scratchRect = RectF()
-    private val typefaceCache = HashMap<Int, Typeface>(12)
+    private val typefaceCache = HashMap<String, Typeface>(16)
 
     fun draw(
         canvas: AndroidCanvas,
         displayList: RustDisplayList,
         imageBitmaps: Map<String, Bitmap>,
+        viewportWidthPx: Float = displayList.widthPx,
+        viewportHeightPx: Float = displayList.heightPx,
+        preferredFontFamily: String = "System Serif",
+        selectedCustomFont: CustomFont? = null,
+        respectPublisherStyles: Boolean = false,
     ) {
         val saveCount = canvas.save()
-        if (displayList.widthPx > 0f && displayList.heightPx > 0f) {
-            val scaleX = canvas.width.toFloat() / displayList.widthPx
-            val scaleY = canvas.height.toFloat() / displayList.heightPx
-            if (scaleX > 0f && scaleY > 0f && (scaleX != 1f || scaleY != 1f)) {
+        if (displayList.widthPx > 0f && displayList.heightPx > 0f && viewportWidthPx > 0f && viewportHeightPx > 0f) {
+            val scaleX = viewportWidthPx / displayList.widthPx
+            val scaleY = viewportHeightPx / displayList.heightPx
+            if (abs(scaleX - 1f) > 0.001f || abs(scaleY - 1f) > 0.001f) {
                 canvas.scale(scaleX, scaleY)
             }
         }
@@ -251,6 +259,9 @@ internal class RustDisplayListPainter {
         canvas.drawRect(0f, 0f, displayList.widthPx, displayList.heightPx, fillPaint)
 
         var clipDepth = 0
+        var lastBaselineY = Float.NaN
+        var lastEndX = Float.NaN
+        var lastPlannedEndX = Float.NaN
         for (cmd in displayList.commands) {
             when (cmd) {
                 is RustDisplayCommand.FillRect -> {
@@ -269,17 +280,48 @@ internal class RustDisplayListPainter {
                     canvas.drawLine(cmd.x1, cmd.y1, cmd.x2, cmd.y2, strokePaint)
                 }
 
-                is RustDisplayCommand.DrawTextRun -> drawTextRun(canvas, cmd)
+                is RustDisplayCommand.DrawTextRun -> {
+                    val sameLine = lastBaselineY.isFinite() && abs(cmd.baselineY - lastBaselineY) <= 1.5f
+                    val adjacent =
+                        sameLine &&
+                            lastPlannedEndX.isFinite() &&
+                            abs(cmd.x - lastPlannedEndX) <= cmd.fontSizePx * 0.6f
+                    val drawX = if (adjacent) lastEndX else cmd.x
+                    val drawnWidth =
+                        drawTextRun(
+                            canvas = canvas,
+                            cmd = cmd,
+                            drawX = drawX,
+                            maxRightX = displayList.widthPx - 8f,
+                            preferredFontFamily = preferredFontFamily,
+                            selectedCustomFont = selectedCustomFont,
+                            respectPublisherStyles = respectPublisherStyles,
+                        )
+                    lastBaselineY = cmd.baselineY
+                    lastEndX = drawX + drawnWidth
+                    lastPlannedEndX = cmd.x + cmd.widthPx
+                }
 
-                is RustDisplayCommand.DrawImageRef -> drawImageRef(canvas, cmd, imageBitmaps)
+                is RustDisplayCommand.DrawImageRef -> {
+                    lastBaselineY = Float.NaN
+                    lastEndX = Float.NaN
+                    lastPlannedEndX = Float.NaN
+                    drawImageRef(canvas, cmd, imageBitmaps)
+                }
 
                 is RustDisplayCommand.PushClipRect -> {
+                    lastBaselineY = Float.NaN
+                    lastEndX = Float.NaN
+                    lastPlannedEndX = Float.NaN
                     canvas.save()
                     canvas.clipRect(cmd.x, cmd.y, cmd.x + cmd.w, cmd.y + cmd.h)
                     clipDepth++
                 }
 
                 RustDisplayCommand.PopClip -> {
+                    lastBaselineY = Float.NaN
+                    lastEndX = Float.NaN
+                    lastPlannedEndX = Float.NaN
                     if (clipDepth > 0) {
                         canvas.restore()
                         clipDepth--
@@ -293,13 +335,37 @@ internal class RustDisplayListPainter {
     private fun drawTextRun(
         canvas: AndroidCanvas,
         cmd: RustDisplayCommand.DrawTextRun,
-    ) {
+        drawX: Float,
+        maxRightX: Float,
+        preferredFontFamily: String,
+        selectedCustomFont: CustomFont?,
+        respectPublisherStyles: Boolean,
+    ): Float {
         textPaint.color = cmd.argb
         textPaint.textSize = cmd.fontSizePx
+        textPaint.textScaleX = 1f
         textPaint.isUnderlineText = (cmd.styleFlags and STYLE_UNDERLINE) != 0
         textPaint.isStrikeThruText = (cmd.styleFlags and STYLE_STRIKE) != 0
-        textPaint.typeface = resolveTypeface(cmd.styleFlags, cmd.fontFamily)
-        canvas.drawText(cmd.text, cmd.x, cmd.baselineY, textPaint)
+        textPaint.typeface =
+            resolveTypeface(
+                styleFlags = cmd.styleFlags,
+                cmdFontFamily = cmd.fontFamily,
+                preferredFontFamily = preferredFontFamily,
+                selectedCustomFont = selectedCustomFont,
+                respectPublisherStyles = respectPublisherStyles,
+            )
+        val measured = textPaint.measureText(cmd.text)
+        val avail = (maxRightX - drawX).coerceAtLeast(1f)
+        val effectiveWidth =
+            if (measured > avail && avail > cmd.fontSizePx * 2f) {
+                textPaint.textScaleX = (avail / measured).coerceIn(0.82f, 1f)
+                measured * textPaint.textScaleX
+            } else {
+                measured
+            }
+        canvas.drawText(cmd.text, drawX, cmd.baselineY, textPaint)
+        textPaint.textScaleX = 1f
+        return effectiveWidth
     }
 
     private fun drawImageRef(
@@ -320,7 +386,10 @@ internal class RustDisplayListPainter {
 
     private fun resolveTypeface(
         styleFlags: Int,
-        fontFamily: String,
+        cmdFontFamily: String,
+        preferredFontFamily: String,
+        selectedCustomFont: CustomFont?,
+        respectPublisherStyles: Boolean,
     ): Typeface {
         val isBold = (styleFlags and STYLE_BOLD) != 0
         val isItalic = (styleFlags and STYLE_ITALIC) != 0
@@ -331,23 +400,30 @@ internal class RustDisplayListPainter {
                 isItalic -> Typeface.ITALIC
                 else -> Typeface.NORMAL
             }
-        val familyBucket =
+        val isExplicitMono =
+            (styleFlags and STYLE_MONOSPACE) != 0 ||
+                cmdFontFamily.contains("mono", ignoreCase = true)
+        val cmdLower = cmdFontFamily.trim().lowercase()
+        val usePublisherFamily =
+            respectPublisherStyles &&
+                cmdLower.isNotEmpty() &&
+                cmdLower != "serif" &&
+                cmdLower != "sans-serif" &&
+                cmdLower != "inherit"
+        val effectiveFamily =
             when {
-                (styleFlags and STYLE_MONOSPACE) != 0 ||
-                    fontFamily.contains("mono", ignoreCase = true) -> 2
-
-                fontFamily.contains("sans", ignoreCase = true) -> 1
-                else -> 0 // serif default for book prose
+                isExplicitMono -> "Monospace"
+                usePublisherFamily -> cmdFontFamily.substringBefore(',').trim()
+                else -> preferredFontFamily
             }
-        val key = (familyBucket shl 2) or style
+        val effectiveCustom = if (!isExplicitMono && !usePublisherFamily) selectedCustomFont else null
+        val key = "$effectiveFamily|${effectiveCustom?.id.orEmpty()}|$style"
         return typefaceCache.getOrPut(key) {
-            val base =
-                when (familyBucket) {
-                    2 -> Typeface.MONOSPACE
-                    1 -> Typeface.SANS_SERIF
-                    else -> Typeface.SERIF
-                }
-            Typeface.create(base, style)
+            SystemFontCatalog.resolveTypeface(
+                familyName = effectiveFamily,
+                customFont = effectiveCustom,
+                style = style,
+            )
         }
     }
 }
@@ -356,6 +432,9 @@ internal class RustDisplayListPainter {
 fun RustDisplayListPage(
     displayList: RustDisplayList,
     imageBitmaps: Map<String, Bitmap>,
+    preferredFontFamily: String = "System Serif",
+    selectedCustomFont: CustomFont? = null,
+    respectPublisherStyles: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val painter = remember { RustDisplayListPainter() }
@@ -364,6 +443,11 @@ fun RustDisplayListPage(
             canvas = drawContext.canvas.nativeCanvas,
             displayList = displayList,
             imageBitmaps = imageBitmaps,
+            viewportWidthPx = size.width,
+            viewportHeightPx = size.height,
+            preferredFontFamily = preferredFontFamily,
+            selectedCustomFont = selectedCustomFont,
+            respectPublisherStyles = respectPublisherStyles,
         )
     }
 }
