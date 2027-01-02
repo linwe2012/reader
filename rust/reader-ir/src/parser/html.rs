@@ -1087,6 +1087,14 @@ pub fn parse_html_to_chapter_with_layout(
         .unwrap_or(0);
 
     let mut blocks: Vec<Block> = Vec::new();
+    // Insert before assigning subsequent layout indices. Adjacent requests share a boundary.
+    let mut last_css_break = None;
+    let mut force_page_break = |blocks: &mut Vec<Block>| {
+        if !blocks.is_empty() && !matches!(blocks.last(), Some(Block::PageBreak)) {
+            blocks.push(Block::PageBreak);
+            last_css_break = Some(blocks.len());
+        }
+    };
     let mut chapter_title = fallback_title.to_string();
     let mut fallback_reason = FallbackReason::None;
     let mut fallback_detail = String::new();
@@ -1998,6 +2006,9 @@ pub fn parse_html_to_chapter_with_layout(
                                 emit_groups,
                             );
                         }
+                        if frame.style.force_break_after {
+                            force_page_break(&mut blocks);
+                        }
                     }
                 }
                 continue;
@@ -2156,6 +2167,40 @@ pub fn parse_html_to_chapter_with_layout(
                     svg_image_block = None;
                 }
                 continue;
+            }
+
+            // Only block containers participate. Keep table cells and figure contents together.
+            let can_break = !in_table && !in_figure && !in_pre && matches!(
+                tag_name.as_str(),
+                "figure" | "aside" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+                    | "p" | "div" | "section" | "article" | "header" | "footer"
+                    | "dt" | "dd" | "blockquote" | "ul" | "ol" | "li" | "pre" | "table"
+            );
+            el_style.force_break_after &= can_break;
+            if can_break && el_style.force_break_before {
+                flush_current(
+                    &mut blocks,
+                    &mut typography_records,
+                    &mut wrapper_stack,
+                    &mut cur_kind,
+                    &mut cur_id,
+                    &mut cur_marker,
+                    &mut cur_depth,
+                    &mut cur_block_style,
+                    &mut cur_computed_style,
+                    &mut cur_inlines,
+                    &mut chapter_title,
+                    in_blockquote,
+                    in_footnote_aside,
+                    &mut footnote_id,
+                    figure_image_block_idx,
+                    figure_image_count,
+                    doc_direction,
+                    emit_typography,
+                    &mut image_size_records,
+                    &mut pending_block_image,
+                );
+                force_page_break(&mut blocks);
             }
 
             let mut pushed_inline_style = false;
@@ -3005,6 +3050,9 @@ pub fn parse_html_to_chapter_with_layout(
                 _ => {}
             }
 
+            if is_self_closing && el_style.force_break_after {
+                force_page_break(&mut blocks);
+            }
             if !is_self_closing {
                 dom_stack.push(DomFrame {
                     node: el_node,
@@ -3098,6 +3146,14 @@ pub fn parse_html_to_chapter_with_layout(
         &mut image_size_records,
         &mut pending_block_image,
     );
+
+    // Chapter transitions already supply a boundary. Never leave a trailing empty page.
+    if last_css_break == Some(blocks.len()) {
+        blocks.pop();
+        for group in &mut finished_groups {
+            group.end_block_exclusive = group.end_block_exclusive.min(blocks.len() as u32);
+        }
+    }
 
     // Close any unclosed wrappers cleanly at chapter end
     while let Some(w) = wrapper_stack.pop() {

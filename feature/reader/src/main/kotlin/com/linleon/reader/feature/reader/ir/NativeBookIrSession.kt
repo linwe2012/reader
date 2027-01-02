@@ -94,6 +94,7 @@ class NativeBookIrSession private constructor(
             ): Int = value.allocationByteCount
         }
 
+    private val imageLoads = SharedImageLoads<String, Bitmap>()
     private val chapterCache = LruCache<Int, BookIrChapter>(CHAPTER_MEMORY_CACHE_COUNT)
     private val imageDimensionsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
     private val foregroundWaitingCount =
@@ -1016,26 +1017,33 @@ class NativeBookIrSession private constructor(
         val isSvgExt = resourcePath.endsWith(".svg", ignoreCase = true)
         val cacheKey = if (isSvgExt) "$resourcePath#$inkColorArgb" else resourcePath
         imageCache.get(cacheKey)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            if (closed) return@withContext null
-            val bytes =
-                withForegroundNativeLock {
-                    if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
-                } ?: return@withContext null
-            val effectiveBytes =
-                if (isSvgExt || looksLikeSvg(bytes)) {
-                    val svgXml = String(bytes, StandardCharsets.UTF_8)
-                    NativeBookIrBridge.nativeRenderSvg(svgXml, MAX_IMAGE_DIM_PX, inkColorArgb)
-                        ?: return@withContext null
-                } else {
-                    bytes
+        return imageLoads.load(cacheKey) {
+            // Another caller may have populated the cache while this decode waited for a slot.
+            imageCache.get(cacheKey)?.let { return@load it }
+            withContext(Dispatchers.IO) {
+                if (closed) return@withContext null
+                val bytes =
+                    withForegroundNativeLock {
+                        if (closed || handle == 0L) null else NativeBookIrBridge.nativeLoadResource(handle, resourcePath)
+                    } ?: return@withContext null
+                val effectiveBytes =
+                    if (isSvgExt || looksLikeSvg(bytes)) {
+                        val svgXml = String(bytes, StandardCharsets.UTF_8)
+                        NativeBookIrBridge.nativeRenderSvg(svgXml, MAX_IMAGE_DIM_PX, inkColorArgb)
+                            ?: return@withContext null
+                    } else {
+                        bytes
+                    }
+                val decoded = decodeNativeRgbaOrSampledBitmap(effectiveBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
+                if (!isSvgExt && decoded.width > 0 && decoded.height > 0) {
+                    imageDimensionsCache.putIfAbsent(resourcePath, decoded.width to decoded.height)
                 }
-            val decoded = decodeNativeRgbaOrSampledBitmap(effectiveBytes, maxDimPx = MAX_IMAGE_DIM_PX) ?: return@withContext null
-            if (!isSvgExt && decoded.width > 0 && decoded.height > 0) {
-                imageDimensionsCache.putIfAbsent(resourcePath, decoded.width to decoded.height)
+                synchronized(this@NativeBookIrSession) {
+                    if (closed) return@withContext null
+                    imageCache.put(cacheKey, decoded)
+                }
+                decoded
             }
-            imageCache.put(cacheKey, decoded)
-            decoded
         }
     }
 
@@ -1234,6 +1242,7 @@ class NativeBookIrSession private constructor(
             chapterCache.evictAll()
             imageDimensionsCache.clear()
         }
+        imageLoads.close()
         releasePaginationHandle()
         synchronized(foregroundGate) { foregroundGate.notifyAll() }
     }

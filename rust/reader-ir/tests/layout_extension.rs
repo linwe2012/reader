@@ -387,3 +387,54 @@ fn rbex_decoder_rejects_malformed_and_truncated_payloads() {
     bad_ver[4..6].copy_from_slice(&2u16.to_le_bytes());
     assert!(decode_chapter_layout(&bad_ver).is_err());
 }
+
+#[test]
+fn publisher_page_breaks_preserve_figure_and_source_order() {
+    let opf = opf_for_chapters(&[("a", "a.xhtml"), ("b", "b.xhtml")]);
+    let xhtml = r#"<html><head><link rel="stylesheet" href="book.css"/></head><body>
+        <p style="break-before:page">Before</p>
+        <figure><img src="map.png" width="400" height="300"/><figcaption>Map</figcaption></figure>
+        <p style="page-break-before:always">After</p>
+        <p style="display:none;break-after:page">Hidden</p>
+        <p class="reset" style="break-before:auto">Together</p>
+        <div style="break-after:page"><p>Last</p></div>
+        <p style="page-break-after:always">End</p>
+    </body></html>"#;
+    let epub = build_synthetic_epub(&[
+        ("META-INF/container.xml", minimal_container_xml()),
+        ("OEBPS/content.opf", &opf),
+        ("OEBPS/book.css", "figure { page-break-before: always; break-after: page } .reset { page-break-before: always }"),
+        ("OEBPS/a.xhtml", xhtml),
+        ("OEBPS/b.xhtml", "<html><body><p>Next</p></body></html>"),
+    ]);
+    let mut book = OpenedBook::open(epub.path(), Some(BookFormatKind::Epub)).unwrap();
+    let (chapter, layout) = book
+        .load_chapter_with_layout(0, layout_features::ALL)
+        .unwrap();
+    let (base, _) = book
+        .load_chapter_with_layout(0, layout_features::NONE)
+        .unwrap();
+    assert_eq!(encode_chapter(&chapter), encode_chapter(&base));
+    let spans: Vec<_> = chapter
+        .blocks
+        .iter()
+        .map(|block| match block {
+            Block::Paragraph { inlines, .. } => match inlines.as_slice() {
+                [Inline::Text { text, .. }] => text.as_str(),
+                _ => panic!("unexpected text {inlines:?}"),
+            },
+            Block::Image { caption, .. } => caption.as_str(),
+            Block::PageBreak => "|",
+            _ => panic!("unexpected block {block:?}"),
+        })
+        .collect();
+    assert_eq!(
+        spans,
+        ["Before", "|", "Map", "|", "After", "Together", "Last", "|", "End"]
+    );
+    assert_eq!(layout.unwrap().image_sizes[0].block_index, 2);
+    let (next, _) = book
+        .load_chapter_with_layout(1, layout_features::ALL)
+        .unwrap();
+    assert!(matches!(next.blocks.as_slice(), [Block::Paragraph { .. }]));
+}

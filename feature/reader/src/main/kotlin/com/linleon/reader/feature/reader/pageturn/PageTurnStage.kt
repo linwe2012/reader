@@ -701,7 +701,7 @@ internal fun PageTurnStage(
 internal val LocalOnPageMediaLoaded = compositionLocalOf<(() -> Unit)?> { null }
 
 @Composable
-private fun PageCaptureSlot(
+internal fun PageCaptureSlot(
     pageIndex: Int,
     drawOnScreen: Boolean,
     viewportWidthPx: Int,
@@ -712,7 +712,7 @@ private fun PageCaptureSlot(
     pageContent: @Composable (pageIndex: Int, interactive: Boolean) -> Unit,
 ) {
     val captureLayer: GraphicsLayer = rememberGraphicsLayer()
-    val recordedFlag = remember(pageIndex, captureGeneration) { booleanArrayOf(false) }
+    val recordedRevision = remember(pageIndex, captureGeneration) { intArrayOf(-1) }
     var mediaRevision by remember(pageIndex, captureGeneration) { mutableIntStateOf(0) }
     val notifyMediaLoaded: () -> Unit = remember(pageIndex, captureGeneration) { { mediaRevision += 1 } }
     val latestOnCaptured by rememberUpdatedState(onCaptured)
@@ -720,17 +720,15 @@ private fun PageCaptureSlot(
     LaunchedEffect(pageIndex, captureGeneration, viewportWidthPx, viewportHeightPx, mediaRevision) {
         if (viewportWidthPx <= 0 || viewportHeightPx <= 0) return@LaunchedEffect
         if (mediaRevision == 0 && bitmapCache.getCached(pageIndex)?.let { !it.isRecycled } == true) return@LaunchedEffect
-        if (mediaRevision > 0) {
-            // Allow Compose one frame to re-draw with the newly loaded bitmap before re-capturing.
-            recordedFlag[0] = false
-            withFrameNanos { }
-        }
+        // A warm image can draw before this effect starts. Wait for that exact revision
+        // without clearing a completed record or accepting a previous placeholder.
+        val requestedRevision = mediaRevision
         var waitFrames = 0
-        while (!recordedFlag[0] && waitFrames < MAX_CAPTURE_WAIT_FRAMES) {
+        while (recordedRevision[0] != requestedRevision && waitFrames < MAX_CAPTURE_WAIT_FRAMES) {
             withFrameNanos { }
             waitFrames++
         }
-        if (!recordedFlag[0]) return@LaunchedEffect
+        if (recordedRevision[0] != requestedRevision) return@LaunchedEffect
         // Wait one frame after record() so the render thread commits the display list before snapshot.
         withFrameNanos { }
         val captured = runCatching { captureLayer.toImageBitmap().asAndroidBitmap() }.getOrNull()
@@ -748,10 +746,11 @@ private fun PageCaptureSlot(
                 .then(if (drawOnScreen) Modifier else Modifier.clearAndSetSemantics {})
                 .drawWithContent {
                     if (size.width > 0f && size.height > 0f) {
+                        val revision = mediaRevision
                         captureLayer.record {
                             this@drawWithContent.drawContent()
                         }
-                        recordedFlag[0] = true
+                        recordedRevision[0] = revision
                         if (drawOnScreen) {
                             drawLayer(captureLayer)
                         }

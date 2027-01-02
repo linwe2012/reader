@@ -752,6 +752,8 @@ pub struct ComputedStyle {
 
     // Visibility (content-affecting)
     pub display_none: bool,
+    pub force_break_before: bool,
+    pub force_break_after: bool,
     pub visibility_hidden: bool,
 
     // Non-inherited box properties
@@ -798,6 +800,8 @@ impl Default for ComputedStyle {
             color_argb: 0,
             text_decoration: None,
             display_none: false,
+            force_break_before: false,
+            force_break_after: false,
             visibility_hidden: false,
             margin_top: CssLength::absent(),
             margin_bottom: CssLength::absent(),
@@ -939,6 +943,8 @@ pub fn resolve_element_style(
     let mut color_argb = Cascaded::<u32>::default();
     let mut text_decoration = Cascaded::<u8>::default();
     let mut display_none = Cascaded::<bool>::default();
+    let mut break_before = Cascaded::<bool>::default();
+    let mut break_after = Cascaded::<bool>::default();
     let mut visibility_hidden = Cascaded::<bool>::default();
 
     let mut margin_top = Cascaded::<CssLength>::default();
@@ -1047,6 +1053,18 @@ pub fn resolve_element_style(
                         if bits != 0 {
                             text_decoration.set(bits, prio);
                         }
+                    }
+                }
+                "break-before" | "page-break-before" | "break-after" | "page-break-after" => {
+                    let forced = match val_lower.as_str() {
+                        "always" | "page" | "left" | "right" | "recto" | "verso" => true,
+                        "auto" | "avoid" | "avoid-page" | "initial" | "unset" => false,
+                        _ => continue,
+                    };
+                    if d.property.ends_with("before") {
+                        break_before.set(forced, prio);
+                    } else {
+                        break_after.set(forced, prio);
                     }
                 }
                 "display" => {
@@ -1325,6 +1343,8 @@ pub fn resolve_element_style(
         color_argb: color_argb.value.unwrap_or(parent.color_argb),
         text_decoration: text_decoration.value.or(parent.text_decoration),
         display_none: display_none.value.unwrap_or(false),
+        force_break_before: break_before.value.unwrap_or(false),
+        force_break_after: break_after.value.unwrap_or(false),
         visibility_hidden: visibility_hidden.value.unwrap_or(parent.visibility_hidden),
         margin_top: margin_top.value.unwrap_or_else(CssLength::absent),
         margin_bottom: margin_bottom.value.unwrap_or_else(CssLength::absent),
