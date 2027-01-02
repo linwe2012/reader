@@ -1861,4 +1861,12 @@
     <string name="txt_toc_action_delete">Delete heading</string>
     <string name="txt_toc_action_mark_chapter">Mark line as chapter</string>
     <string name="txt_selection_replace_phrase">Replace phrase</string>
+    <string name="reader_media_play_cd">Play</string>
+    <string name="reader_media_pause_cd">Pause</string>
+    <string name="reader_media_retry_cd">Retry</string>
+    <string name="reader_media_audio_label">Audio</string>
+    <string name="reader_media_video_label">Video</string>
+    <string name="reader_media_loading">Loading media…</string>
+    <string name="reader_media_unavailable">Media unavailable</string>
+    <string name="reader_media_error">Playback failed</string>
 </resources>

@@ -407,6 +407,7 @@ data class ReaderScreenCallbacks(
     val onLoadIrOriginalImage: (suspend (String) -> android.graphics.Bitmap?)? = null,
     val onRenderIrSvg: (suspend (String, Int, Int) -> android.graphics.Bitmap?)? = null,
     val onRenderIrMath: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> android.graphics.Bitmap?)? = null,
+    val onExtractIrMedia: (suspend (String) -> java.io.File?)? = null,
     val onResolveIrInternalLink: (suspend (Int, String) -> Int?)? = null,
     val onResolveIrFootnotePreview: (suspend (Int, String) -> IrFootnotePreview?)? = null,
 )
@@ -2132,6 +2133,7 @@ fun ReaderScreen(
                                     irOriginalImageLoader = callbacks.onLoadIrOriginalImage,
                                     irSvgRenderer = callbacks.onRenderIrSvg,
                                     irMathRenderer = callbacks.onRenderIrMath,
+                                    irMediaExtractor = callbacks.onExtractIrMedia,
                                     onResolveInternalLink = callbacks.onResolveIrInternalLink,
                                     onResolveFootnotePreview = callbacks.onResolveIrFootnotePreview,
                                     onBeforeInternalJump = ::recordJumpOrigin,

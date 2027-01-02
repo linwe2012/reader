@@ -1861,4 +1861,12 @@
     <string name="txt_toc_action_delete">Eliminar título</string>
     <string name="txt_toc_action_mark_chapter">Marcar línea como capítulo</string>
     <string name="txt_selection_replace_phrase">Reemplazar frase</string>
+    <string name="reader_media_play_cd">Reproducir</string>
+    <string name="reader_media_pause_cd">Pausar</string>
+    <string name="reader_media_retry_cd">Reintentar</string>
+    <string name="reader_media_audio_label">Audio</string>
+    <string name="reader_media_video_label">Video</string>
+    <string name="reader_media_loading">Cargando multimedia…</string>
+    <string name="reader_media_unavailable">Multimedia no disponible</string>
+    <string name="reader_media_error">Error de reproducción</string>
 </resources>

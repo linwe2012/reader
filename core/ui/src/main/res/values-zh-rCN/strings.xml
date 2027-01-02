@@ -1861,4 +1861,12 @@
     <string name="txt_toc_action_delete">删除标题</string>
     <string name="txt_toc_action_mark_chapter">标记此行为章节</string>
     <string name="txt_selection_replace_phrase">替换词句</string>
+    <string name="reader_media_play_cd">播放</string>
+    <string name="reader_media_pause_cd">暂停</string>
+    <string name="reader_media_retry_cd">重试</string>
+    <string name="reader_media_audio_label">音频</string>
+    <string name="reader_media_video_label">视频</string>
+    <string name="reader_media_loading">正在加载媒体…</string>
+    <string name="reader_media_unavailable">媒体不可用</string>
+    <string name="reader_media_error">播放失败</string>
 </resources>

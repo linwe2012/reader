@@ -176,6 +176,7 @@ data class IrTextSpan(
     val mathFormat: IrMathFormat? = null,
     val inlineImagePath: String? = null,
     val inlineImageAlt: String? = null,
+    val rubyAnnotation: String? = null,
 )
 
 enum class IrMathFormat(
@@ -1367,15 +1368,17 @@ fun flattenIrInlines(inlines: List<IrInline>): Pair<String, List<IrTextSpan>> {
             is IrInline.Ruby -> {
                 val start = sb.length
                 sb.append(inline.base)
-                if (inline.annotation.isNotBlank()) {
-                    val annStart = sb.length
-                    sb.append("(").append(inline.annotation).append(")")
+                if (sb.length > start && inline.annotation.isNotBlank()) {
                     spans +=
                         IrTextSpan(
-                            start = annStart,
+                            start = start,
                             end = sb.length,
-                            style = IrInlineStyle(scaleX100 = 78),
+                            style = IrInlineStyle(),
+                            rubyAnnotation = inline.annotation,
                         )
+                } else if (sb.length == start && inline.annotation.isNotBlank()) {
+                    // Fallback readability when base text is empty but annotation is present.
+                    sb.append(inline.annotation)
                 }
                 if (sb.length == start) continue
             }

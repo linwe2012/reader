@@ -1855,4 +1855,12 @@
     <string name="txt_toc_action_delete">見出しを削除</string>
     <string name="txt_toc_action_mark_chapter">この行を章として登録</string>
     <string name="txt_selection_replace_phrase">語句を置換</string>
+    <string name="reader_media_play_cd">再生</string>
+    <string name="reader_media_pause_cd">一時停止</string>
+    <string name="reader_media_retry_cd">再試行</string>
+    <string name="reader_media_audio_label">音声</string>
+    <string name="reader_media_video_label">動画</string>
+    <string name="reader_media_loading">メディアを読み込み中…</string>
+    <string name="reader_media_unavailable">メディアを利用できません</string>
+    <string name="reader_media_error">再生に失敗しました</string>
 </resources>
