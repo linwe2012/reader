@@ -2847,6 +2847,8 @@ private fun IrBlock.Table.toRichTextTableRows(headerRec: IrTableHeaderRecord?): 
                 align = cell.align,
                 isHeader = isHdr,
                 headerScope = scope,
+                colSpan = cell.colSpan.coerceAtLeast(1),
+                rowSpan = cell.rowSpan.coerceAtLeast(1),
             )
         }
     }

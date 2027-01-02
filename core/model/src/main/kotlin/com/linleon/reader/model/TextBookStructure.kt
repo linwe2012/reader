@@ -1171,6 +1171,8 @@ data class TextTableCell(
     val align: IrTextAlign = IrTextAlign.INHERIT,
     val isHeader: Boolean = false,
     val headerScope: IrTableHeaderScope = IrTableHeaderScope.NONE,
+    val colSpan: Int = 1,
+    val rowSpan: Int = 1,
 )
 
 /**

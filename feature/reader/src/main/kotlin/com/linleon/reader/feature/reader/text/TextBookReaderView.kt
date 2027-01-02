@@ -5556,14 +5556,14 @@ private fun SingleBlockView(
                                     isTableCellHeader(block, sourceRow - repeatedCount, bodyRichRows.size, cell)
                                 }
                             },
-                            spanOf = { sourceRow, sourceCol, _ ->
+                            spanOf = { sourceRow, sourceCol, cell ->
                                 val key =
                                     if (sourceRow < repeatedCount) {
                                         (-1 - sourceRow) to sourceCol
                                     } else {
                                         (sourceRow - repeatedCount) to sourceCol
                                     }
-                                tableCellSpans[key] ?: TableCellSpan()
+                                tableCellSpans[key] ?: TableCellSpan(cell.colSpan, cell.rowSpan)
                             },
                         )
                     }
@@ -7390,14 +7390,14 @@ internal class ParagraphTextMeasurer(
                         isTableCellHeader(block, start + (sourceRow - repeatedCount), block.rows.size, cell)
                     }
                 },
-                spanOf = { sourceRow, sourceCol, _ ->
+                spanOf = { sourceRow, sourceCol, cell ->
                     val key =
                         if (sourceRow < repeatedCount) {
                             (-1 - sourceRow) to sourceCol
                         } else {
                             (start + (sourceRow - repeatedCount)) to sourceCol
                         }
-                    tableCellSpans[key] ?: TableCellSpan()
+                    tableCellSpans[key] ?: TableCellSpan(cell.colSpan, cell.rowSpan)
                 },
             )
         if (grid.columnCount == 0 || grid.rowCount == 0) return 0f
