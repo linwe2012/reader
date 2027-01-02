@@ -1463,3 +1463,58 @@ fn read_u32_le(data: &[u8], offset: usize) -> u32 {
         data[offset + 3],
     ])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build_minimal_mobi(html: &[u8]) -> Vec<u8> {
+        let mut header = [0u8; 244];
+        header[0..2].copy_from_slice(&1u16.to_be_bytes()); // no compression
+        header[4..8].copy_from_slice(&(html.len() as u32).to_be_bytes());
+        header[8..10].copy_from_slice(&1u16.to_be_bytes()); // 1 text record
+        header[10..12].copy_from_slice(&4096u16.to_be_bytes());
+        header[16..20].copy_from_slice(b"MOBI");
+        header[20..24].copy_from_slice(&228u32.to_be_bytes());
+        header[28..32].copy_from_slice(&65001u32.to_be_bytes()); // UTF-8
+        header[36..40].copy_from_slice(&8u32.to_be_bytes());
+        header[108..112].copy_from_slice(&u32::MAX.to_be_bytes()); // no images
+
+        let mut data = vec![0u8; 96]; // 78 + 2 * 8 + 2 padding
+        data[60..68].copy_from_slice(b"BOOKMOBI");
+        data[76..78].copy_from_slice(&2u16.to_be_bytes());
+        for (i, record) in [&header[..], html].iter().enumerate() {
+            let offset = data.len() as u32;
+            data[78 + 8 * i..82 + 8 * i].copy_from_slice(&offset.to_be_bytes());
+            data.extend_from_slice(record);
+        }
+        data
+    }
+
+    #[test]
+    fn lazy_oncelock_defers_chapter_parse_and_reuses_same_pointer() {
+        let html = br#"<h1>Chapter One</h1><p>First body.</p><mbp:pagebreak/><h1>Chapter Two</h1><p>Second body.</p>"#;
+        let data = build_minimal_mobi(html);
+        let book = MobiBook::from_bytes(&data, "LazyTest", BookFormatKind::Azw3).unwrap();
+
+        assert_eq!(book.manifest.chapters.len(), 2);
+        assert!(book.parsed_chapters[0].get().is_none(), "chapter 0 must start unparsed");
+        assert!(book.parsed_chapters[1].get().is_none(), "chapter 1 must start unparsed");
+
+        let ch1_first = book.chapter_ref(1).expect("chapter 1 should load");
+        assert!(book.parsed_chapters[0].get().is_none(), "chapter 0 must remain unparsed");
+        assert!(book.parsed_chapters[1].get().is_some(), "chapter 1 must now be cached");
+        assert_eq!(ch1_first.title, "Chapter Two");
+
+        let ch1_second = book.chapter_ref(1).expect("chapter 1 should return cached ref");
+        assert!(
+            std::ptr::eq(ch1_first, ch1_second),
+            "chapter_ref must return the exact same OnceLock pointer without cloning"
+        );
+
+        let ch0_first = book.chapter_ref(0).expect("chapter 0 should load");
+        let ch0_second = book.chapter_ref(0).expect("chapter 0 should return cached ref");
+        assert!(std::ptr::eq(ch0_first, ch0_second));
+        assert!(book.chapter_ref(99).is_none());
+    }
+}

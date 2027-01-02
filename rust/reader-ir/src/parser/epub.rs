@@ -1507,3 +1507,153 @@ fn sha1_digest(data: &[u8]) -> [u8; 20] {
     out[16..20].copy_from_slice(&h4.to_be_bytes());
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
+
+    fn hex_lower(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn sha1_digest_matches_nist_vectors() {
+        assert_eq!(
+            hex_lower(&sha1_digest(b"abc")),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+        assert_eq!(
+            hex_lower(&sha1_digest(b"")),
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+        );
+        assert_eq!(
+            hex_lower(&sha1_digest(
+                b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+            )),
+            "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+        );
+    }
+
+    #[test]
+    fn idpf_and_adobe_font_deobfuscation_roundtrip_and_boundaries() {
+        let original: Vec<u8> = (0..1200).map(|i| ((i * 37 + 13) & 0xFF) as u8).collect();
+
+        // IDPF XORs exactly the first 1040 bytes with the 20-byte SHA-1 key.
+        let idpf_key = sha1_digest(b"urn:uuid:00112233-4455-6677-8899-aabbccddeeff");
+        let idpf_obf = FontObfuscation::Idpf(idpf_key);
+        let mut idpf_buf = original.clone();
+        deobfuscate_font_in_place(&mut idpf_buf, &idpf_obf);
+        assert_ne!(&idpf_buf[..1040], &original[..1040]);
+        assert_eq!(&idpf_buf[1040..], &original[1040..]);
+        deobfuscate_font_in_place(&mut idpf_buf, &idpf_obf);
+        assert_eq!(idpf_buf, original);
+
+        // Adobe XORs exactly the first 1024 bytes with the 16-byte UUID key.
+        let adobe_key =
+            parse_adobe_uuid_key("urn:uuid:00112233-4455-6677-8899-aabbccddeeff").unwrap();
+        assert_eq!(
+            adobe_key,
+            [
+                0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
+                0xee, 0xff
+            ]
+        );
+        let adobe_obf = FontObfuscation::Adobe(adobe_key);
+        let mut adobe_buf = original.clone();
+        deobfuscate_font_in_place(&mut adobe_buf, &adobe_obf);
+        assert_ne!(&adobe_buf[..1024], &original[..1024]);
+        assert_eq!(&adobe_buf[1024..], &original[1024..]);
+        deobfuscate_font_in_place(&mut adobe_buf, &adobe_obf);
+        assert_eq!(adobe_buf, original);
+    }
+
+    #[test]
+    fn epub_load_resource_deobfuscates_idpf_and_adobe_fonts() {
+        let uid = "urn:uuid:01234567-89ab-cdef-0123-456789abcdef";
+        let idpf_key = sha1_digest(uid.as_bytes());
+        let adobe_key = parse_adobe_uuid_key(uid).unwrap();
+
+        let raw_font: Vec<u8> = (0..1100)
+            .map(|i| match i {
+                0 => 0x00,
+                1 => 0x01,
+                2 => 0x00,
+                3 => 0x00,
+                _ => ((i * 19 + 7) & 0xFF) as u8,
+            })
+            .collect();
+
+        let mut idpf_font = raw_font.clone();
+        deobfuscate_font_in_place(&mut idpf_font, &FontObfuscation::Idpf(idpf_key));
+        let mut adobe_font = raw_font.clone();
+        deobfuscate_font_in_place(&mut adobe_font, &FontObfuscation::Adobe(adobe_key));
+
+        let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+        let opf = format!(
+            r#"<?xml version="1.0"?>
+<package version="3.0" unique-identifier="uid" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">{uid}</dc:identifier>
+    <dc:title>Obfuscated Font Test</dc:title>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="f_idpf" href="fonts/idpf.ttf" media-type="font/ttf"/>
+    <item id="f_adobe" href="fonts/adobe.ttf" media-type="font/ttf"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
+</package>"#
+        );
+        let encryption = r#"<?xml version="1.0"?>
+<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+  <enc:EncryptedData>
+    <enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
+    <enc:CipherData><enc:CipherReference URI="OEBPS/fonts/idpf.ttf"/></enc:CipherData>
+  </enc:EncryptedData>
+  <enc:EncryptedData>
+    <enc:EncryptionMethod Algorithm="http://ns.adobe.com/pdf/encryption#RC"/>
+    <enc:CipherData><enc:CipherReference URI="OEBPS/fonts/adobe.ttf"/></enc:CipherData>
+  </enc:EncryptedData>
+</encryption>"#;
+
+        let path = std::env::temp_dir().join(format!(
+            "reader_ir_font_obf_{}_{}.epub",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        {
+            let file = File::create(&path).unwrap();
+            let mut zip = ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+            zip.start_file("META-INF/container.xml", opts).unwrap();
+            zip.write_all(container.as_bytes()).unwrap();
+            zip.start_file("META-INF/encryption.xml", opts).unwrap();
+            zip.write_all(encryption.as_bytes()).unwrap();
+            zip.start_file("OEBPS/content.opf", opts).unwrap();
+            zip.write_all(opf.as_bytes()).unwrap();
+            zip.start_file("OEBPS/ch1.xhtml", opts).unwrap();
+            zip.write_all(b"<html><body><p>Hello font</p></body></html>")
+                .unwrap();
+            zip.start_file("OEBPS/fonts/idpf.ttf", opts).unwrap();
+            zip.write_all(&idpf_font).unwrap();
+            zip.start_file("OEBPS/fonts/adobe.ttf", opts).unwrap();
+            zip.write_all(&adobe_font).unwrap();
+            zip.finish().unwrap();
+        }
+
+        let mut book = EpubBook::open(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(book.manifest.fallback_reason, FallbackReason::None);
+        assert_eq!(book.load_resource("OEBPS/fonts/idpf.ttf").unwrap(), raw_font);
+        assert_eq!(book.load_resource("OEBPS/fonts/adobe.ttf").unwrap(), raw_font);
+    }
+}
