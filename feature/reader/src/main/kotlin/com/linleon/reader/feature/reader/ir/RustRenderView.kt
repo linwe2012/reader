@@ -8,6 +8,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -52,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -71,6 +77,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -449,6 +456,9 @@ fun RustRenderView(
         val lruOrder = remember { ArrayDeque<Int>() }
         var renderedOverlays by remember { mutableStateOf<List<RustOverlaySpan>?>(null) }
         var activeSelection by remember { mutableStateOf<ActiveRustSelection?>(null) }
+        var zoomedImage by remember { mutableStateOf<RustZoomedImage?>(null) }
+        var inlinePinchSession by remember { mutableStateOf<RustInlinePinchSession?>(null) }
+        var pinchSessionCounter by remember { mutableLongStateOf(0L) }
 
         LaunchedEffect(bookPageCountKey, diskCacheKey, cachedDiskEntry) {
             if (!RustRenderBridge.isAvailable || bookPageCountKey.bookHandle <= 0L) {
@@ -1000,66 +1010,186 @@ fun RustRenderView(
                                 chapterIndex,
                                 chapterCount,
                             ) {
-                                detectTapGestures { tapOffset ->
-                                    if (activeSelection != null) {
-                                        activeSelection = null
-                                        return@detectTapGestures
-                                    }
-                                    if (layoutHandle <= 0L) {
-                                        currentOnToggleOverlay()
-                                        return@detectTapGestures
-                                    }
-                                    val handleSnapshot = layoutHandle
-                                    val isVertSnapshot = layoutIsVertical
-                                    scope.launch {
-                                        val hit =
-                                            withContext(Dispatchers.Default) {
-                                                if (isVertSnapshot) {
-                                                    RustRenderBridge.hitTestVertical(
-                                                        layoutHandle = handleSnapshot,
-                                                        pageIndex = pageIdx,
-                                                        x = tapOffset.x,
-                                                        y = tapOffset.y,
+                                detectTapGestures(
+                                    onDoubleTap = { tapOffset ->
+                                        val dl = pageDisplayLists[pageIdx]
+                                        val hitImg =
+                                            dl?.hitTestImage(
+                                                tapX = tapOffset.x,
+                                                tapY = tapOffset.y,
+                                                viewportWidthPx = size.width.toFloat(),
+                                                viewportHeightPx = size.height.toFloat(),
+                                            )
+                                        if (hitImg != null) {
+                                            activeSelection = null
+                                            zoomedImage =
+                                                RustZoomedImage(
+                                                    resourcePath = hitImg.resourcePath,
+                                                    previewBitmap = pageImageBitmaps[hitImg.resourcePath],
+                                                )
+                                        }
+                                    },
+                                    onTap = { tapOffset ->
+                                        if (activeSelection != null) {
+                                            activeSelection = null
+                                            return@detectTapGestures
+                                        }
+                                        if (layoutHandle <= 0L) {
+                                            currentOnToggleOverlay()
+                                            return@detectTapGestures
+                                        }
+                                        val handleSnapshot = layoutHandle
+                                        val isVertSnapshot = layoutIsVertical
+                                        scope.launch {
+                                            val hit =
+                                                withContext(Dispatchers.Default) {
+                                                    if (isVertSnapshot) {
+                                                        RustRenderBridge.hitTestVertical(
+                                                            layoutHandle = handleSnapshot,
+                                                            pageIndex = pageIdx,
+                                                            x = tapOffset.x,
+                                                            y = tapOffset.y,
+                                                        )
+                                                    } else {
+                                                        RustRenderBridge.hitTest(
+                                                            layoutHandle = handleSnapshot,
+                                                            pageIndex = pageIdx,
+                                                            x = tapOffset.x,
+                                                            y = tapOffset.y,
+                                                        )
+                                                    }
+                                                }
+                                            if (hit.isInteractive) {
+                                                currentOnLinkTap(hit.linkHref, hit.isFootnote, hit.text)
+                                                return@launch
+                                            }
+                                            val dl = pageDisplayLists[pageIdx]
+                                            val hitImg =
+                                                dl?.hitTestImage(
+                                                    tapX = tapOffset.x,
+                                                    tapY = tapOffset.y,
+                                                    viewportWidthPx = size.width.toFloat(),
+                                                    viewportHeightPx = size.height.toFloat(),
+                                                )
+                                            if (hitImg != null) {
+                                                zoomedImage =
+                                                    RustZoomedImage(
+                                                        resourcePath = hitImg.resourcePath,
+                                                        previewBitmap = pageImageBitmaps[hitImg.resourcePath],
                                                     )
+                                                return@launch
+                                            }
+                                            val fracX =
+                                                if (size.width > 0) {
+                                                    tapOffset.x / size.width.toFloat()
                                                 } else {
-                                                    RustRenderBridge.hitTest(
-                                                        layoutHandle = handleSnapshot,
-                                                        pageIndex = pageIdx,
-                                                        x = tapOffset.x,
-                                                        y = tapOffset.y,
-                                                    )
+                                                    0.5f
+                                                }
+                                            val turnPrev: suspend () -> Unit = {
+                                                if (pageIdx > 0) {
+                                                    pagerState.animateScrollToPage(pageIdx - 1)
+                                                } else if (chapterIndex > 0) {
+                                                    currentOnChapterStep(-1)
                                                 }
                                             }
-                                        if (hit.isInteractive) {
-                                            currentOnLinkTap(hit.linkHref, hit.isFootnote, hit.text)
-                                            return@launch
-                                        }
-                                        val fracX =
-                                            if (size.width > 0) {
-                                                tapOffset.x / size.width.toFloat()
-                                            } else {
-                                                0.5f
+                                            val turnNext: suspend () -> Unit = {
+                                                if (pageIdx < pageCount - 1) {
+                                                    pagerState.animateScrollToPage(pageIdx + 1)
+                                                } else if (chapterIndex < chapterCount - 1) {
+                                                    currentOnChapterStep(1)
+                                                }
                                             }
-                                        val turnPrev: suspend () -> Unit = {
-                                            if (pageIdx > 0) {
-                                                pagerState.animateScrollToPage(pageIdx - 1)
-                                            } else if (chapterIndex > 0) {
-                                                currentOnChapterStep(-1)
+                                            when {
+                                                fracX < LEFT_TAP_ZONE_FRACTION ->
+                                                    if (isVertSnapshot) turnNext() else turnPrev()
+                                                fracX > RIGHT_TAP_ZONE_FRACTION ->
+                                                    if (isVertSnapshot) turnPrev() else turnNext()
+                                                else -> currentOnToggleOverlay()
                                             }
                                         }
-                                        val turnNext: suspend () -> Unit = {
-                                            if (pageIdx < pageCount - 1) {
-                                                pagerState.animateScrollToPage(pageIdx + 1)
-                                            } else if (chapterIndex < chapterCount - 1) {
-                                                currentOnChapterStep(1)
+                                    },
+                                )
+                            }.pointerInput(layoutHandle, pageIdx) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    var activeKey: Long? = null
+                                    var scale = 1f
+                                    var offset = Offset.Zero
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressedCount = event.changes.count { it.pressed }
+                                        if (pressedCount == 0) {
+                                            if (activeKey != null) {
+                                                val key = activeKey
+                                                val settle =
+                                                    if (scale >= 1.25f) {
+                                                        RustPinchSettleMode.EXPAND_TO_VIEWER
+                                                    } else {
+                                                        RustPinchSettleMode.RETURN_TO_INLINE
+                                                    }
+                                                inlinePinchSession =
+                                                    inlinePinchSession?.takeIf { it.key == key }?.copy(
+                                                        settleMode = settle,
+                                                    )
                                             }
+                                            break
                                         }
-                                        when {
-                                            fracX < LEFT_TAP_ZONE_FRACTION ->
-                                                if (isVertSnapshot) turnNext() else turnPrev()
-                                            fracX > RIGHT_TAP_ZONE_FRACTION ->
-                                                if (isVertSnapshot) turnPrev() else turnNext()
-                                            else -> currentOnToggleOverlay()
+                                        if (pressedCount >= 2) {
+                                            if (activeKey == null) {
+                                                val centroid = event.calculateCentroid(useCurrent = true)
+                                                val dl = pageDisplayLists[pageIdx]
+                                                val hitImg =
+                                                    if (centroid != Offset.Unspecified) {
+                                                        dl?.hitTestImage(
+                                                            tapX = centroid.x,
+                                                            tapY = centroid.y,
+                                                            viewportWidthPx = size.width.toFloat(),
+                                                            viewportHeightPx = size.height.toFloat(),
+                                                            slopPx = 24f,
+                                                        )
+                                                    } else {
+                                                        null
+                                                    }
+                                                val bmp = hitImg?.let { pageImageBitmaps[it.resourcePath] }
+                                                if (dl != null && hitImg != null && bmp != null && !bmp.isRecycled && dl.widthPx > 0f &&
+                                                    dl.heightPx > 0f
+                                                ) {
+                                                    val sx = size.width.toFloat() / dl.widthPx
+                                                    val sy = size.height.toFloat() / dl.heightPx
+                                                    val srcRect =
+                                                        Rect(
+                                                            left = hitImg.x * sx,
+                                                            top = hitImg.y * sy,
+                                                            right = (hitImg.x + hitImg.w) * sx,
+                                                            bottom = (hitImg.y + hitImg.h) * sy,
+                                                        )
+                                                    val key = ++pinchSessionCounter
+                                                    activeKey = key
+                                                    scale = 1f
+                                                    offset = Offset.Zero
+                                                    activeSelection = null
+                                                    inlinePinchSession =
+                                                        RustInlinePinchSession(
+                                                            key = key,
+                                                            resourcePath = hitImg.resourcePath,
+                                                            previewBitmap = bmp,
+                                                            sourceRectPx = srcRect,
+                                                        )
+                                                }
+                                            }
+                                            val key = activeKey
+                                            if (key != null) {
+                                                val zoomChange = event.calculateZoom()
+                                                val panChange = event.calculatePan()
+                                                scale = (scale * zoomChange).coerceIn(0.85f, 4f)
+                                                offset += panChange
+                                                inlinePinchSession =
+                                                    inlinePinchSession?.takeIf { it.key == key }?.copy(
+                                                        scale = scale,
+                                                        offset = offset,
+                                                    )
+                                                event.changes.forEach { it.consume() }
+                                            }
                                         }
                                     }
                                 }
@@ -1188,6 +1318,16 @@ fun RustRenderView(
                             publisherColorMode = settings.publisherColorMode,
                             defaultTextArgb = effectivePalette.textColor.toArgb(),
                             isDarkTheme = isDark,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        RustEmbeddedMediaOverlay(
+                            displayList = pageDisplayList,
+                            viewportWidthPx = widthPx.toFloat(),
+                            viewportHeightPx = heightPx.toFloat(),
+                            bookHandle = bookHandle,
+                            textColor = effectivePalette.textColor,
+                            accentColor = accentColor,
+                            surfaceColor = effectivePalette.backgroundColor,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else if (pageBitmap != null && !pageBitmap.isRecycled) {
@@ -1451,6 +1591,30 @@ fun RustRenderView(
                     strokeWidth = guideStrokePx,
                 )
             }
+        }
+
+        inlinePinchSession?.let { session ->
+            RustInlinePinchOverlay(
+                session = session,
+                containerSize = IntSize(widthPx, heightPx),
+                onExpandToViewer = { img ->
+                    inlinePinchSession = null
+                    zoomedImage = img
+                },
+                onClearSession = { key ->
+                    if (inlinePinchSession?.key == key) {
+                        inlinePinchSession = null
+                    }
+                },
+            )
+        }
+
+        zoomedImage?.let { img ->
+            RustImageZoomDialog(
+                image = img,
+                bookHandle = bookHandle,
+                onDismiss = { zoomedImage = null },
+            )
         }
     }
 }

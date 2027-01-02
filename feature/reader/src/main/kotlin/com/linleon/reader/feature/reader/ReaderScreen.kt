@@ -274,9 +274,12 @@ import com.linleon.reader.feature.reader.gaze.StationaryGazeCalibrationOverlay
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
+import com.linleon.reader.feature.reader.ir.RustFootnotePreviewData
+import com.linleon.reader.feature.reader.ir.RustFootnotePreviewPopup
 import com.linleon.reader.feature.reader.ir.RustOverlaySpan
 import com.linleon.reader.feature.reader.ir.RustRenderNavigatorController
 import com.linleon.reader.feature.reader.ir.RustRenderView
+import com.linleon.reader.feature.reader.ir.resolveRustFootnotePreview
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
@@ -308,8 +311,10 @@ import com.linleon.reader.model.ReadingMode
 import com.linleon.reader.model.TocItem
 import com.linleon.reader.model.TtsPlayerGlassStyle
 import com.linleon.reader.model.TtsSentence
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
@@ -643,6 +648,9 @@ fun ReaderScreen(
     var rustChapterPageCount by remember(state.rustRenderBookHandle) { mutableIntStateOf(0) }
     var rustBookPagePrefixSums by remember(state.rustRenderBookHandle) { mutableStateOf<IntArray?>(null) }
     var rustBookTotalPages by remember(state.rustRenderBookHandle) { mutableIntStateOf(0) }
+    var activeRustFootnote by remember(state.rustRenderBookHandle) {
+        mutableStateOf<RustFootnotePreviewData?>(null)
+    }
     val rustNavigatorController = remember { RustRenderNavigatorController() }
 
     fun jumpToRustLocation(
@@ -2167,20 +2175,36 @@ fun ReaderScreen(
                                             href.startsWith("mailto:", ignoreCase = true) -> {
                                             runCatching { uriHandler.openUri(href) }
                                         }
-                                        href.startsWith("txtnote:inline:") -> {
-                                            val noteText = href.removePrefix("txtnote:inline:").ifBlank { text }
-                                            if (noteText.isNotBlank()) {
-                                                snapshotCaptureScope.launch {
-                                                    snackbarHostState.showSnackbar(noteText)
+                                        href.startsWith("txtnote:") ||
+                                            (
+                                                isFootnote &&
+                                                    (href.startsWith("#") || href.startsWith("reader://chapter/"))
+                                            ) -> {
+                                            val handleSnapshot = state.rustRenderBookHandle
+                                            val chSnapshot = rustChapterIndex
+                                            snapshotCaptureScope.launch {
+                                                val preview =
+                                                    withContext(Dispatchers.IO) {
+                                                        resolveRustFootnotePreview(
+                                                            bookHandle = handleSnapshot,
+                                                            currentChapterIndex = chSnapshot,
+                                                            href = href,
+                                                            fallbackText = text,
+                                                        )
+                                                    }
+                                                if (preview != null) {
+                                                    activeRustFootnote = preview
                                                 }
                                             }
                                         }
-                                        isFootnote && href.startsWith("txtnote:") -> {
-                                            val noteLabel = text.ifBlank { href.removePrefix("txtnote:") }
-                                            if (noteLabel.isNotBlank()) {
-                                                snapshotCaptureScope.launch {
-                                                    snackbarHostState.showSnackbar(noteLabel)
-                                                }
+                                        href.startsWith("reader://chapter/") -> {
+                                            val targetIdx =
+                                                href
+                                                    .removePrefix("reader://chapter/")
+                                                    .substringBefore('#')
+                                                    .toIntOrNull()
+                                            if (targetIdx != null && targetIdx in 0 until state.rustRenderChapterCount) {
+                                                rustChapterIndex = targetIdx
                                             }
                                         }
                                         href.startsWith("ir-ch:") -> {
@@ -2263,6 +2287,20 @@ fun ReaderScreen(
                                 },
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            activeRustFootnote?.let { footnotePreview ->
+                                RustFootnotePreviewPopup(
+                                    preview = footnotePreview,
+                                    backgroundColor = palette.backgroundColor,
+                                    textColor = palette.textColor,
+                                    accentColor = chrome.accent,
+                                    onDismiss = { activeRustFootnote = null },
+                                    onJumpToTarget = { targetCh ->
+                                        if (targetCh in 0 until state.rustRenderChapterCount) {
+                                            rustChapterIndex = targetCh
+                                        }
+                                    },
+                                )
+                            }
                         }
                         isNativeTextRender && book != null -> {
                             Box(

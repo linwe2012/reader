@@ -33,12 +33,16 @@ pub const OP_DRAW_TEXT_RUN: u8 = 3;
 pub const OP_DRAW_IMAGE_REF: u8 = 4;
 pub const OP_PUSH_CLIP_RECT: u8 = 5;
 pub const OP_POP_CLIP: u8 = 6;
+pub const OP_DRAW_RUBY: u8 = 7;
+pub const OP_DRAW_INLINE_BITMAP: u8 = 8;
+pub const OP_DRAW_MEDIA_CARD: u8 = 9;
 
 pub const MAX_COMMANDS: u32 = 1_000_000;
 pub const MAX_CLIP_DEPTH: usize = 256;
 pub const MAX_FONT_FAMILY_BYTES: usize = 1024;
 pub const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_RESOURCE_PATH_BYTES: usize = 64 * 1024;
+pub const MAX_INLINE_BITMAP_BYTES: usize = 16 * 1024 * 1024;
 
 /// Bitflag style attributes for [`DisplayCommand::DrawTextRun`].
 pub mod text_style_flags {
@@ -94,6 +98,36 @@ pub enum DisplayCommand {
         h: f32,
     },
     PopClip,
+    DrawRuby {
+        x: f32,
+        baseline_y: f32,
+        font_size_px: f32,
+        width_px: f32,
+        argb: u32,
+        style_flags: u8,
+        ruby_font_size_px: f32,
+        font_family: String,
+        base_text: String,
+        annotation: String,
+    },
+    DrawInlineBitmap {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        pixel_w: u32,
+        pixel_h: u32,
+        rgba: Vec<u8>,
+    },
+    DrawMediaCard {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        media_kind: u8,
+        resource_path: String,
+        label: String,
+    },
 }
 
 /// Decoded binary display list for a single laid-out page.
@@ -293,6 +327,120 @@ impl DisplayListEncoder {
         self
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_ruby(
+        &mut self,
+        x: f32,
+        baseline_y: f32,
+        font_size_px: f32,
+        width_px: f32,
+        argb: u32,
+        style_flags: u8,
+        ruby_font_size_px: f32,
+        font_family: &str,
+        base_text: &str,
+        annotation: &str,
+    ) -> &mut Self {
+        if !all_finite(&[x, baseline_y, font_size_px, width_px, ruby_font_size_px]) {
+            self.has_non_finite = true;
+        }
+        let fam = truncate_utf8(font_family, MAX_FONT_FAMILY_BYTES);
+        let base = truncate_utf8(base_text, MAX_TEXT_BYTES);
+        let ann = truncate_utf8(annotation, MAX_TEXT_BYTES);
+        if fam.len() != font_family.len()
+            || base.len() != base_text.len()
+            || ann.len() != annotation.len()
+        {
+            self.has_overflow = true;
+        }
+
+        self.bump_cmd_count();
+        self.buf.push(OP_DRAW_RUBY);
+        write_f32(&mut self.buf, x);
+        write_f32(&mut self.buf, baseline_y);
+        write_f32(&mut self.buf, font_size_px);
+        write_f32(&mut self.buf, width_px);
+        write_u32(&mut self.buf, argb);
+        self.buf.push(style_flags);
+        write_f32(&mut self.buf, ruby_font_size_px);
+        write_u16(&mut self.buf, fam.len() as u16);
+        self.buf.extend_from_slice(fam.as_bytes());
+        write_u32(&mut self.buf, base.len() as u32);
+        self.buf.extend_from_slice(base.as_bytes());
+        write_u32(&mut self.buf, ann.len() as u32);
+        self.buf.extend_from_slice(ann.as_bytes());
+        self
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_inline_bitmap(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        pixel_w: u32,
+        pixel_h: u32,
+        rgba: &[u8],
+    ) -> &mut Self {
+        if !all_finite(&[x, y, w, h]) {
+            self.has_non_finite = true;
+        }
+        let expected = (pixel_w as usize)
+            .checked_mul(pixel_h as usize)
+            .and_then(|px| px.checked_mul(4));
+        if expected != Some(rgba.len()) || rgba.len() > MAX_INLINE_BITMAP_BYTES {
+            self.has_overflow = true;
+            return self;
+        }
+
+        self.bump_cmd_count();
+        self.buf.push(OP_DRAW_INLINE_BITMAP);
+        write_f32(&mut self.buf, x);
+        write_f32(&mut self.buf, y);
+        write_f32(&mut self.buf, w);
+        write_f32(&mut self.buf, h);
+        write_u32(&mut self.buf, pixel_w);
+        write_u32(&mut self.buf, pixel_h);
+        write_u32(&mut self.buf, rgba.len() as u32);
+        self.buf.extend_from_slice(rgba);
+        self
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_media_card(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        media_kind: u8,
+        resource_path: &str,
+        label: &str,
+    ) -> &mut Self {
+        if !all_finite(&[x, y, w, h]) {
+            self.has_non_finite = true;
+        }
+        let res = truncate_utf8(resource_path, MAX_RESOURCE_PATH_BYTES);
+        let lbl = truncate_utf8(label, MAX_TEXT_BYTES);
+        if res.len() != resource_path.len() || lbl.len() != label.len() {
+            self.has_overflow = true;
+        }
+
+        self.bump_cmd_count();
+        self.buf.push(OP_DRAW_MEDIA_CARD);
+        write_f32(&mut self.buf, x);
+        write_f32(&mut self.buf, y);
+        write_f32(&mut self.buf, w);
+        write_f32(&mut self.buf, h);
+        self.buf.push(media_kind);
+        write_u32(&mut self.buf, res.len() as u32);
+        self.buf.extend_from_slice(res.as_bytes());
+        write_u32(&mut self.buf, lbl.len() as u32);
+        self.buf.extend_from_slice(lbl.as_bytes());
+        self
+    }
+
     pub fn encode_command(&mut self, cmd: &DisplayCommand) -> &mut Self {
         match cmd {
             DisplayCommand::FillRect {
@@ -339,6 +487,47 @@ impl DisplayListEncoder {
             } => self.draw_image_ref(*x, *y, *w, *h, resource_path),
             DisplayCommand::PushClipRect { x, y, w, h } => self.push_clip_rect(*x, *y, *w, *h),
             DisplayCommand::PopClip => self.pop_clip(),
+            DisplayCommand::DrawRuby {
+                x,
+                baseline_y,
+                font_size_px,
+                width_px,
+                argb,
+                style_flags,
+                ruby_font_size_px,
+                font_family,
+                base_text,
+                annotation,
+            } => self.draw_ruby(
+                *x,
+                *baseline_y,
+                *font_size_px,
+                *width_px,
+                *argb,
+                *style_flags,
+                *ruby_font_size_px,
+                font_family,
+                base_text,
+                annotation,
+            ),
+            DisplayCommand::DrawInlineBitmap {
+                x,
+                y,
+                w,
+                h,
+                pixel_w,
+                pixel_h,
+                rgba,
+            } => self.draw_inline_bitmap(*x, *y, *w, *h, *pixel_w, *pixel_h, rgba),
+            DisplayCommand::DrawMediaCard {
+                x,
+                y,
+                w,
+                h,
+                media_kind,
+                resource_path,
+                label,
+            } => self.draw_media_card(*x, *y, *w, *h, *media_kind, resource_path, label),
         }
     }
 
@@ -569,6 +758,111 @@ pub fn decode_display_list(bytes: &[u8]) -> Result<PageDisplayList, String> {
                 }
                 clip_depth -= 1;
                 DisplayCommand::PopClip
+            }
+            OP_DRAW_RUBY => {
+                let x = r.read_finite_f32("ruby.x")?;
+                let baseline_y = r.read_finite_f32("ruby.baseline_y")?;
+                let font_size_px = r.read_finite_f32("ruby.font_size_px")?;
+                let width_px = r.read_finite_f32("ruby.width_px")?;
+                let argb = r.read_u32()?;
+                let style_flags = r.read_u8()?;
+                let ruby_font_size_px = r.read_finite_f32("ruby.ruby_font_size_px")?;
+                let family_len = r.read_u16()? as usize;
+                if family_len > MAX_FONT_FAMILY_BYTES {
+                    return Err(format!(
+                        "ruby font_family length {} exceeds max {}",
+                        family_len, MAX_FONT_FAMILY_BYTES
+                    ));
+                }
+                let font_family = r.read_utf8(family_len, "ruby.font_family")?;
+                let base_len = r.read_u32()? as usize;
+                if base_len > MAX_TEXT_BYTES {
+                    return Err(format!(
+                        "ruby base_text length {} exceeds max {}",
+                        base_len, MAX_TEXT_BYTES
+                    ));
+                }
+                let base_text = r.read_utf8(base_len, "ruby.base_text")?;
+                let ann_len = r.read_u32()? as usize;
+                if ann_len > MAX_TEXT_BYTES {
+                    return Err(format!(
+                        "ruby annotation length {} exceeds max {}",
+                        ann_len, MAX_TEXT_BYTES
+                    ));
+                }
+                let annotation = r.read_utf8(ann_len, "ruby.annotation")?;
+                DisplayCommand::DrawRuby {
+                    x,
+                    baseline_y,
+                    font_size_px,
+                    width_px,
+                    argb,
+                    style_flags,
+                    ruby_font_size_px,
+                    font_family,
+                    base_text,
+                    annotation,
+                }
+            }
+            OP_DRAW_INLINE_BITMAP => {
+                let x = r.read_finite_f32("inline_bitmap.x")?;
+                let y = r.read_finite_f32("inline_bitmap.y")?;
+                let w = r.read_finite_f32("inline_bitmap.w")?;
+                let h = r.read_finite_f32("inline_bitmap.h")?;
+                let pixel_w = r.read_u32()?;
+                let pixel_h = r.read_u32()?;
+                let rgba_len = r.read_u32()? as usize;
+                let expected = (pixel_w as usize)
+                    .checked_mul(pixel_h as usize)
+                    .and_then(|px| px.checked_mul(4));
+                if expected != Some(rgba_len) || rgba_len > MAX_INLINE_BITMAP_BYTES {
+                    return Err(format!(
+                        "inline_bitmap invalid rgba size {} for {}x{}",
+                        rgba_len, pixel_w, pixel_h
+                    ));
+                }
+                let rgba = r.read_bytes(rgba_len)?.to_vec();
+                DisplayCommand::DrawInlineBitmap {
+                    x,
+                    y,
+                    w,
+                    h,
+                    pixel_w,
+                    pixel_h,
+                    rgba,
+                }
+            }
+            OP_DRAW_MEDIA_CARD => {
+                let x = r.read_finite_f32("media_card.x")?;
+                let y = r.read_finite_f32("media_card.y")?;
+                let w = r.read_finite_f32("media_card.w")?;
+                let h = r.read_finite_f32("media_card.h")?;
+                let media_kind = r.read_u8()?;
+                let res_len = r.read_u32()? as usize;
+                if res_len > MAX_RESOURCE_PATH_BYTES {
+                    return Err(format!(
+                        "media_card resource_path length {} exceeds max {}",
+                        res_len, MAX_RESOURCE_PATH_BYTES
+                    ));
+                }
+                let resource_path = r.read_utf8(res_len, "media_card.resource_path")?;
+                let label_len = r.read_u32()? as usize;
+                if label_len > MAX_TEXT_BYTES {
+                    return Err(format!(
+                        "media_card label length {} exceeds max {}",
+                        label_len, MAX_TEXT_BYTES
+                    ));
+                }
+                let label = r.read_utf8(label_len, "media_card.label")?;
+                DisplayCommand::DrawMediaCard {
+                    x,
+                    y,
+                    w,
+                    h,
+                    media_kind,
+                    resource_path,
+                    label,
+                }
             }
             other => {
                 return Err(format!(
@@ -856,5 +1150,50 @@ mod tests {
         let last = bad_utf8.len() - 1;
         bad_utf8[last] = 0xFF;
         assert!(decode_display_list(&bad_utf8).is_err());
+    }
+
+    #[test]
+    fn roundtrip_rich_media_and_ruby_commands() {
+        let mut enc = DisplayListEncoder::new(800.0, 1200.0, 0xFFFF_FFFF);
+        enc.draw_ruby(
+            40.0,
+            100.0,
+            24.0,
+            48.0,
+            0xFF11_1111,
+            text_style_flags::BOLD,
+            12.0,
+            "serif",
+            "漢字",
+            "かんじ",
+        );
+        enc.draw_inline_bitmap(40.0, 140.0, 120.0, 40.0, 2, 2, &[255u8; 16]);
+        enc.draw_media_card(
+            40.0,
+            200.0,
+            720.0,
+            64.0,
+            0,
+            "OEBPS/audio/clip.mp3",
+            "Pronunciation",
+        );
+        let bytes = enc.try_finish().expect("valid rich commands");
+        let decoded = decode_display_list(&bytes).expect("decode rich commands");
+        assert_eq!(decoded.commands.len(), 3);
+        assert!(matches!(
+            &decoded.commands[0],
+            DisplayCommand::DrawRuby { base_text, annotation, .. }
+                if base_text == "漢字" && annotation == "かんじ"
+        ));
+        assert!(matches!(
+            &decoded.commands[1],
+            DisplayCommand::DrawInlineBitmap { pixel_w: 2, pixel_h: 2, rgba, .. }
+                if rgba.len() == 16
+        ));
+        assert!(matches!(
+            &decoded.commands[2],
+            DisplayCommand::DrawMediaCard { media_kind: 0, resource_path, label, .. }
+                if resource_path == "OEBPS/audio/clip.mp3" && label == "Pronunciation"
+        ));
     }
 }

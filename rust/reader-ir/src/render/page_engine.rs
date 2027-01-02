@@ -5,7 +5,10 @@
 //! exact per-glyph hit-testing and drag selection, and rasterizes each page directly
 //! to a premultiplied RGBA8888 pixel buffer via `usvg`/`resvg`/`tiny-skia`.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::{Mutex, OnceLock};
 use std::fmt::Write as _;
 
 use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
@@ -213,11 +216,35 @@ struct MediaItem {
     kind: MediaKind,
 }
 
+#[derive(Debug, Clone)]
+struct RubyRun {
+    x: f32,
+    baseline_y: f32,
+    width: f32,
+    style: RunStyle,
+    base_text: String,
+    annotation: String,
+    ruby_font_size_px: f32,
+}
+
+#[derive(Debug, Clone)]
+struct MediaCardItem {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    is_video: bool,
+    resource_path: String,
+    label: String,
+}
+
 #[derive(Debug, Clone, Default)]
 struct LaidOutPage {
     decor_rects: Vec<DecorativeRect>,
     decor_lines: Vec<DecorativeLine>,
     media_items: Vec<MediaItem>,
+    media_cards: Vec<MediaCardItem>,
+    ruby_runs: Vec<RubyRun>,
     segments: Vec<StyledSegment>,
     glyphs: Vec<GlyphBox>,
     has_content: bool,
@@ -257,13 +284,6 @@ impl ChapterPageLayout {
         overlays: &[PageOverlaySpan],
     ) -> Option<Vec<u8>> {
         let page = self.pages.get(page_index)?;
-        if page
-            .media_items
-            .iter()
-            .any(|m| matches!(m.kind, MediaKind::Svg { .. } | MediaKind::Math { .. }))
-        {
-            return None;
-        }
 
         let mut enc = DisplayListEncoder::with_capacity(
             self.config.width_px as f32,
@@ -332,25 +352,129 @@ impl ChapterPageLayout {
             emit_decor_rect(&mut enc, r);
         }
 
-        // 1b. Embedded raster images (or fallback frames when no resource path).
+        // 1b. Embedded raster images, inline/block SVGs, and inline/block Math formulas.
         for item in &page.media_items {
-            if let MediaKind::Image {
-                resource_path,
-                fallback_segments,
-            } = &item.kind
-            {
-                if item.draw_frame_always {
-                    emit_decor_rect(&mut enc, &item.frame_rect);
+            match &item.kind {
+                MediaKind::Image {
+                    resource_path,
+                    fallback_segments,
+                } => {
+                    if item.draw_frame_always {
+                        emit_decor_rect(&mut enc, &item.frame_rect);
+                    }
+                    if !resource_path.is_empty() {
+                        enc.draw_image_ref(item.x, item.y, item.w, item.h, resource_path);
+                    } else {
+                        emit_decor_rect(&mut enc, &item.frame_rect);
+                        for seg in fallback_segments {
+                            emit_text_seg(&mut enc, seg);
+                        }
+                    }
                 }
-                if !resource_path.is_empty() {
-                    enc.draw_image_ref(item.x, item.y, item.w, item.h, resource_path);
-                } else {
-                    emit_decor_rect(&mut enc, &item.frame_rect);
-                    for seg in fallback_segments {
-                        emit_text_seg(&mut enc, seg);
+                MediaKind::Svg {
+                    sanitized_svg,
+                    nat_w,
+                    nat_h,
+                    has_current_color,
+                    fallback_segments,
+                } => {
+                    if item.draw_frame_always {
+                        emit_decor_rect(&mut enc, &item.frame_rect);
+                    }
+                    if let Some((pw, ph, rgba)) = rasterize_svg_cached(
+                        sanitized_svg,
+                        *nat_w,
+                        *nat_h,
+                        *has_current_color,
+                        item.w,
+                        item.h,
+                        self.config.ink_argb,
+                    ) {
+                        let (draw_x, draw_y, scale) = fit_aspect_rect(
+                            item.x,
+                            item.y,
+                            item.w,
+                            item.h,
+                            pw as f32,
+                            ph as f32,
+                            1.0,
+                        );
+                        enc.draw_inline_bitmap(
+                            draw_x,
+                            draw_y,
+                            pw as f32 * scale,
+                            ph as f32 * scale,
+                            pw,
+                            ph,
+                            &rgba,
+                        );
+                    } else {
+                        emit_decor_rect(&mut enc, &item.frame_rect);
+                        for seg in fallback_segments {
+                            emit_text_seg(&mut enc, seg);
+                        }
+                    }
+                }
+                MediaKind::Math {
+                    source,
+                    format,
+                    display,
+                    font_size_px,
+                    fallback_segments,
+                } => {
+                    if item.draw_frame_always {
+                        emit_decor_rect(&mut enc, &item.frame_rect);
+                    }
+                    let max_w = item.w.ceil().clamp(32.0, 2048.0) as u32;
+                    if let Some((pw, ph, rgba)) = rasterize_math_cached(
+                        source,
+                        *format,
+                        *display,
+                        *font_size_px,
+                        max_w,
+                        self.config.ink_argb,
+                    ) {
+                        let (draw_x, draw_y, scale) = fit_aspect_rect(
+                            item.x,
+                            item.y,
+                            item.w,
+                            item.h,
+                            pw as f32,
+                            ph as f32,
+                            1.0,
+                        );
+                        enc.draw_inline_bitmap(
+                            draw_x,
+                            draw_y,
+                            pw as f32 * scale,
+                            ph as f32 * scale,
+                            pw,
+                            ph,
+                            &rgba,
+                        );
+                    } else {
+                        if item.draw_frame_always {
+                            emit_decor_rect(&mut enc, &item.frame_rect);
+                        }
+                        for seg in fallback_segments {
+                            emit_text_seg(&mut enc, seg);
+                        }
                     }
                 }
             }
+        }
+
+        // 1c. Embedded audio/video media cards.
+        for card in &page.media_cards {
+            enc.draw_media_card(
+                card.x,
+                card.y,
+                card.w,
+                card.h,
+                if card.is_video { 1 } else { 0 },
+                &card.resource_path,
+                &card.label,
+            );
         }
 
         // 2. Background overlays (0 = highlight, 2 = tts, 3 = search) drawn behind text.
@@ -378,9 +502,45 @@ impl ChapterPageLayout {
             }
         }
 
-        // 4. Text runs.
+        // 4. Text runs and ruby runs.
         for seg in &page.segments {
             emit_text_seg(&mut enc, seg);
+        }
+        for rr in &page.ruby_runs {
+            if rr.base_text.is_empty() {
+                continue;
+            }
+            let mut flags = 0u8;
+            if rr.style.bold {
+                flags |= text_style_flags::BOLD;
+            }
+            if rr.style.italic {
+                flags |= text_style_flags::ITALIC;
+            }
+            if rr.style.underline {
+                flags |= text_style_flags::UNDERLINE;
+            }
+            if rr.style.strike {
+                flags |= text_style_flags::STRIKE;
+            }
+            if rr.style.is_link {
+                flags |= text_style_flags::LINK;
+            }
+            if rr.style.font_family.to_ascii_lowercase().contains("mono") {
+                flags |= text_style_flags::MONOSPACE;
+            }
+            enc.draw_ruby(
+                rr.x,
+                rr.baseline_y + rr.style.baseline_shift_px,
+                rr.style.font_size_px,
+                rr.width,
+                rr.style.color_argb,
+                flags,
+                rr.ruby_font_size_px,
+                &rr.style.font_family,
+                &rr.base_text,
+                &rr.annotation,
+            );
         }
 
         // 5. Underline overlays (kind == 1) drawn beneath line text.
@@ -943,6 +1103,22 @@ pub fn count_book_pages(book: &mut crate::OpenedBook, config: PageViewportConfig
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
+enum InlinePayload {
+    Ruby {
+        annotation: String,
+        group_id: u32,
+    },
+    InlineImage {
+        resource_path: String,
+        alt: String,
+    },
+    InlineMath {
+        source: String,
+        format: MathFormat,
+    },
+}
+
+#[derive(Debug, Clone)]
 struct StyledChar {
     ch: char,
     block_index: u32,
@@ -952,6 +1128,7 @@ struct StyledChar {
     link_href: String,
     is_footnote: bool,
     is_synthetic: bool,
+    inline_payload: Option<InlinePayload>,
 }
 
 #[derive(Debug, Clone)]
@@ -970,6 +1147,7 @@ struct PageBuilder {
     cur: LaidOutPage,
     cursor_y: f32,
     next_line_index: u32,
+    next_ruby_group_id: u32,
     txt_footnote_peek: bool,
 }
 
@@ -981,6 +1159,7 @@ impl PageBuilder {
             cur: LaidOutPage::default(),
             cursor_y: cfg.pad_top_px,
             next_line_index: 0,
+            next_ruby_group_id: 1,
             txt_footnote_peek: false,
         }
     }
@@ -1112,6 +1291,7 @@ impl PageBuilder {
                     None,
                     None,
                 );
+                self.emit_embedded_media_cards(inlines, self.content_left(), self.content_width());
                 let bottom_gap = block_margin_px(style.margin_bottom_em_x100, self.cfg.font_size_px)
                     .max(self.cfg.paragraph_gap_px);
                 self.add_gap(bottom_gap);
@@ -1222,6 +1402,7 @@ impl PageBuilder {
                         link_href: String::new(),
                         is_footnote: false,
                         is_synthetic: false,
+                inline_payload: None,
                     });
                 }
 
@@ -1570,6 +1751,7 @@ impl PageBuilder {
                 link_href: String::new(),
                 is_footnote: false,
                 is_synthetic: true,
+                inline_payload: None,
             });
         }
         let line_mult = (self.cfg.line_height_mult * 0.90).max(1.2);
@@ -1784,6 +1966,7 @@ impl PageBuilder {
                     link_href: String::new(),
                     is_footnote: false,
                     is_synthetic: false,
+                inline_payload: None,
                 });
             }
             let inner_w = (cell_w - pad_x * 2.0).max(16.0);
@@ -1837,6 +2020,7 @@ impl PageBuilder {
                 link_href: String::new(),
                 is_footnote: false,
                 is_synthetic: false,
+                inline_payload: None,
             });
         }
         let line_mult = (self.cfg.line_height_mult * 0.90).max(1.2);
@@ -1890,8 +2074,40 @@ impl PageBuilder {
         }
     }
 
+    fn emit_embedded_media_cards(&mut self, inlines: &[Inline], area_left: f32, area_width: f32) {
+        let scale = (self.cfg.font_size_px / 18.0).clamp(0.85, 1.35);
+        for inl in inlines {
+            if let Inline::Link { text, href, .. } = inl {
+                let (is_video, res_path) = if let Some(rest) = href.strip_prefix("media:audio:") {
+                    (false, rest.trim())
+                } else if let Some(rest) = href.strip_prefix("media:video:") {
+                    (true, rest.trim())
+                } else {
+                    continue;
+                };
+                if res_path.is_empty() {
+                    continue;
+                }
+                let card_h = (if is_video { 76.0 } else { 62.0 }) * scale;
+                self.ensure_space(card_h);
+                let y = self.cursor_y;
+                self.cur.media_cards.push(MediaCardItem {
+                    x: area_left,
+                    y,
+                    w: area_width,
+                    h: card_h,
+                    is_video,
+                    resource_path: res_path.to_string(),
+                    label: text.trim().to_string(),
+                });
+                self.cursor_y = y + card_h + self.cfg.font_size_px * 0.35;
+                self.cur.has_content = true;
+            }
+        }
+    }
+
     fn flatten_inlines(
-        &self,
+        &mut self,
         block_index: u32,
         inlines: &[Inline],
         base: &RunStyle,
@@ -1915,6 +2131,10 @@ impl PageBuilder {
                     );
                 }
                 Inline::Link { text, href, style } => {
+                    if href.starts_with("media:audio:") || href.starts_with("media:video:") {
+                        char_offset = char_offset.saturating_add(text.chars().count() as u32);
+                        continue;
+                    }
                     let rs = apply_inline_style(base, style, true, self.cfg.accent_argb);
                     push_styled_text(
                         &mut out,
@@ -1953,6 +2173,7 @@ impl PageBuilder {
                 }
                 Inline::Ruby { base: ruby_base, annotation } => {
                     let plain = InlineStyle::default();
+                    let start_idx = out.len();
                     push_styled_text(
                         &mut out,
                         ruby_base,
@@ -1963,48 +2184,61 @@ impl PageBuilder {
                         "",
                         false,
                     );
-                    if !annotation.is_empty() {
-                        let mut ann_style = base.clone();
-                        ann_style.font_size_px = (base.font_size_px * 0.65).max(8.0);
-                        ann_style.color_argb = self.subtle_ink(0xB0);
-                        for ch in format!("({annotation})").chars() {
-                            let width = estimate_char_width(ch, &ann_style);
-                            out.push(StyledChar {
-                                ch,
-                                block_index,
-                                char_offset,
-                                style: ann_style.clone(),
-                                width,
-                                link_href: String::new(),
-                                is_footnote: false,
-                                is_synthetic: true,
+                    let ann = annotation.trim();
+                    if !ann.is_empty() && out.len() > start_idx {
+                        let group_id = self.next_ruby_group_id;
+                        self.next_ruby_group_id = self.next_ruby_group_id.wrapping_add(1).max(1);
+                        for sc in &mut out[start_idx..] {
+                            sc.inline_payload = Some(InlinePayload::Ruby {
+                                annotation: ann.to_string(),
+                                group_id,
                             });
                         }
                     }
                 }
                 Inline::InlineImage {
-                    resource_path: _,
+                    resource_path,
                     alt,
                 } => {
-                    let label = if alt.trim().is_empty() {
-                        "[img]"
+                    let trimmed_path = resource_path.trim();
+                    if !trimmed_path.is_empty() {
+                        let side = (base.font_size_px * 1.2).clamp(14.0, 56.0);
+                        out.push(StyledChar {
+                            ch: '\u{FFFC}',
+                            block_index,
+                            char_offset,
+                            style: base.clone(),
+                            width: side,
+                            link_href: String::new(),
+                            is_footnote: false,
+                            is_synthetic: true,
+                            inline_payload: Some(InlinePayload::InlineImage {
+                                resource_path: trimmed_path.to_string(),
+                                alt: alt.trim().to_string(),
+                            }),
+                        });
+                        char_offset += 1;
                     } else {
-                        alt.trim()
-                    };
-                    let mut img_style = base.clone();
-                    img_style.italic = true;
-                    img_style.color_argb = self.subtle_ink(0xB0);
-                    let plain = InlineStyle::default();
-                    push_styled_text(
-                        &mut out,
-                        label,
-                        block_index,
-                        &mut char_offset,
-                        &img_style,
-                        &plain,
-                        "",
-                        false,
-                    );
+                        let label = if alt.trim().is_empty() {
+                            "[img]"
+                        } else {
+                            alt.trim()
+                        };
+                        let mut img_style = base.clone();
+                        img_style.italic = true;
+                        img_style.color_argb = self.subtle_ink(0xB0);
+                        let plain = InlineStyle::default();
+                        push_styled_text(
+                            &mut out,
+                            label,
+                            block_index,
+                            &mut char_offset,
+                            &img_style,
+                            &plain,
+                            "",
+                            false,
+                        );
+                    }
                 }
                 Inline::LineBreak => {
                     out.push(StyledChar {
@@ -2016,23 +2250,33 @@ impl PageBuilder {
                         link_href: String::new(),
                         is_footnote: false,
                         is_synthetic: false,
+                        inline_payload: None,
                     });
                     char_offset += 1;
                 }
-                Inline::Math { source, format: _ } => {
-                    let mut math_style = base.clone();
-                    math_style.italic = true;
-                    let plain = InlineStyle::default();
-                    push_styled_text(
-                        &mut out,
-                        source,
-                        block_index,
-                        &mut char_offset,
-                        &math_style,
-                        &plain,
-                        "",
-                        false,
-                    );
+                Inline::Math { source, format } => {
+                    let trimmed = source.trim();
+                    if !trimmed.is_empty() {
+                        let est_w = (trimmed.chars().count().clamp(2, 28) as f32
+                            * base.font_size_px
+                            * 0.54)
+                            .clamp(base.font_size_px * 1.2, 260.0);
+                        out.push(StyledChar {
+                            ch: '\u{FFFC}',
+                            block_index,
+                            char_offset,
+                            style: base.clone(),
+                            width: est_w,
+                            link_href: String::new(),
+                            is_footnote: false,
+                            is_synthetic: false,
+                            inline_payload: Some(InlinePayload::InlineMath {
+                                source: trimmed.to_string(),
+                                format: *format,
+                            }),
+                        });
+                        char_offset = char_offset.saturating_add(source.chars().count().max(1) as u32);
+                    }
                 }
             }
         }
@@ -2111,6 +2355,7 @@ impl PageBuilder {
 
         let mut x = area_left + line.left_offset + align_shift;
         let mut cur_seg: Option<StyledSegment> = None;
+        let mut cur_ruby: Option<(u32, RubyRun)> = None;
 
         for sc in &line.chars {
             let glyph_left = x;
@@ -2132,30 +2377,159 @@ impl PageBuilder {
 
             if sc.ch != '\n' {
                 let seg_baseline = baseline_y + sc.style.baseline_shift_px;
-                if let Some(seg) = cur_seg.as_mut() {
-                    if seg.style == sc.style && (seg.baseline_y - seg_baseline).abs() < 0.01 {
-                        seg.text.push(sc.ch);
-                        seg.width += sc.width;
-                    } else {
-                        let finished = cur_seg.replace(StyledSegment {
-                            text: sc.ch.to_string(),
-                            x: glyph_left,
-                            baseline_y: seg_baseline,
-                            width: sc.width,
-                            style: sc.style.clone(),
-                        });
-                        if let Some(f) = finished {
+                match &sc.inline_payload {
+                    Some(InlinePayload::Ruby { annotation, group_id }) => {
+                        if let Some(f) = cur_seg.take() {
                             self.cur.segments.push(f);
                         }
+                        if let Some((active_gid, rr)) = cur_ruby.as_mut() {
+                            if *active_gid == *group_id {
+                                rr.base_text.push(sc.ch);
+                                rr.width += sc.width;
+                            } else {
+                                let finished = cur_ruby.replace((
+                                    *group_id,
+                                    RubyRun {
+                                        x: glyph_left,
+                                        baseline_y: seg_baseline,
+                                        width: sc.width,
+                                        style: sc.style.clone(),
+                                        base_text: sc.ch.to_string(),
+                                        annotation: annotation.clone(),
+                                        ruby_font_size_px: (sc.style.font_size_px * 0.5).max(8.0),
+                                    },
+                                ));
+                                if let Some((_, prev_rr)) = finished {
+                                    self.cur.ruby_runs.push(prev_rr);
+                                }
+                            }
+                        } else {
+                            cur_ruby = Some((
+                                *group_id,
+                                RubyRun {
+                                    x: glyph_left,
+                                    baseline_y: seg_baseline,
+                                    width: sc.width,
+                                    style: sc.style.clone(),
+                                    base_text: sc.ch.to_string(),
+                                    annotation: annotation.clone(),
+                                    ruby_font_size_px: (sc.style.font_size_px * 0.5).max(8.0),
+                                },
+                            ));
+                        }
                     }
-                } else {
-                    cur_seg = Some(StyledSegment {
-                        text: sc.ch.to_string(),
-                        x: glyph_left,
-                        baseline_y: seg_baseline,
-                        width: sc.width,
-                        style: sc.style.clone(),
-                    });
+                    Some(InlinePayload::InlineImage { resource_path, alt }) => {
+                        if let Some(f) = cur_seg.take() {
+                            self.cur.segments.push(f);
+                        }
+                        if let Some((_, rr)) = cur_ruby.take() {
+                            self.cur.ruby_runs.push(rr);
+                        }
+                        let img_h = (sc.style.font_size_px * 1.15).min(line.line_height);
+                        let img_y = (seg_baseline - img_h * 0.85).max(line_top);
+                        let fallback_label = if alt.is_empty() { "[img]" } else { alt.as_str() };
+                        let mut fb_style = sc.style.clone();
+                        fb_style.italic = true;
+                        self.cur.media_items.push(MediaItem {
+                            x: glyph_left,
+                            y: img_y,
+                            w: sc.width,
+                            h: img_h,
+                            frame_rect: DecorativeRect {
+                                x: glyph_left,
+                                y: img_y,
+                                w: sc.width,
+                                h: img_h,
+                                rx: 2.0,
+                                fill_argb: 0,
+                                stroke_argb: 0,
+                                stroke_width: 0.0,
+                            },
+                            draw_frame_always: false,
+                            kind: MediaKind::Image {
+                                resource_path: resource_path.clone(),
+                                fallback_segments: vec![StyledSegment {
+                                    text: fallback_label.to_string(),
+                                    x: glyph_left,
+                                    baseline_y: seg_baseline,
+                                    width: sc.width,
+                                    style: fb_style,
+                                }],
+                            },
+                        });
+                    }
+                    Some(InlinePayload::InlineMath { source, format }) => {
+                        if let Some(f) = cur_seg.take() {
+                            self.cur.segments.push(f);
+                        }
+                        if let Some((_, rr)) = cur_ruby.take() {
+                            self.cur.ruby_runs.push(rr);
+                        }
+                        let math_h = (sc.style.font_size_px * 1.35).min(line.line_height);
+                        let math_y = line_top + (line.line_height - math_h) * 0.5;
+                        let mut fb_style = sc.style.clone();
+                        fb_style.italic = true;
+                        self.cur.media_items.push(MediaItem {
+                            x: glyph_left,
+                            y: math_y,
+                            w: sc.width,
+                            h: math_h,
+                            frame_rect: DecorativeRect {
+                                x: glyph_left,
+                                y: math_y,
+                                w: sc.width,
+                                h: math_h,
+                                rx: 2.0,
+                                fill_argb: 0,
+                                stroke_argb: 0,
+                                stroke_width: 0.0,
+                            },
+                            draw_frame_always: false,
+                            kind: MediaKind::Math {
+                                source: source.clone(),
+                                format: *format,
+                                display: false,
+                                font_size_px: sc.style.font_size_px,
+                                fallback_segments: vec![StyledSegment {
+                                    text: source.clone(),
+                                    x: glyph_left,
+                                    baseline_y: seg_baseline,
+                                    width: sc.width,
+                                    style: fb_style,
+                                }],
+                            },
+                        });
+                    }
+                    None => {
+                        if let Some((_, rr)) = cur_ruby.take() {
+                            self.cur.ruby_runs.push(rr);
+                        }
+                        if let Some(seg) = cur_seg.as_mut() {
+                            if seg.style == sc.style && (seg.baseline_y - seg_baseline).abs() < 0.01 {
+                                seg.text.push(sc.ch);
+                                seg.width += sc.width;
+                            } else {
+                                let finished = cur_seg.replace(StyledSegment {
+                                    text: sc.ch.to_string(),
+                                    x: glyph_left,
+                                    baseline_y: seg_baseline,
+                                    width: sc.width,
+                                    style: sc.style.clone(),
+                                });
+                                if let Some(f) = finished {
+                                    self.cur.segments.push(f);
+                                }
+                            }
+                        } else {
+                            cur_seg = Some(StyledSegment {
+                                text: sc.ch.to_string(),
+                                x: glyph_left,
+                                baseline_y: seg_baseline,
+                                width: sc.width,
+                                style: sc.style.clone(),
+                            });
+                        }
+                    }
                 }
             }
             x = glyph_right;
@@ -2163,6 +2537,9 @@ impl PageBuilder {
 
         if let Some(seg) = cur_seg {
             self.cur.segments.push(seg);
+        }
+        if let Some((_, rr)) = cur_ruby {
+            self.cur.ruby_runs.push(rr);
         }
 
         self.cursor_y = line_bottom;
@@ -2342,6 +2719,7 @@ fn push_styled_text(
             link_href: link_href.to_string(),
             is_footnote,
             is_synthetic: false,
+                inline_payload: None,
         });
         *char_offset += 1;
     }
@@ -3775,6 +4153,125 @@ fn lookup_image_blob<'a>(
     images.get(stripped)
 }
 
+#[derive(Clone)]
+struct CachedInlineRaster {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+const MAX_INLINE_RASTER_CACHE_ENTRIES: usize = 64;
+
+fn inline_raster_cache() -> &'static Mutex<HashMap<u64, CachedInlineRaster>> {
+    static CACHE: OnceLock<Mutex<HashMap<u64, CachedInlineRaster>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn rasterize_svg_cached(
+    sanitized_svg: &str,
+    nat_w: f32,
+    nat_h: f32,
+    has_current_color: bool,
+    target_w: f32,
+    target_h: f32,
+    ink_argb: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let aspect = (nat_w / nat_h.max(1.0)).clamp(0.05, 20.0);
+    let max_w = target_w.ceil().clamp(16.0, 1536.0);
+    let max_h = target_h.ceil().clamp(16.0, 1536.0);
+    let (pw, ph) = if max_w / max_h > aspect {
+        let h = max_h;
+        ((h * aspect).round().clamp(16.0, 1536.0) as u32, h as u32)
+    } else {
+        let w = max_w;
+        (w as u32, (w / aspect).round().clamp(16.0, 1536.0) as u32)
+    };
+    let mut hasher = DefaultHasher::new();
+    0u8.hash(&mut hasher);
+    sanitized_svg.hash(&mut hasher);
+    pw.hash(&mut hasher);
+    ph.hash(&mut hasher);
+    if has_current_color {
+        ink_argb.hash(&mut hasher);
+    }
+    let key = hasher.finish();
+    if let Ok(guard) = inline_raster_cache().lock() {
+        if let Some(hit) = guard.get(&key) {
+            return Some((hit.width, hit.height, hit.rgba.clone()));
+        }
+    }
+    let colored = if has_current_color {
+        media_embed::apply_svg_ink_color(sanitized_svg, ink_argb)
+    } else {
+        std::borrow::Cow::Borrowed(sanitized_svg)
+    };
+    let wrapped = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{pw}" height="{ph}" viewBox="0 0 {nat_w:.2} {nat_h:.2}" preserveAspectRatio="xMidYMid meet">{colored}</svg>"#
+    );
+    let opts = usvg::Options::default();
+    let tree = usvg::Tree::from_str(&wrapped, &opts).ok()?;
+    let mut pixmap = Pixmap::new(pw, ph)?;
+    resvg::render(&tree, Transform::identity(), &mut pixmap.as_mut());
+    let rgba = pixmap.data().to_vec();
+    if let Ok(mut guard) = inline_raster_cache().lock() {
+        if guard.len() >= MAX_INLINE_RASTER_CACHE_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(
+            key,
+            CachedInlineRaster {
+                width: pw,
+                height: ph,
+                rgba: rgba.clone(),
+            },
+        );
+    }
+    Some((pw, ph, rgba))
+}
+
+fn rasterize_math_cached(
+    source: &str,
+    format: MathFormat,
+    display: bool,
+    font_size_px: f32,
+    max_w: u32,
+    ink_argb: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
+    let mut hasher = DefaultHasher::new();
+    1u8.hash(&mut hasher);
+    source.hash(&mut hasher);
+    (format as u8).hash(&mut hasher);
+    display.hash(&mut hasher);
+    (font_size_px.round() as u32).hash(&mut hasher);
+    max_w.hash(&mut hasher);
+    ink_argb.hash(&mut hasher);
+    let key = hasher.finish();
+    if let Ok(guard) = inline_raster_cache().lock() {
+        if let Some(hit) = guard.get(&key) {
+            return Some((hit.width, hit.height, hit.rgba.clone()));
+        }
+    }
+    let pixmap =
+        media_embed::render_math_to_pixmap(source, format, display, font_size_px, max_w, ink_argb)?;
+    let pw = pixmap.width();
+    let ph = pixmap.height();
+    let rgba = pixmap.data().to_vec();
+    if let Ok(mut guard) = inline_raster_cache().lock() {
+        if guard.len() >= MAX_INLINE_RASTER_CACHE_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(
+            key,
+            CachedInlineRaster {
+                width: pw,
+                height: ph,
+                rgba: rgba.clone(),
+            },
+        );
+    }
+    Some((pw, ph, rgba))
+}
+
 fn validate_svg_for_usvg(svg_xml: &str) -> bool {
     let mut opts = usvg::Options::default();
     opts.fontdb = font_database();
@@ -4153,9 +4650,33 @@ fn build_page_svg_with_media(
         );
     }
 
-    // 4. Text runs.
+    // 4. Text runs and ruby runs.
     for seg in &page.segments {
         push_text_segment(&mut svg, seg);
+    }
+    for rr in &page.ruby_runs {
+        let base_seg = StyledSegment {
+            text: rr.base_text.clone(),
+            x: rr.x,
+            baseline_y: rr.baseline_y,
+            width: rr.width,
+            style: rr.style.clone(),
+        };
+        push_text_segment(&mut svg, &base_seg);
+        if !rr.annotation.is_empty() {
+            let mut ann_style = rr.style.clone();
+            ann_style.font_size_px = rr.ruby_font_size_px;
+            let ann_w = rr.annotation.chars().count() as f32 * rr.ruby_font_size_px * 0.7;
+            let ann_x = rr.x + ((rr.width - ann_w) * 0.5).max(0.0);
+            let ann_seg = StyledSegment {
+                text: rr.annotation.clone(),
+                x: ann_x,
+                baseline_y: rr.baseline_y - rr.style.font_size_px * 0.92,
+                width: ann_w,
+                style: ann_style,
+            };
+            push_text_segment(&mut svg, &ann_seg);
+        }
     }
 
     // 5. Underline overlays (kind == 1) drawn beneath line text.
