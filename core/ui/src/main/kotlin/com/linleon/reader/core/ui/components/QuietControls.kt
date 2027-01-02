@@ -915,6 +915,7 @@ fun QuietSegmentedControl(
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
     var trackHeightPx by remember { mutableIntStateOf(0) }
+    var containerWidthPx by remember { mutableIntStateOf(0) }
     val useLiquidGlass = LocalQuietGlassLiquid.current || insideLiquid
     val glassPolicy = LocalQuietGlassRuntimePolicy.current ?: rememberQuietGlassRuntimePolicy()
     val envFrozen = LocalQuietGlassEnvironment.current?.isMotionFrozen == true
@@ -1032,10 +1033,11 @@ fun QuietSegmentedControl(
             (1f + 0.68f * lensExpand - motionStretchX * 0.28f - settlePulse * 0.5f).coerceIn(0.95f, 1.78f)
         }
 
-    BoxWithConstraints(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
+                .onSizeChanged { containerWidthPx = it.width }
                 .graphicsLayer { clip = false }
                 .pointerInput(count) {
                     awaitEachGesture {
@@ -1087,6 +1089,7 @@ fun QuietSegmentedControl(
                     }
                 },
     ) {
+        val maxWidth = with(density) { containerWidthPx.toDp() }
         val innerMaxWidth = (maxWidth - 6.dp).coerceAtLeast(0.dp)
         val segmentWidth = ((innerMaxWidth - segmentGap * (count - 1)) / count).coerceAtLeast(0.dp)
         val slotStridePx = with(density) { (segmentWidth + segmentGap).toPx() }
