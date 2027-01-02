@@ -1,5 +1,7 @@
+pub mod display_list;
 pub mod font_metrics;
 pub mod media_embed;
+pub mod page_cache;
 pub mod page_engine;
 pub mod txt_typography;
 pub mod vertical_layout;

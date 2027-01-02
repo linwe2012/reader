@@ -1975,3 +1975,419 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridg
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Vertical-RL Native Page Engine Bridge (com.linleon.reader.feature.reader.ir.RustRenderBridge)
+// ---------------------------------------------------------------------------
+
+static NEXT_VERTICAL_LAYOUT_HANDLE: AtomicI64 = AtomicI64::new(1);
+static VERTICAL_LAYOUTS: OnceLock<
+    Mutex<HashMap<i64, Arc<reader_ir_core::render::vertical_layout::VerticalChapterLayout>>>,
+> = OnceLock::new();
+
+fn vertical_layouts_map() -> &'static Mutex<
+    HashMap<i64, Arc<reader_ir_core::render::vertical_layout::VerticalChapterLayout>>,
+> {
+    VERTICAL_LAYOUTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn get_vertical_layout(
+    handle: i64,
+) -> Result<Arc<reader_ir_core::render::vertical_layout::VerticalChapterLayout>, String> {
+    let map = vertical_layouts_map()
+        .lock()
+        .map_err(|_| "Vertical layout handle registry lock poisoned".to_string())?;
+    map.get(&handle)
+        .cloned()
+        .ok_or_else(|| format!("Unknown vertical layout handle {handle}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeLayoutVerticalChapter(
+    _env: JNIEnv,
+    _class: JClass,
+    book_handle: jlong,
+    chapter_index: jint,
+    width_px: jint,
+    height_px: jint,
+    pad_left_px: jfloat,
+    pad_top_px: jfloat,
+    pad_right_px: jfloat,
+    pad_bottom_px: jfloat,
+    font_size_px: jfloat,
+    line_height_mult: jfloat,
+    paragraph_gap_px: jfloat,
+    heading_scale: jfloat,
+    bg_argb: jint,
+    ink_argb: jint,
+    accent_argb: jint,
+    first_line_indent_cjk: jboolean,
+    chapter_page_break: jboolean,
+    is_dark: jboolean,
+) -> jlong {
+    if chapter_index < 0 {
+        set_last_error("Negative chapter index for Rust vertical layout");
+        return 0;
+    }
+    if width_px <= 0 || height_px <= 0 {
+        set_last_error(format!(
+            "Invalid viewport dimensions for Rust vertical layout: {width_px}x{height_px}"
+        ));
+        return 0;
+    }
+    let book_arc = match get_book(book_handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return 0;
+        }
+    };
+    let chapter = match book_arc.lock() {
+        Ok(mut entry) => match entry.book.load_chapter(chapter_index as u32) {
+            Ok(ch) => ch,
+            Err(e) => {
+                set_last_error(e);
+                return 0;
+            }
+        },
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return 0;
+        }
+    };
+
+    let config = PageViewportConfig {
+        width_px: width_px as u32,
+        height_px: height_px as u32,
+        pad_left_px: sanitize_f32(pad_left_px, 0.0, 0.0),
+        pad_top_px: sanitize_f32(pad_top_px, 0.0, 0.0),
+        pad_right_px: sanitize_f32(pad_right_px, 0.0, 0.0),
+        pad_bottom_px: sanitize_f32(pad_bottom_px, 0.0, 0.0),
+        font_size_px: sanitize_f32(font_size_px, 1.0, 32.0),
+        line_height_mult: sanitize_f32(line_height_mult, 0.5, 1.5),
+        paragraph_gap_px: sanitize_f32(paragraph_gap_px, 0.0, 12.0),
+        heading_scale: sanitize_f32(heading_scale, 0.5, 1.25),
+        bg_argb: bg_argb as u32,
+        ink_argb: ink_argb as u32,
+        accent_argb: accent_argb as u32,
+        first_line_indent_cjk: first_line_indent_cjk == JNI_TRUE,
+        chapter_page_break: chapter_page_break == JNI_TRUE,
+        is_dark: is_dark == JNI_TRUE,
+    };
+
+    let layout = reader_ir_core::render::vertical_layout::layout_vertical_chapter(&chapter, config);
+    let handle = NEXT_VERTICAL_LAYOUT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    match vertical_layouts_map().lock() {
+        Ok(mut map) => {
+            map.insert(handle, Arc::new(layout));
+            handle
+        }
+        Err(_) => {
+            set_last_error("Vertical layout handle registry lock poisoned");
+            0
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeGetVerticalPageCount(
+    _env: JNIEnv,
+    _class: JClass,
+    layout_handle: jlong,
+) -> jint {
+    let layout = match get_vertical_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return 0;
+        }
+    };
+    layout.page_count().min(i32::MAX as usize) as jint
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeRenderVerticalPageRgba<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    overlay_block_indices: JIntArray<'local>,
+    overlay_start_chars: JIntArray<'local>,
+    overlay_end_chars: JIntArray<'local>,
+    overlay_colors: JIntArray<'local>,
+    overlay_kinds: JByteArray<'local>,
+) -> JByteArray<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust vertical render");
+        return JByteArray::default();
+    }
+    let layout = match get_vertical_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let overlays = match decode_overlay_spans(
+        &env,
+        &overlay_block_indices,
+        &overlay_start_chars,
+        &overlay_end_chars,
+        &overlay_colors,
+        &overlay_kinds,
+    ) {
+        Ok(list) => list,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    match layout.render_page_rgba(page_index as usize, &overlays) {
+        Some(bytes) => env.byte_array_from_slice(&bytes).unwrap_or_default(),
+        None => {
+            set_last_error(format!("Vertical page index {page_index} out of bounds"));
+            JByteArray::default()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeVerticalHitTest<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    x: jfloat,
+    y: jfloat,
+) -> JString<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust vertical hit test");
+        return env.new_string(empty_hit_test_json()).unwrap_or_default();
+    }
+    let layout = match get_vertical_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string(empty_hit_test_json()).unwrap_or_default();
+        }
+    };
+    let hit = layout.hit_test(page_index as usize, json_f32(x), json_f32(y));
+    use std::fmt::Write;
+    let mut json = String::with_capacity(hit.text.len() + hit.link_href.len() + 144);
+    let _ = write!(
+        json,
+        "{{\"found\":{},\"blockIndex\":{},\"charOffset\":{},\"text\":\"",
+        hit.found, hit.block_index, hit.char_offset
+    );
+    push_json_escaped(&mut json, &hit.text);
+    json.push_str("\",\"linkHref\":\"");
+    push_json_escaped(&mut json, &hit.link_href);
+    let _ = write!(
+        json,
+        concat!(
+            "\",\"isFootnote\":{},\"rectLeft\":{},\"rectTop\":{},",
+            "\"rectRight\":{},\"rectBottom\":{}}}"
+        ),
+        hit.is_footnote,
+        json_f32(hit.rect_left),
+        json_f32(hit.rect_top),
+        json_f32(hit.rect_right),
+        json_f32(hit.rect_bottom)
+    );
+    env.new_string(json).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeVerticalSelectRange<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    x1: jfloat,
+    y1: jfloat,
+    x2: jfloat,
+    y2: jfloat,
+) -> JString<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust vertical select range");
+        return env.new_string(empty_selection_json()).unwrap_or_default();
+    }
+    let layout = match get_vertical_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string(empty_selection_json()).unwrap_or_default();
+        }
+    };
+    let sel = layout.select_range(
+        page_index as usize,
+        json_f32(x1),
+        json_f32(y1),
+        json_f32(x2),
+        json_f32(y2),
+    );
+    use std::fmt::Write;
+    let mut json = String::with_capacity(sel.text.len() + sel.rects.len() * 32 + 96);
+    json.push_str("{\"text\":\"");
+    push_json_escaped(&mut json, &sel.text);
+    json.push_str("\",\"rects\":[");
+    for (idx, rect) in sel.rects.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "[{},{},{},{}]",
+            json_f32(rect[0]),
+            json_f32(rect[1]),
+            json_f32(rect[2]),
+            json_f32(rect[3])
+        );
+    }
+    let _ = write!(
+        json,
+        "],\"startBlock\":{},\"startChar\":{},\"endBlock\":{},\"endChar\":{}}}",
+        sel.start_block, sel.start_char, sel.end_block, sel.end_char
+    );
+    env.new_string(json).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeGetVerticalPagePlainText<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+) -> JString<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust vertical page plain text");
+        return env.new_string("").unwrap_or_default();
+    }
+    let layout = match get_vertical_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string("").unwrap_or_default();
+        }
+    };
+    let text = layout.page_plain_text(page_index as usize);
+    env.new_string(text).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeDisposeVerticalLayout(
+    _env: JNIEnv,
+    _class: JClass,
+    layout_handle: jlong,
+) {
+    if let Ok(mut map) = vertical_layouts_map().lock() {
+        map.remove(&layout_handle);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeCountVerticalBookPages<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    book_handle: jlong,
+    width_px: jint,
+    height_px: jint,
+    pad_left_px: jfloat,
+    pad_top_px: jfloat,
+    pad_right_px: jfloat,
+    pad_bottom_px: jfloat,
+    font_size_px: jfloat,
+    line_height_mult: jfloat,
+    paragraph_gap_px: jfloat,
+    heading_scale: jfloat,
+    first_line_indent_cjk: jboolean,
+    chapter_page_break: jboolean,
+) -> JIntArray<'local> {
+    if width_px <= 0 || height_px <= 0 {
+        set_last_error(format!(
+            "Invalid viewport dimensions for Rust vertical page count: {width_px}x{height_px}"
+        ));
+        return JIntArray::default();
+    }
+    let book_arc = match get_book(book_handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JIntArray::default();
+        }
+    };
+    let chapter_count = match book_arc.lock() {
+        Ok(entry) => entry.book.manifest().chapters.len(),
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return JIntArray::default();
+        }
+    };
+    if chapter_count == 0 {
+        return env.new_int_array(0).unwrap_or_default();
+    }
+
+    let config = PageViewportConfig {
+        width_px: width_px as u32,
+        height_px: height_px as u32,
+        pad_left_px: sanitize_f32(pad_left_px, 0.0, 0.0),
+        pad_top_px: sanitize_f32(pad_top_px, 0.0, 0.0),
+        pad_right_px: sanitize_f32(pad_right_px, 0.0, 0.0),
+        pad_bottom_px: sanitize_f32(pad_bottom_px, 0.0, 0.0),
+        font_size_px: sanitize_f32(font_size_px, 1.0, 32.0),
+        line_height_mult: sanitize_f32(line_height_mult, 0.5, 1.5),
+        paragraph_gap_px: sanitize_f32(paragraph_gap_px, 0.0, 12.0),
+        heading_scale: sanitize_f32(heading_scale, 0.5, 1.25),
+        bg_argb: 0xFFFFFFFF,
+        ink_argb: 0xFF000000,
+        accent_argb: 0xFF000000,
+        first_line_indent_cjk: first_line_indent_cjk == JNI_TRUE,
+        chapter_page_break: chapter_page_break == JNI_TRUE,
+        is_dark: false,
+    };
+
+    let mut counts = Vec::with_capacity(chapter_count);
+    for idx in 0..chapter_count {
+        let chapter = match book_arc.lock() {
+            Ok(mut entry) => entry.book.load_chapter(idx as u32),
+            Err(_) => {
+                set_last_error("Book lock poisoned");
+                return JIntArray::default();
+            }
+        };
+        let pages = match chapter {
+            Ok(ch) => reader_ir_core::render::vertical_layout::count_vertical_chapter_pages(
+                &ch, config,
+            )
+            .min(i32::MAX as usize) as jint,
+            Err(_) => 0,
+        };
+        counts.push(pages);
+    }
+
+    let arr = match env.new_int_array(counts.len() as jint) {
+        Ok(a) => a,
+        Err(e) => {
+            set_last_error(format!("Failed allocating vertical page counts array: {e}"));
+            return JIntArray::default();
+        }
+    };
+    if let Err(e) = env.set_int_array_region(&arr, 0, &counts) {
+        set_last_error(format!("Failed writing vertical page counts array: {e}"));
+        return JIntArray::default();
+    }
+    arr
+}

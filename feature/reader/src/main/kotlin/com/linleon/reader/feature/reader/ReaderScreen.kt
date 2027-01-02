@@ -2053,6 +2053,7 @@ fun ReaderScreen(
                                 }
                             RustRenderView(
                                 bookHandle = state.rustRenderBookHandle,
+                                bookCacheKey = book.id.value,
                                 chapterIndex = rustChapterIndex,
                                 chapterCount = state.rustRenderChapterCount,
                                 settings = effectiveSettings,

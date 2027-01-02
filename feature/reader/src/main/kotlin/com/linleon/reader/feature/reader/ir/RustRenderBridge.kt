@@ -197,6 +197,86 @@ object RustRenderBridge {
         overlayKinds: ByteArray?,
     ): ByteArray?
 
+    @JvmStatic
+    external fun nativeLayoutVerticalChapter(
+        bookHandle: Long,
+        chapterIndex: Int,
+        widthPx: Int,
+        heightPx: Int,
+        padLeftPx: Float,
+        padTopPx: Float,
+        padRightPx: Float,
+        padBottomPx: Float,
+        fontSizePx: Float,
+        lineHeightMult: Float,
+        paragraphGapPx: Float,
+        headingScale: Float,
+        bgArgb: Int,
+        inkArgb: Int,
+        accentArgb: Int,
+        firstLineIndentCjk: Boolean,
+        chapterPageBreak: Boolean,
+        isDark: Boolean,
+    ): Long
+
+    @JvmStatic
+    external fun nativeGetVerticalPageCount(layoutHandle: Long): Int
+
+    @JvmStatic
+    external fun nativeRenderVerticalPageRgba(
+        layoutHandle: Long,
+        pageIndex: Int,
+        overlayBlockIndices: IntArray?,
+        overlayStartChars: IntArray?,
+        overlayEndChars: IntArray?,
+        overlayColors: IntArray?,
+        overlayKinds: ByteArray?,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun nativeVerticalHitTest(
+        layoutHandle: Long,
+        pageIndex: Int,
+        x: Float,
+        y: Float,
+    ): String
+
+    @JvmStatic
+    external fun nativeVerticalSelectRange(
+        layoutHandle: Long,
+        pageIndex: Int,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+    ): String
+
+    @JvmStatic
+    external fun nativeGetVerticalPagePlainText(
+        layoutHandle: Long,
+        pageIndex: Int,
+    ): String
+
+    @JvmStatic
+    external fun nativeDisposeVerticalLayout(layoutHandle: Long)
+
+    @JvmStatic
+    external fun nativeCountVerticalBookPages(
+        bookHandle: Long,
+        widthPx: Int,
+        heightPx: Int,
+        padLeftPx: Float,
+        padTopPx: Float,
+        padRightPx: Float,
+        padBottomPx: Float,
+        fontSizePx: Float,
+        lineHeightMult: Float,
+        paragraphGapPx: Float,
+        headingScale: Float,
+        firstLineIndentCjk: Boolean,
+        chapterPageBreak: Boolean,
+    ): IntArray?
+
     fun layoutChapter(
         bookHandle: Long,
         chapterIndex: Int,
@@ -376,17 +456,7 @@ object RustRenderBridge {
         )
     }
 
-    fun hitTest(
-        layoutHandle: Long,
-        pageIndex: Int,
-        x: Float,
-        y: Float,
-    ): RustHitTestResult {
-        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return RustHitTestResult.EMPTY
-        val raw =
-            runCatching {
-                nativeHitTest(layoutHandle, pageIndex, x, y)
-            }.getOrNull().orEmpty()
+    private fun parseHitTestJson(raw: String): RustHitTestResult {
         if (raw.isEmpty()) return RustHitTestResult.EMPTY
         return runCatching {
             val json = JSONObject(raw)
@@ -405,19 +475,7 @@ object RustRenderBridge {
         }.getOrDefault(RustHitTestResult.EMPTY)
     }
 
-    fun selectRange(
-        layoutHandle: Long,
-        pageIndex: Int,
-        x1: Float,
-        y1: Float,
-        x2: Float,
-        y2: Float,
-    ): RustSelectionResult {
-        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return RustSelectionResult.EMPTY
-        val raw =
-            runCatching {
-                nativeSelectRange(layoutHandle, pageIndex, x1, y1, x2, y2)
-            }.getOrNull().orEmpty()
+    private fun parseSelectionJson(raw: String): RustSelectionResult {
         if (raw.isEmpty()) return RustSelectionResult.EMPTY
         return runCatching {
             val json = JSONObject(raw)
@@ -452,6 +510,36 @@ object RustRenderBridge {
         }.getOrDefault(RustSelectionResult.EMPTY)
     }
 
+    fun hitTest(
+        layoutHandle: Long,
+        pageIndex: Int,
+        x: Float,
+        y: Float,
+    ): RustHitTestResult {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return RustHitTestResult.EMPTY
+        val raw =
+            runCatching {
+                nativeHitTest(layoutHandle, pageIndex, x, y)
+            }.getOrNull().orEmpty()
+        return parseHitTestJson(raw)
+    }
+
+    fun selectRange(
+        layoutHandle: Long,
+        pageIndex: Int,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+    ): RustSelectionResult {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return RustSelectionResult.EMPTY
+        val raw =
+            runCatching {
+                nativeSelectRange(layoutHandle, pageIndex, x1, y1, x2, y2)
+            }.getOrNull().orEmpty()
+        return parseSelectionJson(raw)
+    }
+
     fun disposeLayout(layoutHandle: Long) {
         if (!isAvailable || layoutHandle <= 0L) return
         runCatching {
@@ -479,6 +567,164 @@ object RustRenderBridge {
         }
         return runCatching {
             nativeCountBookPages(
+                bookHandle = bookHandle,
+                widthPx = widthPx,
+                heightPx = heightPx,
+                padLeftPx = padLeftPx,
+                padTopPx = padTopPx,
+                padRightPx = padRightPx,
+                padBottomPx = padBottomPx,
+                fontSizePx = fontSizePx,
+                lineHeightMult = lineHeightMult,
+                paragraphGapPx = paragraphGapPx,
+                headingScale = headingScale,
+                firstLineIndentCjk = firstLineIndentCjk,
+                chapterPageBreak = chapterPageBreak,
+            )
+        }.getOrNull() ?: IntArray(0)
+    }
+
+    fun layoutVerticalChapter(
+        bookHandle: Long,
+        chapterIndex: Int,
+        widthPx: Int,
+        heightPx: Int,
+        padLeftPx: Float,
+        padTopPx: Float,
+        padRightPx: Float,
+        padBottomPx: Float,
+        fontSizePx: Float,
+        lineHeightMult: Float,
+        paragraphGapPx: Float,
+        headingScale: Float,
+        bgArgb: Int,
+        inkArgb: Int,
+        accentArgb: Int,
+        firstLineIndentCjk: Boolean,
+        chapterPageBreak: Boolean,
+        isDark: Boolean,
+    ): Long {
+        if (!isAvailable || bookHandle <= 0L || chapterIndex < 0 || widthPx <= 0 || heightPx <= 0) {
+            return 0L
+        }
+        return runCatching {
+            nativeLayoutVerticalChapter(
+                bookHandle = bookHandle,
+                chapterIndex = chapterIndex,
+                widthPx = widthPx,
+                heightPx = heightPx,
+                padLeftPx = padLeftPx,
+                padTopPx = padTopPx,
+                padRightPx = padRightPx,
+                padBottomPx = padBottomPx,
+                fontSizePx = fontSizePx,
+                lineHeightMult = lineHeightMult,
+                paragraphGapPx = paragraphGapPx,
+                headingScale = headingScale,
+                bgArgb = bgArgb,
+                inkArgb = inkArgb,
+                accentArgb = accentArgb,
+                firstLineIndentCjk = firstLineIndentCjk,
+                chapterPageBreak = chapterPageBreak,
+                isDark = isDark,
+            )
+        }.getOrDefault(0L)
+    }
+
+    fun getVerticalPageCount(layoutHandle: Long): Int {
+        if (!isAvailable || layoutHandle <= 0L) return 0
+        return runCatching {
+            nativeGetVerticalPageCount(layoutHandle).coerceAtLeast(0)
+        }.getOrDefault(0)
+    }
+
+    fun renderVerticalPageRgba(
+        layoutHandle: Long,
+        pageIndex: Int,
+        overlays: List<RustOverlaySpan> = emptyList(),
+    ): ByteArray? {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return null
+        val encoded = encodeOverlayArrays(overlays)
+        return runCatching {
+            nativeRenderVerticalPageRgba(
+                layoutHandle = layoutHandle,
+                pageIndex = pageIndex,
+                overlayBlockIndices = encoded.blockIndices,
+                overlayStartChars = encoded.startChars,
+                overlayEndChars = encoded.endChars,
+                overlayColors = encoded.colors,
+                overlayKinds = encoded.kinds,
+            )
+        }.getOrNull()
+    }
+
+    fun getVerticalPagePlainText(
+        layoutHandle: Long,
+        pageIndex: Int,
+    ): String {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return ""
+        return runCatching {
+            nativeGetVerticalPagePlainText(layoutHandle, pageIndex)
+        }.getOrDefault("")
+    }
+
+    fun hitTestVertical(
+        layoutHandle: Long,
+        pageIndex: Int,
+        x: Float,
+        y: Float,
+    ): RustHitTestResult {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return RustHitTestResult.EMPTY
+        val raw =
+            runCatching {
+                nativeVerticalHitTest(layoutHandle, pageIndex, x, y)
+            }.getOrNull().orEmpty()
+        return parseHitTestJson(raw)
+    }
+
+    fun selectRangeVertical(
+        layoutHandle: Long,
+        pageIndex: Int,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+    ): RustSelectionResult {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return RustSelectionResult.EMPTY
+        val raw =
+            runCatching {
+                nativeVerticalSelectRange(layoutHandle, pageIndex, x1, y1, x2, y2)
+            }.getOrNull().orEmpty()
+        return parseSelectionJson(raw)
+    }
+
+    fun disposeVerticalLayout(layoutHandle: Long) {
+        if (!isAvailable || layoutHandle <= 0L) return
+        runCatching {
+            nativeDisposeVerticalLayout(layoutHandle)
+        }
+    }
+
+    fun countVerticalBookPages(
+        bookHandle: Long,
+        widthPx: Int,
+        heightPx: Int,
+        padLeftPx: Float,
+        padTopPx: Float,
+        padRightPx: Float,
+        padBottomPx: Float,
+        fontSizePx: Float,
+        lineHeightMult: Float,
+        paragraphGapPx: Float,
+        headingScale: Float,
+        firstLineIndentCjk: Boolean,
+        chapterPageBreak: Boolean,
+    ): IntArray {
+        if (!isAvailable || bookHandle <= 0L || widthPx <= 0 || heightPx <= 0) {
+            return IntArray(0)
+        }
+        return runCatching {
+            nativeCountVerticalBookPages(
                 bookHandle = bookHandle,
                 widthPx = widthPx,
                 heightPx = heightPx,

@@ -54,6 +54,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -128,6 +129,7 @@ private data class RustLayoutKey(
     val firstLineIndentCjk: Boolean,
     val chapterPageBreak: Boolean,
     val isDark: Boolean,
+    val verticalMode: Boolean,
 )
 
 private data class RustBookPageCountKey(
@@ -144,6 +146,7 @@ private data class RustBookPageCountKey(
     val headingScale: Float,
     val firstLineIndentCjk: Boolean,
     val chapterPageBreak: Boolean,
+    val verticalMode: Boolean,
 )
 
 private data class ActiveRustSelection(
@@ -175,9 +178,12 @@ fun RustRenderView(
     onNoteSelection: (blockIndex: Int, startChar: Int, endChar: Int, text: String) -> Unit = { _, _, _, _ -> },
     onBookPageCountsReady: (chapterPageCounts: IntArray, totalPages: Int) -> Unit = { _, _ -> },
     guideLineYPx: Float? = null,
+    verticalMode: Boolean = false,
+    bookCacheKey: String = "",
     modifier: Modifier = Modifier,
 ) {
     val systemIsDark = isSystemInDarkTheme()
+    val context = LocalContext.current
     val effectivePalette =
         remember(settings, palette, systemIsDark) {
             ReaderThemeResolver.resolve(
@@ -249,6 +255,7 @@ fun RustRenderView(
                 settings.txtFirstLineIndentCjk,
                 settings.txtChapterPageBreak,
                 isDark,
+                verticalMode,
             ) {
                 RustLayoutKey(
                     bookHandle = bookHandle,
@@ -269,6 +276,7 @@ fun RustRenderView(
                     firstLineIndentCjk = settings.txtFirstLineIndentCjk,
                     chapterPageBreak = settings.txtChapterPageBreak,
                     isDark = isDark,
+                    verticalMode = verticalMode,
                 )
             }
 
@@ -287,6 +295,7 @@ fun RustRenderView(
                 headingScale,
                 settings.txtFirstLineIndentCjk,
                 settings.txtChapterPageBreak,
+                verticalMode,
             ) {
                 RustBookPageCountKey(
                     bookHandle = bookHandle,
@@ -302,35 +311,17 @@ fun RustRenderView(
                     headingScale = headingScale,
                     firstLineIndentCjk = settings.txtFirstLineIndentCjk,
                     chapterPageBreak = settings.txtChapterPageBreak,
+                    verticalMode = verticalMode,
                 )
             }
 
-        var layoutHandle by remember { mutableLongStateOf(0L) }
-        var pageCount by remember { mutableIntStateOf(0) }
-        var layoutFailed by remember { mutableStateOf(false) }
-        var bookPagePrefixSums by remember { mutableStateOf<IntArray?>(null) }
-        var bookTotalPages by remember { mutableIntStateOf(0) }
-        var lastCountedKey by remember { mutableStateOf<RustBookPageCountKey?>(null) }
-        val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
-        val pagePlainTexts = remember { mutableStateMapOf<Int, String>() }
-        val lruOrder = remember { ArrayDeque<Int>() }
-        var renderedOverlays by remember { mutableStateOf<List<RustOverlaySpan>?>(null) }
-        var activeSelection by remember { mutableStateOf<ActiveRustSelection?>(null) }
-
-        LaunchedEffect(bookPageCountKey) {
-            if (!RustRenderBridge.isAvailable || bookPageCountKey.bookHandle <= 0L) {
-                bookPagePrefixSums = null
-                bookTotalPages = 0
-                lastCountedKey = null
-                return@LaunchedEffect
-            }
-            if (lastCountedKey == bookPageCountKey && bookPagePrefixSums != null) {
-                return@LaunchedEffect
-            }
-            val counts =
-                withContext(Dispatchers.Default) {
-                    RustRenderBridge.countBookPages(
-                        bookHandle = bookPageCountKey.bookHandle,
+        val diskCacheKey =
+            remember(bookCacheKey, bookPageCountKey) {
+                if (bookCacheKey.isBlank()) {
+                    null
+                } else {
+                    RustPageCountCacheKey(
+                        bookId = bookCacheKey,
                         widthPx = bookPageCountKey.widthPx,
                         heightPx = bookPageCountKey.heightPx,
                         padLeftPx = bookPageCountKey.padLeftPx,
@@ -343,7 +334,96 @@ fun RustRenderView(
                         headingScale = bookPageCountKey.headingScale,
                         firstLineIndentCjk = bookPageCountKey.firstLineIndentCjk,
                         chapterPageBreak = bookPageCountKey.chapterPageBreak,
+                        verticalMode = bookPageCountKey.verticalMode,
                     )
+                }
+            }
+
+        val cachedDiskEntry =
+            remember(diskCacheKey) {
+                val key = diskCacheKey ?: return@remember null
+                val counts = RustPageCountDiskCache.read(context, key) ?: return@remember null
+                val prefixSums = IntArray(counts.size)
+                var runningTotal = 0
+                for (i in counts.indices) {
+                    prefixSums[i] = runningTotal
+                    runningTotal += counts[i].coerceAtLeast(0)
+                }
+                if (runningTotal > 0) {
+                    Triple(counts, prefixSums, runningTotal)
+                } else {
+                    null
+                }
+            }
+
+        var layoutHandle by remember { mutableLongStateOf(0L) }
+        var layoutIsVertical by remember { mutableStateOf(false) }
+        var pageCount by remember { mutableIntStateOf(0) }
+        var layoutFailed by remember { mutableStateOf(false) }
+        var bookPagePrefixSums by remember(bookPageCountKey, cachedDiskEntry) {
+            mutableStateOf(cachedDiskEntry?.second)
+        }
+        var bookTotalPages by remember(bookPageCountKey, cachedDiskEntry) {
+            mutableIntStateOf(cachedDiskEntry?.third ?: 0)
+        }
+        var lastCountedKey by remember(bookPageCountKey, cachedDiskEntry) {
+            mutableStateOf(if (cachedDiskEntry != null) bookPageCountKey else null)
+        }
+        val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
+        val pagePlainTexts = remember { mutableStateMapOf<Int, String>() }
+        val lruOrder = remember { ArrayDeque<Int>() }
+        var renderedOverlays by remember { mutableStateOf<List<RustOverlaySpan>?>(null) }
+        var activeSelection by remember { mutableStateOf<ActiveRustSelection?>(null) }
+
+        LaunchedEffect(bookPageCountKey, diskCacheKey, cachedDiskEntry) {
+            if (!RustRenderBridge.isAvailable || bookPageCountKey.bookHandle <= 0L) {
+                bookPagePrefixSums = null
+                bookTotalPages = 0
+                lastCountedKey = null
+                return@LaunchedEffect
+            }
+            if (cachedDiskEntry != null) {
+                currentOnBookPageCountsReady(cachedDiskEntry.first, cachedDiskEntry.third)
+                return@LaunchedEffect
+            }
+            if (lastCountedKey == bookPageCountKey && bookPagePrefixSums != null) {
+                return@LaunchedEffect
+            }
+            val counts =
+                withContext(Dispatchers.Default) {
+                    if (bookPageCountKey.verticalMode) {
+                        RustRenderBridge.countVerticalBookPages(
+                            bookHandle = bookPageCountKey.bookHandle,
+                            widthPx = bookPageCountKey.widthPx,
+                            heightPx = bookPageCountKey.heightPx,
+                            padLeftPx = bookPageCountKey.padLeftPx,
+                            padTopPx = bookPageCountKey.padTopPx,
+                            padRightPx = bookPageCountKey.padRightPx,
+                            padBottomPx = bookPageCountKey.padBottomPx,
+                            fontSizePx = bookPageCountKey.fontSizePx,
+                            lineHeightMult = bookPageCountKey.lineHeightMult,
+                            paragraphGapPx = bookPageCountKey.paragraphGapPx,
+                            headingScale = bookPageCountKey.headingScale,
+                            firstLineIndentCjk = bookPageCountKey.firstLineIndentCjk,
+                            chapterPageBreak = bookPageCountKey.chapterPageBreak,
+                        )
+                    } else {
+                        RustRenderBridge.countBookPages(
+                            bookHandle = bookPageCountKey.bookHandle,
+                            widthPx = bookPageCountKey.widthPx,
+                            heightPx = bookPageCountKey.heightPx,
+                            padLeftPx = bookPageCountKey.padLeftPx,
+                            padTopPx = bookPageCountKey.padTopPx,
+                            padRightPx = bookPageCountKey.padRightPx,
+                            padBottomPx = bookPageCountKey.padBottomPx,
+                            fontSizePx = bookPageCountKey.fontSizePx,
+                            lineHeightMult = bookPageCountKey.lineHeightMult,
+                            paragraphGapPx = bookPageCountKey.paragraphGapPx,
+                            headingScale = bookPageCountKey.headingScale,
+                            firstLineIndentCjk = bookPageCountKey.firstLineIndentCjk,
+                            chapterPageBreak = bookPageCountKey.chapterPageBreak,
+                        )
+                    }
                 }
             if (counts.isEmpty()) {
                 bookPagePrefixSums = null
@@ -362,13 +442,21 @@ fun RustRenderView(
             lastCountedKey = bookPageCountKey
             if (runningTotal > 0) {
                 currentOnBookPageCountsReady(counts, runningTotal)
+                val keyToSave = diskCacheKey
+                if (keyToSave != null) {
+                    withContext(Dispatchers.IO) {
+                        RustPageCountDiskCache.write(context, keyToSave, counts)
+                    }
+                }
             }
         }
 
         DisposableEffect(Unit) {
             onDispose {
                 val oldHandle = layoutHandle
+                val oldIsVertical = layoutIsVertical
                 layoutHandle = 0L
+                layoutIsVertical = false
                 pageBitmaps.values.forEach { bmp ->
                     if (!bmp.isRecycled) bmp.recycle()
                 }
@@ -376,7 +464,7 @@ fun RustRenderView(
                 pagePlainTexts.clear()
                 lruOrder.clear()
                 if (oldHandle > 0L) {
-                    RustRenderBridge.disposeLayout(oldHandle)
+                    disposeRustLayout(oldHandle, oldIsVertical)
                 }
             }
         }
@@ -385,40 +473,76 @@ fun RustRenderView(
             activeSelection = null
             if (!RustRenderBridge.isAvailable || layoutKey.bookHandle <= 0L) {
                 val prev = layoutHandle
+                val prevIsVertical = layoutIsVertical
                 layoutHandle = 0L
+                layoutIsVertical = false
                 pageCount = 0
                 layoutFailed = true
-                if (prev > 0L) RustRenderBridge.disposeLayout(prev)
+                if (prev > 0L) disposeRustLayout(prev, prevIsVertical)
                 return@LaunchedEffect
             }
             layoutFailed = false
             val previousHandle = layoutHandle
+            val previousIsVertical = layoutIsVertical
             val previousBitmaps = pageBitmaps.values.toList()
+            val targetVertical = layoutKey.verticalMode
 
             val (newHandle, newCount) =
                 withContext(Dispatchers.Default) {
                     val handle =
-                        RustRenderBridge.layoutChapter(
-                            bookHandle = layoutKey.bookHandle,
-                            chapterIndex = layoutKey.chapterIndex,
-                            widthPx = layoutKey.widthPx,
-                            heightPx = layoutKey.heightPx,
-                            padLeftPx = layoutKey.padLeftPx,
-                            padTopPx = layoutKey.padTopPx,
-                            padRightPx = layoutKey.padRightPx,
-                            padBottomPx = layoutKey.padBottomPx,
-                            fontSizePx = layoutKey.fontSizePx,
-                            lineHeightMult = layoutKey.lineHeightMult,
-                            paragraphGapPx = layoutKey.paragraphGapPx,
-                            headingScale = layoutKey.headingScale,
-                            bgArgb = layoutKey.bgArgb,
-                            inkArgb = layoutKey.inkArgb,
-                            accentArgb = layoutKey.accentArgb,
-                            firstLineIndentCjk = layoutKey.firstLineIndentCjk,
-                            chapterPageBreak = layoutKey.chapterPageBreak,
-                            isDark = layoutKey.isDark,
-                        )
-                    val count = if (handle > 0L) RustRenderBridge.getPageCount(handle) else 0
+                        if (targetVertical) {
+                            RustRenderBridge.layoutVerticalChapter(
+                                bookHandle = layoutKey.bookHandle,
+                                chapterIndex = layoutKey.chapterIndex,
+                                widthPx = layoutKey.widthPx,
+                                heightPx = layoutKey.heightPx,
+                                padLeftPx = layoutKey.padLeftPx,
+                                padTopPx = layoutKey.padTopPx,
+                                padRightPx = layoutKey.padRightPx,
+                                padBottomPx = layoutKey.padBottomPx,
+                                fontSizePx = layoutKey.fontSizePx,
+                                lineHeightMult = layoutKey.lineHeightMult,
+                                paragraphGapPx = layoutKey.paragraphGapPx,
+                                headingScale = layoutKey.headingScale,
+                                bgArgb = layoutKey.bgArgb,
+                                inkArgb = layoutKey.inkArgb,
+                                accentArgb = layoutKey.accentArgb,
+                                firstLineIndentCjk = layoutKey.firstLineIndentCjk,
+                                chapterPageBreak = layoutKey.chapterPageBreak,
+                                isDark = layoutKey.isDark,
+                            )
+                        } else {
+                            RustRenderBridge.layoutChapter(
+                                bookHandle = layoutKey.bookHandle,
+                                chapterIndex = layoutKey.chapterIndex,
+                                widthPx = layoutKey.widthPx,
+                                heightPx = layoutKey.heightPx,
+                                padLeftPx = layoutKey.padLeftPx,
+                                padTopPx = layoutKey.padTopPx,
+                                padRightPx = layoutKey.padRightPx,
+                                padBottomPx = layoutKey.padBottomPx,
+                                fontSizePx = layoutKey.fontSizePx,
+                                lineHeightMult = layoutKey.lineHeightMult,
+                                paragraphGapPx = layoutKey.paragraphGapPx,
+                                headingScale = layoutKey.headingScale,
+                                bgArgb = layoutKey.bgArgb,
+                                inkArgb = layoutKey.inkArgb,
+                                accentArgb = layoutKey.accentArgb,
+                                firstLineIndentCjk = layoutKey.firstLineIndentCjk,
+                                chapterPageBreak = layoutKey.chapterPageBreak,
+                                isDark = layoutKey.isDark,
+                            )
+                        }
+                    val count =
+                        if (handle > 0L) {
+                            if (targetVertical) {
+                                RustRenderBridge.getVerticalPageCount(handle)
+                            } else {
+                                RustRenderBridge.getPageCount(handle)
+                            }
+                        } else {
+                            0
+                        }
                     handle to count
                 }
 
@@ -426,11 +550,12 @@ fun RustRenderView(
             pagePlainTexts.clear()
             lruOrder.clear()
             layoutHandle = newHandle
+            layoutIsVertical = targetVertical
             pageCount = newCount
             layoutFailed = newHandle <= 0L || newCount <= 0
 
-            if (previousHandle > 0L && previousHandle != newHandle) {
-                RustRenderBridge.disposeLayout(previousHandle)
+            if (previousHandle > 0L && (previousHandle != newHandle || previousIsVertical != targetVertical)) {
+                disposeRustLayout(previousHandle, previousIsVertical)
             }
             if (previousBitmaps.isNotEmpty()) {
                 withFrameNanos { }
@@ -459,7 +584,7 @@ fun RustRenderView(
             }
         }
 
-        LaunchedEffect(layoutHandle, pageCount, pagerState.currentPage, chapterIndex) {
+        LaunchedEffect(layoutHandle, layoutIsVertical, pageCount, pagerState.currentPage, chapterIndex) {
             if (layoutHandle > 0L && pageCount > 0) {
                 val idx = pagerState.currentPage.coerceIn(0, pageCount - 1)
                 currentOnPageChanged(chapterIndex, idx, pageCount)
@@ -468,11 +593,19 @@ fun RustRenderView(
                 }
                 if (!pagePlainTexts.containsKey(idx)) {
                     val handleSnapshot = layoutHandle
+                    val isVertSnapshot = layoutIsVertical
                     val plainText =
                         withContext(Dispatchers.Default) {
-                            RustRenderBridge.getPagePlainText(handleSnapshot, idx)
+                            if (isVertSnapshot) {
+                                RustRenderBridge.getVerticalPagePlainText(handleSnapshot, idx)
+                            } else {
+                                RustRenderBridge.getPagePlainText(handleSnapshot, idx)
+                            }
                         }
-                    if (layoutHandle == handleSnapshot && plainText.isNotEmpty()) {
+                    if (layoutHandle == handleSnapshot &&
+                        layoutIsVertical == isVertSnapshot &&
+                        plainText.isNotEmpty()
+                    ) {
                         pagePlainTexts[idx] = plainText
                     }
                 }
@@ -482,9 +615,17 @@ fun RustRenderView(
         // Async page renderer + LRU cache (current +/- 2 pages, capped at MAX_CACHED_PAGES)
         val overlaySnapshot = remember(overlays) { overlays.toList() }
         val bookHandleSnapshot = layoutKey.bookHandle
-        LaunchedEffect(bookHandleSnapshot, layoutHandle, pageCount, pagerState.currentPage, overlaySnapshot) {
+        LaunchedEffect(
+            bookHandleSnapshot,
+            layoutHandle,
+            layoutIsVertical,
+            pageCount,
+            pagerState.currentPage,
+            overlaySnapshot,
+        ) {
             if (layoutHandle <= 0L || pageCount <= 0) return@LaunchedEffect
             val handleSnapshot = layoutHandle
+            val isVertSnapshot = layoutIsVertical
             val center = pagerState.currentPage.coerceIn(0, pageCount - 1)
             val toRecycle = mutableListOf<Bitmap>()
             if (renderedOverlays != overlaySnapshot) {
@@ -512,15 +653,23 @@ fun RustRenderView(
                 val bitmap =
                     withContext(Dispatchers.Default) {
                         val rgba =
-                            RustRenderBridge.renderPageRgbaWithBookImages(
-                                bookHandle = bookHandleSnapshot,
-                                layoutHandle = handleSnapshot,
-                                pageIndex = pageIdx,
-                                overlays = overlaySnapshot,
-                            )
+                            if (isVertSnapshot) {
+                                RustRenderBridge.renderVerticalPageRgba(
+                                    layoutHandle = handleSnapshot,
+                                    pageIndex = pageIdx,
+                                    overlays = overlaySnapshot,
+                                )
+                            } else {
+                                RustRenderBridge.renderPageRgbaWithBookImages(
+                                    bookHandle = bookHandleSnapshot,
+                                    layoutHandle = handleSnapshot,
+                                    pageIndex = pageIdx,
+                                    overlays = overlaySnapshot,
+                                )
+                            }
                         rgbaToBitmap(rgba, widthPx, heightPx)
                     } ?: continue
-                if (layoutHandle != handleSnapshot) {
+                if (layoutHandle != handleSnapshot || layoutIsVertical != isVertSnapshot) {
                     bitmap.recycle()
                     return@LaunchedEffect
                 }
@@ -550,7 +699,7 @@ fun RustRenderView(
 
         // Edge overscroll chapter transitions
         val overscrollNestedConnection =
-            remember(chapterIndex, chapterCount, pageCount, chapterSwipeThresholdPx) {
+            remember(chapterIndex, chapterCount, pageCount, chapterSwipeThresholdPx, verticalMode) {
                 var accum = 0f
                 var triggered = false
                 object : NestedScrollConnection {
@@ -577,7 +726,24 @@ fun RustRenderView(
                         }
                         val atStart = pagerState.currentPage == 0
                         val atEnd = pagerState.currentPage >= pageCount - 1
-                        if (atStart && available.x > 0f && chapterIndex > 0) {
+                        if (verticalMode) {
+                            if (atStart && available.x < 0f && chapterIndex > 0) {
+                                accum += available.x
+                                if (!triggered && accum <= -chapterSwipeThresholdPx) {
+                                    triggered = true
+                                    currentOnChapterStep(-1)
+                                }
+                            } else if (atEnd && available.x > 0f && chapterIndex < chapterCount - 1) {
+                                accum += available.x
+                                if (!triggered && accum >= chapterSwipeThresholdPx) {
+                                    triggered = true
+                                    currentOnChapterStep(1)
+                                }
+                            } else {
+                                accum = 0f
+                                triggered = false
+                            }
+                        } else if (atStart && available.x > 0f && chapterIndex > 0) {
                             accum += available.x
                             if (!triggered && accum >= chapterSwipeThresholdPx) {
                                 triggered = true
@@ -617,6 +783,7 @@ fun RustRenderView(
         } else {
             HorizontalPager(
                 state = pagerState,
+                reverseLayout = verticalMode,
                 beyondViewportPageCount = 1,
                 modifier =
                     Modifier
@@ -626,9 +793,15 @@ fun RustRenderView(
                 val pageBitmap = pageBitmaps[pageIdx]
                 val pagePlainText = pagePlainTexts[pageIdx].orEmpty()
                 val pageSelection = activeSelection?.takeIf { it.pageIndex == pageIdx }
-                var dragStart by remember(layoutHandle, pageIdx) { mutableStateOf(Offset.Zero) }
-                var dragSeq by remember(layoutHandle, pageIdx) { mutableIntStateOf(0) }
-                var isDragging by remember(layoutHandle, pageIdx) { mutableStateOf(false) }
+                var dragStart by remember(layoutHandle, layoutIsVertical, pageIdx) {
+                    mutableStateOf(Offset.Zero)
+                }
+                var dragSeq by remember(layoutHandle, layoutIsVertical, pageIdx) {
+                    mutableIntStateOf(0)
+                }
+                var isDragging by remember(layoutHandle, layoutIsVertical, pageIdx) {
+                    mutableStateOf(false)
+                }
 
                 Box(
                     modifier =
@@ -638,7 +811,14 @@ fun RustRenderView(
                                 if (pagePlainText.isNotEmpty()) {
                                     text = AnnotatedString(pagePlainText)
                                 }
-                            }.pointerInput(layoutHandle, pageIdx, pageCount, chapterIndex, chapterCount) {
+                            }.pointerInput(
+                                layoutHandle,
+                                layoutIsVertical,
+                                pageIdx,
+                                pageCount,
+                                chapterIndex,
+                                chapterCount,
+                            ) {
                                 detectTapGestures { tapOffset ->
                                     if (activeSelection != null) {
                                         activeSelection = null
@@ -648,15 +828,26 @@ fun RustRenderView(
                                         currentOnToggleOverlay()
                                         return@detectTapGestures
                                     }
+                                    val handleSnapshot = layoutHandle
+                                    val isVertSnapshot = layoutIsVertical
                                     scope.launch {
                                         val hit =
                                             withContext(Dispatchers.Default) {
-                                                RustRenderBridge.hitTest(
-                                                    layoutHandle = layoutHandle,
-                                                    pageIndex = pageIdx,
-                                                    x = tapOffset.x,
-                                                    y = tapOffset.y,
-                                                )
+                                                if (isVertSnapshot) {
+                                                    RustRenderBridge.hitTestVertical(
+                                                        layoutHandle = handleSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x = tapOffset.x,
+                                                        y = tapOffset.y,
+                                                    )
+                                                } else {
+                                                    RustRenderBridge.hitTest(
+                                                        layoutHandle = handleSnapshot,
+                                                        pageIndex = pageIdx,
+                                                        x = tapOffset.x,
+                                                        y = tapOffset.y,
+                                                    )
+                                                }
                                             }
                                         if (hit.isInteractive) {
                                             currentOnLinkTap(hit.linkHref, hit.isFootnote, hit.text)
@@ -668,30 +859,35 @@ fun RustRenderView(
                                             } else {
                                                 0.5f
                                             }
+                                        val turnPrev: suspend () -> Unit = {
+                                            if (pageIdx > 0) {
+                                                pagerState.animateScrollToPage(pageIdx - 1)
+                                            } else if (chapterIndex > 0) {
+                                                currentOnChapterStep(-1)
+                                            }
+                                        }
+                                        val turnNext: suspend () -> Unit = {
+                                            if (pageIdx < pageCount - 1) {
+                                                pagerState.animateScrollToPage(pageIdx + 1)
+                                            } else if (chapterIndex < chapterCount - 1) {
+                                                currentOnChapterStep(1)
+                                            }
+                                        }
                                         when {
-                                            fracX < LEFT_TAP_ZONE_FRACTION -> {
-                                                if (pageIdx > 0) {
-                                                    pagerState.animateScrollToPage(pageIdx - 1)
-                                                } else if (chapterIndex > 0) {
-                                                    currentOnChapterStep(-1)
-                                                }
-                                            }
-                                            fracX > RIGHT_TAP_ZONE_FRACTION -> {
-                                                if (pageIdx < pageCount - 1) {
-                                                    pagerState.animateScrollToPage(pageIdx + 1)
-                                                } else if (chapterIndex < chapterCount - 1) {
-                                                    currentOnChapterStep(1)
-                                                }
-                                            }
+                                            fracX < LEFT_TAP_ZONE_FRACTION ->
+                                                if (isVertSnapshot) turnNext() else turnPrev()
+                                            fracX > RIGHT_TAP_ZONE_FRACTION ->
+                                                if (isVertSnapshot) turnPrev() else turnNext()
                                             else -> currentOnToggleOverlay()
                                         }
                                     }
                                 }
-                            }.pointerInput(layoutHandle, pageIdx) {
+                            }.pointerInput(layoutHandle, layoutIsVertical, pageIdx) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { startOffset ->
                                         if (layoutHandle <= 0L) return@detectDragGesturesAfterLongPress
                                         val handleSnapshot = layoutHandle
+                                        val isVertSnapshot = layoutIsVertical
                                         val seq = ++dragSeq
                                         isDragging = true
                                         dragStart = startOffset
@@ -699,18 +895,30 @@ fun RustRenderView(
                                             val (sel, handles) =
                                                 withContext(Dispatchers.Default) {
                                                     val s =
-                                                        RustRenderBridge.selectRange(
+                                                        selectRustRange(
                                                             layoutHandle = handleSnapshot,
+                                                            isVertical = isVertSnapshot,
                                                             pageIndex = pageIdx,
                                                             x1 = startOffset.x,
                                                             y1 = startOffset.y,
                                                             x2 = startOffset.x,
                                                             y2 = startOffset.y,
                                                         )
-                                                    val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                    val h =
+                                                        fetchSelectionHandles(
+                                                            handleSnapshot,
+                                                            isVertSnapshot,
+                                                            pageIdx,
+                                                            s,
+                                                        )
                                                     s to h
                                                 }
-                                            if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
+                                            if (seq != dragSeq ||
+                                                layoutHandle != handleSnapshot ||
+                                                layoutIsVertical != isVertSnapshot
+                                            ) {
+                                                return@launch
+                                            }
                                             activeSelection =
                                                 if (!sel.isEmpty) {
                                                     ActiveRustSelection(
@@ -728,24 +936,37 @@ fun RustRenderView(
                                         change.consume()
                                         if (layoutHandle <= 0L) return@detectDragGesturesAfterLongPress
                                         val handleSnapshot = layoutHandle
+                                        val isVertSnapshot = layoutIsVertical
                                         val seq = ++dragSeq
                                         val endPos = change.position
                                         scope.launch {
                                             val (sel, handles) =
                                                 withContext(Dispatchers.Default) {
                                                     val s =
-                                                        RustRenderBridge.selectRange(
+                                                        selectRustRange(
                                                             layoutHandle = handleSnapshot,
+                                                            isVertical = isVertSnapshot,
                                                             pageIndex = pageIdx,
                                                             x1 = dragStart.x,
                                                             y1 = dragStart.y,
                                                             x2 = endPos.x,
                                                             y2 = endPos.y,
                                                         )
-                                                    val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                    val h =
+                                                        fetchSelectionHandles(
+                                                            handleSnapshot,
+                                                            isVertSnapshot,
+                                                            pageIdx,
+                                                            s,
+                                                        )
                                                     s to h
                                                 }
-                                            if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
+                                            if (seq != dragSeq ||
+                                                layoutHandle != handleSnapshot ||
+                                                layoutIsVertical != isVertSnapshot
+                                            ) {
+                                                return@launch
+                                            }
                                             if (!sel.isEmpty) {
                                                 activeSelection =
                                                     ActiveRustSelection(
@@ -851,6 +1072,7 @@ fun RustRenderView(
                                 },
                                 onDragMove = { anchor, moving ->
                                     val handleSnapshot = layoutHandle
+                                    val isVertSnapshot = layoutIsVertical
                                     if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
                                     val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
                                     val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
@@ -859,18 +1081,30 @@ fun RustRenderView(
                                         val (sel, handles) =
                                             withContext(Dispatchers.Default) {
                                                 val s =
-                                                    RustRenderBridge.selectRange(
+                                                    selectRustRange(
                                                         layoutHandle = handleSnapshot,
+                                                        isVertical = isVertSnapshot,
                                                         pageIndex = pageIdx,
                                                         x1 = anchor.x,
                                                         y1 = anchor.y,
                                                         x2 = clampedX,
                                                         y2 = clampedY,
                                                     )
-                                                val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                val h =
+                                                    fetchSelectionHandles(
+                                                        handleSnapshot,
+                                                        isVertSnapshot,
+                                                        pageIdx,
+                                                        s,
+                                                    )
                                                 s to h
                                             }
-                                        if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
+                                        if (seq != dragSeq ||
+                                            layoutHandle != handleSnapshot ||
+                                            layoutIsVertical != isVertSnapshot
+                                        ) {
+                                            return@launch
+                                        }
                                         if (!sel.isEmpty) {
                                             activeSelection =
                                                 ActiveRustSelection(
@@ -919,6 +1153,7 @@ fun RustRenderView(
                                 },
                                 onDragMove = { anchor, moving ->
                                     val handleSnapshot = layoutHandle
+                                    val isVertSnapshot = layoutIsVertical
                                     if (handleSnapshot <= 0L) return@RustSelectionTeardropHandle
                                     val clampedX = moving.x.coerceIn(0f, widthPx.toFloat())
                                     val clampedY = moving.y.coerceIn(0f, heightPx.toFloat())
@@ -927,18 +1162,30 @@ fun RustRenderView(
                                         val (sel, handles) =
                                             withContext(Dispatchers.Default) {
                                                 val s =
-                                                    RustRenderBridge.selectRange(
+                                                    selectRustRange(
                                                         layoutHandle = handleSnapshot,
+                                                        isVertical = isVertSnapshot,
                                                         pageIndex = pageIdx,
                                                         x1 = anchor.x,
                                                         y1 = anchor.y,
                                                         x2 = clampedX,
                                                         y2 = clampedY,
                                                     )
-                                                val h = fetchSelectionHandles(handleSnapshot, pageIdx, s)
+                                                val h =
+                                                    fetchSelectionHandles(
+                                                        handleSnapshot,
+                                                        isVertSnapshot,
+                                                        pageIdx,
+                                                        s,
+                                                    )
                                                 s to h
                                             }
-                                        if (seq != dragSeq || layoutHandle != handleSnapshot) return@launch
+                                        if (seq != dragSeq ||
+                                            layoutHandle != handleSnapshot ||
+                                            layoutIsVertical != isVertSnapshot
+                                        ) {
+                                            return@launch
+                                        }
                                         if (!sel.isEmpty) {
                                             activeSelection =
                                                 ActiveRustSelection(
@@ -1274,12 +1521,53 @@ private fun RustSelectionActionPill(
     }
 }
 
+private fun disposeRustLayout(
+    layoutHandle: Long,
+    isVertical: Boolean,
+) {
+    if (isVertical) {
+        RustRenderBridge.disposeVerticalLayout(layoutHandle)
+    } else {
+        RustRenderBridge.disposeLayout(layoutHandle)
+    }
+}
+
+private fun selectRustRange(
+    layoutHandle: Long,
+    isVertical: Boolean,
+    pageIndex: Int,
+    x1: Float,
+    y1: Float,
+    x2: Float,
+    y2: Float,
+): RustSelectionResult =
+    if (isVertical) {
+        RustRenderBridge.selectRangeVertical(
+            layoutHandle = layoutHandle,
+            pageIndex = pageIndex,
+            x1 = x1,
+            y1 = y1,
+            x2 = x2,
+            y2 = y2,
+        )
+    } else {
+        RustRenderBridge.selectRange(
+            layoutHandle = layoutHandle,
+            pageIndex = pageIndex,
+            x1 = x1,
+            y1 = y1,
+            x2 = x2,
+            y2 = y2,
+        )
+    }
+
 private fun fetchSelectionHandles(
     layoutHandle: Long,
+    isVertical: Boolean,
     pageIndex: Int,
     selection: RustSelectionResult,
 ): RustSelectionHandles? {
-    if (selection.isEmpty) return null
+    if (selection.isEmpty || isVertical) return null
     return RustRenderBridge.getSelectionHandleRects(
         layoutHandle = layoutHandle,
         pageIndex = pageIndex,
