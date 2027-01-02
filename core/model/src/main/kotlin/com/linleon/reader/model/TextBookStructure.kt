@@ -328,6 +328,12 @@ sealed interface TextBlock {
     val index: Int
     val lineIndex: Int
     val progression: Double
+    val sourceChapterIndex: Int
+        get() = -1
+    val sourceBlockIndex: Int
+        get() = -1
+    val sourceBlockId: String
+        get() = ""
 
     data class Heading(
         override val index: Int,
@@ -339,6 +345,9 @@ sealed interface TextBlock {
         val spans: List<IrTextSpan> = emptyList(),
         val typography: IrTypographyRecord? = null,
         val layoutGroup: TextBlockGroupInfo? = null,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class Paragraph(
@@ -354,6 +363,9 @@ sealed interface TextBlock {
         val continuesOnNextPage: Boolean = false,
         val continuationPreview: String = "",
         val maxDisplayLines: Int = Int.MAX_VALUE,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class ListItem(
@@ -369,6 +381,9 @@ sealed interface TextBlock {
         val continuesOnNextPage: Boolean = false,
         val continuationPreview: String = "",
         val maxDisplayLines: Int = Int.MAX_VALUE,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class CodeBlock(
@@ -378,6 +393,9 @@ sealed interface TextBlock {
         val language: String,
         val code: String,
         val layoutGroup: TextBlockGroupInfo? = null,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class BlockQuote(
@@ -388,6 +406,9 @@ sealed interface TextBlock {
         val spans: List<IrTextSpan> = emptyList(),
         val typography: IrTypographyRecord? = null,
         val layoutGroup: TextBlockGroupInfo? = null,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class Image(
@@ -403,6 +424,9 @@ sealed interface TextBlock {
         val layoutGroup: TextBlockGroupInfo? = null,
         // Paged fragments retain the full caption for zoom and source navigation.
         val captionRange: IntRange? = null,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class Table(
@@ -413,6 +437,9 @@ sealed interface TextBlock {
         val richRows: List<List<TextTableCell>> = emptyList(),
         val hasExplicitHeader: Boolean? = null,
         val layoutGroup: TextBlockGroupInfo? = null,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class Svg(
@@ -423,6 +450,9 @@ sealed interface TextBlock {
         val widthPx: Int = 0,
         val heightPx: Int = 0,
         val alt: String = "",
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class Math(
@@ -432,18 +462,27 @@ sealed interface TextBlock {
         val format: IrMathFormat,
         val display: Boolean = true,
         val source: String,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class ThematicBreak(
         override val index: Int,
         override val lineIndex: Int,
         override val progression: Double,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 
     data class PageBreak(
         override val index: Int,
         override val lineIndex: Int,
         override val progression: Double,
+        override val sourceChapterIndex: Int = -1,
+        override val sourceBlockIndex: Int = -1,
+        override val sourceBlockId: String = "",
     ) : TextBlock
 }
 

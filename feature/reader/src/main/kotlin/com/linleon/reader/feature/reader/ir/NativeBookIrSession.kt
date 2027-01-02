@@ -31,6 +31,7 @@ import com.linleon.reader.model.IrTableRow
 import com.linleon.reader.model.IrTextSpan
 import com.linleon.reader.model.IrTypographyRecord
 import com.linleon.reader.model.IrUnsupportedLayoutFlags
+import com.linleon.reader.model.LocatorData
 import com.linleon.reader.model.TextBlock
 import com.linleon.reader.model.TextBlockGroupInfo
 import com.linleon.reader.model.TextBookSearchHit
@@ -402,6 +403,64 @@ class NativeBookIrSession private constructor(
                 ).coerceAtLeast(minEnd)
             buildWindow(newStart, newEnd)
         }
+    }
+
+    /**
+     * Resolves a durable or quote-context [LocatorData] against the target chapter on demand
+     * without materializing the rest of the book:
+     * 1. `(chapterIndex, blockId, utf16Offset)` with optional snippet verification
+     * 2. `(chapterIndex, blockIndex, utf16Offset)` with optional snippet verification
+     * 3. Quote-context fallback (`highlightText` / `textBefore` / `textAfter`) inside the same chapter
+     */
+    fun resolveDurableAnchor(locator: LocatorData): DurableAnchorResolution? {
+        if (closed || manifest.chapters.isEmpty()) return null
+        val targetChapterIdx =
+            resolveTargetChapterIndex(locator) ?: return null
+        val manifestIdx =
+            manifest.chapters.indexOfFirst { it.index == targetChapterIdx }
+                .takeIf { it >= 0 }
+                ?: targetChapterIdx.takeIf { it in manifest.chapters.indices }
+                ?: return null
+        val chapter = loadChapterSync(manifestIdx) ?: return null
+        val startLine = chapterStartLine(manifestIdx)
+        val endLineExclusive = chapterEndLineExclusive(manifestIdx)
+        return resolveAnchorInChapter(
+            chapter = chapter,
+            locator = locator,
+            hasSynthesizedHeading = needsChapterHeading(manifest, chapter),
+            chapterStartLine = startLine,
+            chapterEndLineExclusive = endLineExclusive,
+        )
+    }
+
+    private fun resolveTargetChapterIndex(locator: LocatorData): Int? {
+        locator.chapterIndex?.takeIf { it >= 0 }?.let { chIdx ->
+            if (manifest.chapters.any { it.index == chIdx } || chIdx in manifest.chapters.indices) {
+                return chIdx
+            }
+        }
+        val lineIdx =
+            locator.href
+                .takeIf { it.startsWith("line:") }
+                ?.removePrefix("line:")
+                ?.toIntOrNull()
+        if (lineIdx != null) {
+            return findChapterForLine(lineIdx)
+        }
+        if (locator.href.isNotBlank()) {
+            val cleanHref = locator.href.substringBefore('#').trimStart('/')
+            val byHref =
+                manifest.chapters.firstOrNull { ref ->
+                    val refHref = ref.href.substringBefore('#').trimStart('/')
+                    refHref == cleanHref || (cleanHref.isNotEmpty() && refHref.endsWith("/$cleanHref"))
+                }
+            if (byHref != null) return byHref.index
+        }
+        val prog = locator.totalProgression ?: locator.progression
+        if (prog != null && prog >= 0.0) {
+            return findChapterForProgression(prog)
+        }
+        return null
     }
 
     /**
@@ -2082,6 +2141,7 @@ class NativeBookIrSession private constructor(
             cacheDir: File? = null,
             initialLine: Int? = null,
             initialProgression: Double = 0.0,
+            initialChapterIndex: Int? = null,
             requestedLayoutFeatures: Int = IrLayoutFeatures.ALL,
             appliedLayoutFeatures: Int = requestedLayoutFeatures,
         ): NativeIrOpenOutcome =
@@ -2185,6 +2245,13 @@ class NativeBookIrSession private constructor(
 
                     val centerChapter =
                         when {
+                            initialChapterIndex != null && initialChapterIndex >= 0 -> {
+                                manifest.chapters
+                                    .indexOfFirst { it.index == initialChapterIndex }
+                                    .takeIf { it >= 0 }
+                                    ?: initialChapterIndex.takeIf { it in manifest.chapters.indices }
+                                    ?: 0
+                            }
                             initialLine != null && session.isLineConsistentWithProgression(initialLine, initialProgression) ->
                                 session.findChapterForLine(initialLine)
                             initialProgression > 0.0 -> session.findChapterForProgression(initialProgression)
@@ -2331,6 +2398,7 @@ class NativeBookIrSession private constructor(
         private fun convertIrBlock(
             irBlock: IrBlock,
             irBlockIndex: Int,
+            sourceChapterIndex: Int,
             lookup: ChapterLayoutLookup,
             nextBlockIndex: () -> Int,
             nextSlot: () -> Int,
@@ -2340,6 +2408,7 @@ class NativeBookIrSession private constructor(
         ) {
             val typo = lookup.typographyByBlock[irBlockIndex]
             val group = lookup.groupsByBlock[irBlockIndex]
+            val srcId = blockAnchorId(irBlock)
             when (irBlock) {
                 is IrBlock.Heading -> {
                     val (text, spans) = flattenIrInlines(irBlock.inlines)
@@ -2364,6 +2433,9 @@ class NativeBookIrSession private constructor(
                                 spans = spans,
                                 typography = typo,
                                 layoutGroup = group,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2387,6 +2459,9 @@ class NativeBookIrSession private constructor(
                                     align = effectiveAlign,
                                     typography = typo,
                                     layoutGroup = group,
+                                    sourceChapterIndex = sourceChapterIndex,
+                                    sourceBlockIndex = irBlockIndex,
+                                    sourceBlockId = srcId,
                                 )
                         } else {
                             val baseSlot = nextSlot()
@@ -2407,8 +2482,12 @@ class NativeBookIrSession private constructor(
                                         progression = 0.0,
                                         text = text.substring(start, end),
                                         align = effectiveAlign,
+                                        lineOffset = start.takeIf { it > 0 },
                                         typography = typo,
                                         layoutGroup = chunkGroup,
+                                        sourceChapterIndex = sourceChapterIndex,
+                                        sourceBlockIndex = irBlockIndex,
+                                        sourceBlockId = srcId,
                                     )
                                 start = end
                                 chunkIdx++
@@ -2428,6 +2507,9 @@ class NativeBookIrSession private constructor(
                                 spans = spans,
                                 typography = typo,
                                 layoutGroup = group,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2444,6 +2526,9 @@ class NativeBookIrSession private constructor(
                                 spans = spans,
                                 typography = typo,
                                 layoutGroup = group,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2457,6 +2542,9 @@ class NativeBookIrSession private constructor(
                                 language = irBlock.language,
                                 code = irBlock.code,
                                 layoutGroup = group,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2486,6 +2574,9 @@ class NativeBookIrSession private constructor(
                                 heightPx = resolvedH,
                                 sizeHint = lookup.imageSizeByBlock[irBlockIndex],
                                 layoutGroup = group,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2503,6 +2594,9 @@ class NativeBookIrSession private constructor(
                                 richRows = irBlock.toRichTextTableRows(headerRec),
                                 hasExplicitHeader = hasExplicitHeader,
                                 layoutGroup = group,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2526,6 +2620,9 @@ class NativeBookIrSession private constructor(
                                 spans = shiftedSpans,
                                 typography = typo,
                                 layoutGroup = group,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2540,6 +2637,9 @@ class NativeBookIrSession private constructor(
                                 widthPx = irBlock.widthPx,
                                 heightPx = irBlock.heightPx,
                                 alt = irBlock.alt,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2553,6 +2653,9 @@ class NativeBookIrSession private constructor(
                                 format = irBlock.format,
                                 display = irBlock.display,
                                 source = irBlock.source,
+                                sourceChapterIndex = sourceChapterIndex,
+                                sourceBlockIndex = irBlockIndex,
+                                sourceBlockId = srcId,
                             )
                     }
                 }
@@ -2562,6 +2665,9 @@ class NativeBookIrSession private constructor(
                             index = nextBlockIndex(),
                             lineIndex = nextSlot(),
                             progression = 0.0,
+                            sourceChapterIndex = sourceChapterIndex,
+                            sourceBlockIndex = irBlockIndex,
+                            sourceBlockId = srcId,
                         )
                 }
                 IrBlock.PageBreak -> {
@@ -2570,6 +2676,9 @@ class NativeBookIrSession private constructor(
                             index = nextBlockIndex(),
                             lineIndex = nextSlot(),
                             progression = 0.0,
+                            sourceChapterIndex = sourceChapterIndex,
+                            sourceBlockIndex = irBlockIndex,
+                            sourceBlockId = srcId,
                         )
                 }
             }
@@ -2617,6 +2726,7 @@ class NativeBookIrSession private constructor(
                             level = 1,
                             text = chapterTitle,
                             source = HeadingSource.EXPLICIT_MARKDOWN,
+                            sourceChapterIndex = chapter.chapterIndex,
                         )
                 }
 
@@ -2635,6 +2745,7 @@ class NativeBookIrSession private constructor(
                     convertIrBlock(
                         irBlock = irBlock,
                         irBlockIndex = irIdx,
+                        sourceChapterIndex = chapter.chapterIndex,
                         lookup = lookup,
                         nextBlockIndex = { blockIndex++ },
                         nextSlot = { localSlot++ },
@@ -2750,6 +2861,7 @@ class NativeBookIrSession private constructor(
                             level = 1,
                             text = chapterTitle,
                             source = HeadingSource.EXPLICIT_MARKDOWN,
+                            sourceChapterIndex = chapter.chapterIndex,
                         )
                 }
 
@@ -2767,6 +2879,7 @@ class NativeBookIrSession private constructor(
                     convertIrBlock(
                         irBlock = irBlock,
                         irBlockIndex = irIdx,
+                        sourceChapterIndex = chapter.chapterIndex,
                         lookup = lookup,
                         nextBlockIndex = { blockIndex++ },
                         nextSlot = { lineIndex++ },
@@ -2931,6 +3044,337 @@ data class IrFootnotePreview(
     val blocks: List<TextBlock>,
     val targetLineIndex: Int,
 )
+
+enum class AnchorMatchKind {
+    BLOCK_ID,
+    BLOCK_INDEX,
+    QUOTE_CONTEXT,
+}
+
+data class DurableAnchorResolution(
+    val chapterIndex: Int,
+    val blockIndex: Int,
+    val blockId: String,
+    val utf16Offset: Int,
+    val virtualLineIndex: Int,
+    val matchKind: AnchorMatchKind,
+)
+
+internal fun clampUtf16Offset(
+    text: String,
+    rawOffset: Int,
+): Int {
+    if (text.isEmpty()) return 0
+    val clamped = rawOffset.coerceIn(0, text.length)
+    return if (clamped in 1 until text.length &&
+        text[clamped].isLowSurrogate() &&
+        text[clamped - 1].isHighSurrogate()
+    ) {
+        clamped - 1
+    } else {
+        clamped
+    }
+}
+
+internal fun normalizeAnchorText(value: String): String =
+    buildString(value.length) {
+        var lastWasSpace = true
+        for (ch in value) {
+            if (ch.isWhitespace()) {
+                if (!lastWasSpace) {
+                    append(' ')
+                    lastWasSpace = true
+                }
+            } else {
+                append(ch.lowercaseChar())
+                lastWasSpace = false
+            }
+        }
+    }.trim()
+
+internal fun isAnchorSnippetCompatible(
+    blockText: String,
+    utf16Offset: Int,
+    highlightText: String?,
+): Boolean {
+    val normHighlight = highlightText?.let(::normalizeAnchorText).orEmpty()
+    if (normHighlight.isEmpty()) return true
+    val normBlock = normalizeAnchorText(blockText)
+    if (normBlock.isEmpty()) return false
+    val safeOffset = clampUtf16Offset(blockText, utf16Offset)
+    val tail =
+        if (safeOffset in 1 until blockText.length) {
+            normalizeAnchorText(blockText.substring((safeOffset - 24).coerceAtLeast(0)))
+        } else {
+            normBlock
+        }
+    val probeLen = minOf(normHighlight.length, 32)
+    val probe = normHighlight.substring(0, probeLen)
+    if (tail.contains(probe) || normBlock.contains(probe)) return true
+    if (normHighlight.contains(normBlock.take(minOf(normBlock.length, 32)))) return true
+    return characterBigramOverlap(normHighlight, tail) >= ANCHOR_MIN_SIMILARITY ||
+        characterBigramOverlap(normHighlight, normBlock) >= ANCHOR_MIN_SIMILARITY
+}
+
+internal fun scoreQuoteContextMatch(
+    blockText: String,
+    highlightText: String?,
+    textBefore: String?,
+    textAfter: String?,
+): Pair<Int, Int>? {
+    val normHighlight = highlightText?.let(::normalizeAnchorText).orEmpty()
+    if (normHighlight.isEmpty()) return null
+    val normBlock = normalizeAnchorText(blockText)
+    if (normBlock.isEmpty()) return null
+
+    // Prefer exact normalized highlight substring match inside the candidate block.
+    val matchIdx = normBlock.indexOf(normHighlight)
+    val foundIdx: Int
+    var score: Int
+    if (matchIdx >= 0) {
+        foundIdx = matchIdx
+        score = 100
+    } else {
+        val probeLen = minOf(normHighlight.length, 24)
+        if (probeLen < 6) return null
+        val probe = normHighlight.substring(0, probeLen)
+        val prefixIdx = normBlock.indexOf(probe)
+        if (prefixIdx >= 0) {
+            foundIdx = prefixIdx
+            score = 60
+        } else {
+            val overlap = characterBigramOverlap(normHighlight, normBlock)
+            if (overlap < 0.60) return null
+            return (overlap * 50.0).toInt() to 0
+        }
+    }
+
+    val normBefore = textBefore?.let(::normalizeAnchorText).orEmpty()
+    if (normBefore.isNotEmpty()) {
+        val beforeTail = normBefore.takeLast(minOf(normBefore.length, 24))
+        val sliceStart = (foundIdx - beforeTail.length - 8).coerceAtLeast(0)
+        val windowBefore = normBlock.substring(sliceStart, foundIdx)
+        if (windowBefore.contains(beforeTail) || beforeTail.endsWith(windowBefore.takeLast(minOf(windowBefore.length, 12)).ifEmpty { "\u0000" })) {
+            score += 40
+        }
+    }
+
+    val normAfter = textAfter?.let(::normalizeAnchorText).orEmpty()
+    if (normAfter.isNotEmpty()) {
+        val afterHead = normAfter.take(minOf(normAfter.length, 24))
+        val matchEnd = (foundIdx + normHighlight.length).coerceAtMost(normBlock.length)
+        val sliceEnd = (matchEnd + afterHead.length + 8).coerceAtMost(normBlock.length)
+        val windowAfter = normBlock.substring(matchEnd, sliceEnd)
+        if (windowAfter.contains(afterHead) || afterHead.startsWith(windowAfter.take(minOf(windowAfter.length, 12)).ifEmpty { "\u0000" })) {
+            score += 40
+        }
+    }
+
+    val approxRawOffset = mapNormalizedOffsetToRaw(blockText, foundIdx)
+    return score to approxRawOffset
+}
+
+private const val ANCHOR_MIN_SIMILARITY = 0.45
+
+private fun characterBigramOverlap(
+    needle: String,
+    haystack: String,
+): Double {
+    if (needle.length < 2 || haystack.length < 2) {
+        return if (needle.isNotEmpty() && haystack.contains(needle)) 1.0 else 0.0
+    }
+    val needleBigrams = HashSet<Int>(needle.length)
+    for (i in 0 until needle.length - 1) {
+        needleBigrams.add((needle[i].code shl 16) or needle[i + 1].code)
+    }
+    if (needleBigrams.isEmpty()) return 0.0
+    var hits = 0
+    val matched = HashSet<Int>(needleBigrams.size)
+    for (i in 0 until haystack.length - 1) {
+        val bg = (haystack[i].code shl 16) or haystack[i + 1].code
+        if (bg in needleBigrams && matched.add(bg)) {
+            hits++
+        }
+    }
+    return hits.toDouble() / needleBigrams.size.toDouble()
+}
+
+private fun mapNormalizedOffsetToRaw(
+    raw: String,
+    normalizedOffset: Int,
+): Int {
+    if (normalizedOffset <= 0 || raw.isEmpty()) return 0
+    var normPos = 0
+    var lastWasSpace = true
+    for (i in raw.indices) {
+        val ch = raw[i]
+        if (ch.isWhitespace()) {
+            if (!lastWasSpace) {
+                if (normPos >= normalizedOffset) return clampUtf16Offset(raw, i)
+                normPos++
+                lastWasSpace = true
+            }
+        } else {
+            if (normPos >= normalizedOffset) return clampUtf16Offset(raw, i)
+            normPos++
+            lastWasSpace = false
+        }
+    }
+    return raw.length
+}
+
+internal fun resolveAnchorInChapter(
+    chapter: BookIrChapter,
+    locator: LocatorData,
+    hasSynthesizedHeading: Boolean,
+    chapterStartLine: Int,
+    chapterEndLineExclusive: Int,
+): DurableAnchorResolution? {
+    val chapterSpan = (chapterEndLineExclusive - chapterStartLine).coerceAtLeast(1)
+    var slot = if (hasSynthesizedHeading) 1 else 0
+    val slotByBlockIndex = IntArray(chapter.blocks.size)
+    val textByBlockIndex = arrayOfNulls<String>(chapter.blocks.size)
+    val idByBlockIndex = arrayOfNulls<String>(chapter.blocks.size)
+
+    for (i in chapter.blocks.indices) {
+        val block = chapter.blocks[i]
+        slotByBlockIndex[i] = slot
+        textByBlockIndex[i] = extractIrBlockSourceText(block)
+        idByBlockIndex[i] = extractIrBlockAnchorId(block)
+        if (isVisibleIrBlock(block)) {
+            slot++
+        }
+    }
+    val totalSlots = slot.coerceAtLeast(1)
+
+    fun toVirtualLine(localSlot: Int): Int =
+        (chapterStartLine + ((localSlot.toLong() * chapterSpan) / totalSlots).toInt())
+            .coerceIn(chapterStartLine, (chapterEndLineExclusive - 1).coerceAtLeast(chapterStartLine))
+
+    val rawOffset = locator.utf16Offset ?: locator.position ?: 0
+    val targetBlockId = locator.blockId?.takeIf { it.isNotBlank() }
+
+    // Priority 1: chapterIndex + blockId + utf16Offset (with snippet verification).
+    if (targetBlockId != null) {
+        val matchedIdx = idByBlockIndex.indexOfFirst { it == targetBlockId }
+        if (matchedIdx >= 0) {
+            val text = textByBlockIndex[matchedIdx].orEmpty()
+            if (isAnchorSnippetCompatible(text, rawOffset, locator.highlightText)) {
+                return DurableAnchorResolution(
+                    chapterIndex = chapter.chapterIndex,
+                    blockIndex = matchedIdx,
+                    blockId = targetBlockId,
+                    utf16Offset = clampUtf16Offset(text, rawOffset),
+                    virtualLineIndex = toVirtualLine(slotByBlockIndex[matchedIdx]),
+                    matchKind = AnchorMatchKind.BLOCK_ID,
+                )
+            }
+        }
+    }
+
+    // Priority 2: chapterIndex + blockIndex + utf16Offset (with snippet verification).
+    val targetBlockIndex = locator.blockIndex
+    if (targetBlockIndex != null && targetBlockIndex in chapter.blocks.indices) {
+        val text = textByBlockIndex[targetBlockIndex].orEmpty()
+        if (isAnchorSnippetCompatible(text, rawOffset, locator.highlightText)) {
+            return DurableAnchorResolution(
+                chapterIndex = chapter.chapterIndex,
+                blockIndex = targetBlockIndex,
+                blockId = idByBlockIndex[targetBlockIndex].orEmpty(),
+                utf16Offset = clampUtf16Offset(text, rawOffset),
+                virtualLineIndex = toVirtualLine(slotByBlockIndex[targetBlockIndex]),
+                matchKind = AnchorMatchKind.BLOCK_INDEX,
+            )
+        }
+    }
+
+    // Priority 3: quote-context fallback inside the same chapter (handles parser renumbering).
+    var bestIdx = -1
+    var bestScore = 0
+    var bestOffset = 0
+    for (i in chapter.blocks.indices) {
+        val text = textByBlockIndex[i].orEmpty()
+        if (text.isEmpty()) continue
+        val scored =
+            scoreQuoteContextMatch(
+                blockText = text,
+                highlightText = locator.highlightText,
+                textBefore = locator.textBefore,
+                textAfter = locator.textAfter,
+            ) ?: continue
+        val (score, offset) = scored
+        val better =
+            score > bestScore ||
+                (
+                    score == bestScore &&
+                        bestIdx >= 0 &&
+                        targetBlockIndex != null &&
+                        kotlin.math.abs(i - targetBlockIndex) < kotlin.math.abs(bestIdx - targetBlockIndex)
+                )
+        if (better) {
+            bestIdx = i
+            bestScore = score
+            bestOffset = offset
+        }
+    }
+    if (bestIdx >= 0 && bestScore >= 50) {
+        return DurableAnchorResolution(
+            chapterIndex = chapter.chapterIndex,
+            blockIndex = bestIdx,
+            blockId = idByBlockIndex[bestIdx].orEmpty(),
+            utf16Offset = bestOffset,
+            virtualLineIndex = toVirtualLine(slotByBlockIndex[bestIdx]),
+            matchKind = AnchorMatchKind.QUOTE_CONTEXT,
+        )
+    }
+
+    return null
+}
+
+private fun extractIrBlockAnchorId(block: IrBlock): String =
+    when (block) {
+        is IrBlock.Heading -> block.id
+        is IrBlock.Paragraph -> block.id
+        is IrBlock.BlockQuote -> block.id
+        is IrBlock.ListItem -> block.id
+        is IrBlock.CodeBlock -> block.id
+        is IrBlock.Image -> block.id
+        is IrBlock.Table -> block.id
+        is IrBlock.Svg -> block.id
+        is IrBlock.Math -> block.id
+        is IrBlock.Footnote -> block.id
+        IrBlock.ThematicBreak, IrBlock.PageBreak -> ""
+    }
+
+private fun extractIrBlockSourceText(block: IrBlock): String =
+    when (block) {
+        is IrBlock.Heading -> flattenIrInlines(block.inlines).first.trim()
+        is IrBlock.Paragraph -> flattenIrInlines(block.inlines).first
+        is IrBlock.BlockQuote -> flattenIrInlines(block.inlines).first
+        is IrBlock.ListItem -> flattenIrInlines(block.inlines).first
+        is IrBlock.Footnote -> flattenIrInlines(block.inlines).first
+        is IrBlock.CodeBlock -> block.code
+        is IrBlock.Image -> block.caption.ifBlank { block.alt }
+        is IrBlock.Table -> block.plainRows.joinToString("\n") { it.joinToString(" | ") }
+        is IrBlock.Svg -> block.alt
+        is IrBlock.Math -> block.source
+        IrBlock.ThematicBreak, IrBlock.PageBreak -> ""
+    }
+
+private fun isVisibleIrBlock(block: IrBlock): Boolean =
+    when (block) {
+        is IrBlock.Heading -> flattenIrInlines(block.inlines).first.isNotBlank()
+        is IrBlock.Paragraph -> flattenIrInlines(block.inlines).first.isNotBlank()
+        is IrBlock.BlockQuote -> flattenIrInlines(block.inlines).first.isNotBlank()
+        is IrBlock.ListItem -> flattenIrInlines(block.inlines).first.isNotBlank()
+        is IrBlock.Footnote -> flattenIrInlines(block.inlines).first.isNotBlank()
+        is IrBlock.CodeBlock -> block.code.isNotBlank()
+        is IrBlock.Table -> block.rows.isNotEmpty()
+        is IrBlock.Image -> block.resourcePath.isNotBlank()
+        is IrBlock.Svg -> block.svgXml.isNotBlank()
+        is IrBlock.Math -> block.source.isNotBlank()
+        IrBlock.ThematicBreak, IrBlock.PageBreak -> true
+    }
 
 private fun IrBlock.Table.toRichTextTableRows(headerRec: IrTableHeaderRecord?): List<List<TextTableCell>> {
     val cellHeaderMap =

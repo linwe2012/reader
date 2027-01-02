@@ -60,8 +60,24 @@ data class LocatorData(
     val textBefore: String? = null,
     val textAfter: String? = null,
     val rawJson: String? = null,
+    val chapterIndex: Int? = null,
+    val blockId: String? = null,
+    val blockIndex: Int? = null,
+    val utf16Offset: Int? = null,
+    val anchorVersion: Int? = null,
 ) {
     fun toJson(): String = rawJson?.takeIf { it.isNotBlank() } ?: LocatorCodec.encode(this)
+
+    /** True when this locator carries a durable IR source-block address. */
+    val hasDurableAnchor: Boolean
+        get() =
+            chapterIndex != null &&
+                chapterIndex >= 0 &&
+                (!blockId.isNullOrBlank() || (blockIndex != null && blockIndex >= 0))
+
+    companion object {
+        const val CURRENT_ANCHOR_VERSION = 1
+    }
 }
 
 /** Saved bookmark anchored to a Readium locator JSON payload. */
@@ -113,9 +129,15 @@ object LocatorCodec {
     private val progressionRegex = Regex("\"progression\"\\s*:\\s*$JSON_NUMBER")
     private val totalProgressionRegex = Regex("\"totalProgression\"\\s*:\\s*$JSON_NUMBER")
     private val positionRegex = Regex("\"position\"\\s*:\\s*(\\d+)")
+    private val chapterIndexRegex = Regex("\"chapterIndex\"\\s*:\\s*(\\d+)")
+    private val blockIdRegex = Regex("\"blockId\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+    private val blockIndexRegex = Regex("\"blockIndex\"\\s*:\\s*(\\d+)")
+    private val utf16OffsetRegex = Regex("\"utf16Offset\"\\s*:\\s*(\\d+)")
+    private val anchorVersionRegex = Regex("\"anchorVersion\"\\s*:\\s*(\\d+)")
     private val highlightRegex = Regex("\"highlight\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
     private val beforeRegex = Regex("\"before\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
     private val afterRegex = Regex("\"after\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+    private val locationsKeyRegex = Regex("\"locations\"\\s*:\\s*\\{")
 
     fun encode(locator: LocatorData): String {
         val fields = mutableListOf<String>()
@@ -127,6 +149,11 @@ object LocatorCodec {
         locator.progression?.let { locFields += "\"progression\":$it" }
         locator.totalProgression?.let { locFields += "\"totalProgression\":$it" }
         locator.position?.let { locFields += "\"position\":$it" }
+        locator.chapterIndex?.let { locFields += "\"chapterIndex\":$it" }
+        locator.blockId?.takeIf { it.isNotBlank() }?.let { locFields += "\"blockId\":\"${escapeJson(it)}\"" }
+        locator.blockIndex?.let { locFields += "\"blockIndex\":$it" }
+        locator.utf16Offset?.let { locFields += "\"utf16Offset\":$it" }
+        locator.anchorVersion?.let { locFields += "\"anchorVersion\":$it" }
         if (locFields.isNotEmpty()) {
             fields += "\"locations\":{${locFields.joinToString(",")}}"
         }
@@ -161,21 +188,53 @@ object LocatorCodec {
                 ?.groupValues
                 ?.get(1)
                 ?.let(::unescapeJson)
+        val locationsJson = extractLocationsObject(json) ?: json
         val progression =
             progressionRegex
-                .find(json)
+                .find(locationsJson)
                 ?.groupValues
                 ?.get(1)
                 ?.toDoubleOrNull()
         val totalProgression =
             totalProgressionRegex
-                .find(json)
+                .find(locationsJson)
                 ?.groupValues
                 ?.get(1)
                 ?.toDoubleOrNull()
         val position =
             positionRegex
-                .find(json)
+                .find(locationsJson)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+        val chapterIndex =
+            chapterIndexRegex
+                .find(locationsJson)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+        val blockId =
+            blockIdRegex
+                .find(locationsJson)
+                ?.groupValues
+                ?.get(1)
+                ?.let(::unescapeJson)
+                ?.takeIf { it.isNotBlank() }
+        val blockIndex =
+            blockIndexRegex
+                .find(locationsJson)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+        val utf16Offset =
+            utf16OffsetRegex
+                .find(locationsJson)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+        val anchorVersion =
+            anchorVersionRegex
+                .find(locationsJson)
                 ?.groupValues
                 ?.get(1)
                 ?.toIntOrNull()
@@ -208,7 +267,74 @@ object LocatorCodec {
             textBefore = before,
             textAfter = after,
             rawJson = json,
+            chapterIndex = chapterIndex,
+            blockId = blockId,
+            blockIndex = blockIndex,
+            utf16Offset = utf16Offset,
+            anchorVersion = anchorVersion,
         )
+    }
+
+    private fun extractLocationsObject(json: String): String? {
+        var searchFrom = 0
+        while (searchFrom < json.length) {
+            val match = locationsKeyRegex.find(json, searchFrom) ?: return null
+            val openBraceIdx = match.range.last
+            if (!isInsideJsonString(json, match.range.first)) {
+                var depth = 0
+                var inString = false
+                var escaped = false
+                for (i in openBraceIdx until json.length) {
+                    val ch = json[i]
+                    if (inString) {
+                        if (escaped) {
+                            escaped = false
+                        } else if (ch == '\\') {
+                            escaped = true
+                        } else if (ch == '"') {
+                            inString = false
+                        }
+                    } else {
+                        when (ch) {
+                            '"' -> inString = true
+                            '{' -> depth++
+                            '}' -> {
+                                depth--
+                                if (depth == 0) {
+                                    return json.substring(openBraceIdx, i + 1)
+                                }
+                            }
+                        }
+                    }
+                }
+                return null
+            }
+            searchFrom = openBraceIdx + 1
+        }
+        return null
+    }
+
+    private fun isInsideJsonString(
+        json: String,
+        targetIndex: Int,
+    ): Boolean {
+        var inString = false
+        var escaped = false
+        for (i in 0 until targetIndex) {
+            val ch = json[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else if (ch == '"') {
+                inString = true
+            }
+        }
+        return inString
     }
 
     internal fun escapeJson(value: String): String =

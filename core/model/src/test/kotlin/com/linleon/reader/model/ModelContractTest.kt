@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,6 +76,89 @@ class ModelContractTest {
         assertEquals(original.highlightText, decoded.highlightText)
         assertEquals(original.textBefore, decoded.textBefore)
         assertEquals(original.textAfter, decoded.textAfter)
+    }
+
+    @Test
+    fun locatorCodecRoundTripsDurableAnchorFields() {
+        val original =
+            LocatorData(
+                href = "line:420",
+                type = BookFormat.EPUB.mimeType,
+                title = "Chapter 3",
+                progression = 0.35,
+                totalProgression = 0.18,
+                position = 64,
+                highlightText = "The fog lifted slowly",
+                textBefore = "At dawn, ",
+                textAfter = " over the bay.",
+                chapterIndex = 2,
+                blockId = "sec\"3\\p-14",
+                blockIndex = 14,
+                utf16Offset = 128,
+                anchorVersion = LocatorData.CURRENT_ANCHOR_VERSION,
+            )
+        assertTrue(original.hasDurableAnchor)
+        val encoded = LocatorCodec.encode(original)
+        assertTrue(encoded.contains("\"locations\":{"))
+        assertTrue(encoded.contains("\"chapterIndex\":2"))
+        assertTrue(encoded.contains("\"blockIndex\":14"))
+        assertTrue(encoded.contains("\"utf16Offset\":128"))
+        assertTrue(encoded.contains("\"anchorVersion\":1"))
+
+        val decoded = LocatorCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(original.chapterIndex, decoded!!.chapterIndex)
+        assertEquals(original.blockId, decoded.blockId)
+        assertEquals(original.blockIndex, decoded.blockIndex)
+        assertEquals(original.utf16Offset, decoded.utf16Offset)
+        assertEquals(original.anchorVersion, decoded.anchorVersion)
+        assertEquals(original.position, decoded.position)
+        assertEquals(original.highlightText, decoded.highlightText)
+        assertEquals(original.textBefore, decoded.textBefore)
+        assertEquals(original.textAfter, decoded.textAfter)
+        assertTrue(decoded.hasDurableAnchor)
+    }
+
+    @Test
+    fun locatorCodecDecodesLegacyJsonWithoutDurableAnchorFields() {
+        val legacyJson =
+            """{"href":"line:88","type":"application/epub+zip","title":"Ch 1","locations":{"progression":0.5,"totalProgression":0.25,"position":12},"text":{"highlight":"Old bookmark"}}"""
+        val decoded = LocatorCodec.decode(legacyJson)
+        assertNotNull(decoded)
+        assertEquals("line:88", decoded!!.href)
+        assertEquals(0.5, decoded.progression!!, 1e-9)
+        assertEquals(0.25, decoded.totalProgression!!, 1e-9)
+        assertEquals(12, decoded.position)
+        assertEquals("Old bookmark", decoded.highlightText)
+        assertNull(decoded.chapterIndex)
+        assertNull(decoded.blockId)
+        assertNull(decoded.blockIndex)
+        assertNull(decoded.utf16Offset)
+        assertNull(decoded.anchorVersion)
+        assertFalse(decoded.hasDurableAnchor)
+    }
+
+    @Test
+    fun locatorCodecIgnoresAnchorLikeTokensInsideHighlightText() {
+        val encoded =
+            LocatorCodec.encode(
+                LocatorData(
+                    href = "line:10",
+                    type = BookFormat.EPUB.mimeType,
+                    highlightText = """example "locations":{"chapterIndex":99,"blockId":"fake","blockIndex":77}""",
+                    chapterIndex = 1,
+                    blockId = "real-p2",
+                    blockIndex = 2,
+                    utf16Offset = 5,
+                    anchorVersion = LocatorData.CURRENT_ANCHOR_VERSION,
+                ),
+            )
+        val decoded = LocatorCodec.decode(encoded)
+        assertNotNull(decoded)
+        assertEquals(1, decoded!!.chapterIndex)
+        assertEquals("real-p2", decoded.blockId)
+        assertEquals(2, decoded.blockIndex)
+        assertEquals(5, decoded.utf16Offset)
     }
 
     @Test
