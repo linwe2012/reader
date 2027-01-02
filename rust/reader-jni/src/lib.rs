@@ -1113,11 +1113,7 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
             return 0;
         }
     };
-    let bytes = match std::fs::read(&path_str) {
-        Ok(b) => b,
-        Err(_) => return 0,
-    };
-    let decoded = match BookSearchIndex::decode_binary(&bytes) {
+    let decoded = match BookSearchIndex::load_from_file(&PathBuf::from(&path_str)) {
         Ok(idx) => idx,
         Err(e) => {
             set_last_error(e);
