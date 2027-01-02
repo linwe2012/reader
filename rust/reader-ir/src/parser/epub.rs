@@ -936,6 +936,7 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
     let mut title = String::new();
     let mut author = String::new();
     let mut language = String::new();
+    let mut package_lang = String::new();
     let mut unique_id_attr: Option<String> = None;
     let mut unique_identifier = String::new();
     let mut first_identifier = String::new();
@@ -966,6 +967,13 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
                                     let trimmed = v.trim();
                                     if !trimmed.is_empty() {
                                         unique_id_attr = Some(trimmed.to_string());
+                                    }
+                                }
+                            } else if k == "lang" && package_lang.is_empty() {
+                                if let Ok(v) = attr.unescape_value() {
+                                    let trimmed = v.trim();
+                                    if !trimmed.is_empty() {
+                                        package_lang = trimmed.to_string();
                                     }
                                 }
                             }
@@ -1139,6 +1147,10 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
             _ => {}
         }
         buf.clear();
+    }
+
+    if language.is_empty() && !package_lang.is_empty() {
+        language = package_lang;
     }
 
     if writing_direction == WritingDirection::Inherit {

@@ -32,6 +32,90 @@ pub mod render;
 #[cfg(feature = "search")]
 pub mod search;
 
+/// Read-only view over a local file's contents.
+///
+/// When the `mmap` feature is enabled (default), non-empty regular files are mapped
+/// directly via `memmap2::Mmap` to avoid full-file heap copies (e.g. 100+ MB AZW3 books
+/// or large `RBSX`/`RBPC` sidecars). Empty files or failed mappings fall back seamlessly
+/// to `std::io::Read`.
+#[cfg(any(feature = "mobi", feature = "search", feature = "render"))]
+pub(crate) enum FileBytes {
+    #[cfg(feature = "mmap")]
+    Mapped(memmap2::Mmap),
+    Owned(Vec<u8>),
+}
+
+#[cfg(any(feature = "mobi", feature = "search", feature = "render"))]
+impl std::ops::Deref for FileBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            #[cfg(feature = "mmap")]
+            Self::Mapped(m) => m.as_ref(),
+            Self::Owned(v) => v.as_slice(),
+        }
+    }
+}
+
+#[cfg(any(feature = "mobi", feature = "search", feature = "render"))]
+impl FileBytes {
+    pub(crate) fn open_with_cap(
+        path: &std::path::Path,
+        max_bytes: Option<u64>,
+    ) -> Result<Self, std::io::Error> {
+        use std::io::Read;
+
+        let file = std::fs::File::open(path)?;
+        let meta = file.metadata()?;
+        if let Some(cap) = max_bytes {
+            if meta.len() > cap {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "file size {} exceeds maximum allowed {} bytes",
+                        meta.len(),
+                        cap
+                    ),
+                ));
+            }
+        }
+        #[cfg(feature = "mmap")]
+        if meta.is_file() && meta.len() > 0 {
+            // SAFETY: Caller only reads an immutable slice during synchronous parsing/decoding.
+            // On any failure (empty file, unsupported FS, permission error), fall back to reading.
+            if let Ok(mmap) = unsafe { memmap2::MmapOptions::new().map(&file) } {
+                return Ok(Self::Mapped(mmap));
+            }
+        }
+        let mut buf = Vec::with_capacity(meta.len().min(1024 * 1024) as usize);
+        if let Some(cap) = max_bytes {
+            file.take(cap.saturating_add(1)).read_to_end(&mut buf)?;
+            if buf.len() as u64 > cap {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "file grew beyond maximum allowed {} bytes while reading",
+                        cap
+                    ),
+                ));
+            }
+        } else {
+            std::io::BufReader::new(file).read_to_end(&mut buf)?;
+        }
+        Ok(Self::Owned(buf))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_mapped(&self) -> bool {
+        match self {
+            #[cfg(feature = "mmap")]
+            Self::Mapped(_) => true,
+            Self::Owned(_) => false,
+        }
+    }
+}
+
 /// Format recognized by the Rust parser engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

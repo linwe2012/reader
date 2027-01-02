@@ -736,6 +736,23 @@ fn parse_dir_attr(val: Option<&String>) -> Option<WritingDirection> {
     }
 }
 
+fn parse_lang_rtl_direction(attrs: &HashMap<String, String>) -> Option<WritingDirection> {
+    let lang = attrs
+        .get("xml:lang")
+        .or_else(|| attrs.get("lang"))?
+        .trim();
+    let primary = lang
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(primary.as_str(), "ar" | "he" | "iw" | "fa" | "ur" | "ps" | "yi") {
+        Some(WritingDirection::Rtl)
+    } else {
+        None
+    }
+}
+
 fn parse_align_attr(val: Option<&String>) -> Option<TextAlign> {
     match val?.trim().to_ascii_lowercase().as_str() {
         "center" => Some(TextAlign::Center),
@@ -1116,7 +1133,10 @@ fn resolve_link(
             None => (raw_href, String::new()),
         };
         let resolved = resolve_relative_path(chapter_href, file_part);
-        if let Some(&target_ch) = href_map.get(&resolved) {
+        if let Some(&target_ch) = href_map
+            .get(&resolved)
+            .or_else(|| href_map.get(&percent_decode_path(&resolved)))
+        {
             if looks_like_footnote_target(&resolved, &anchor_id) {
                 is_footnote = true;
             }
@@ -2338,6 +2358,14 @@ pub fn parse_html_to_chapter_with_layout(
             if let Some(attr_dir) = parse_dir_attr(attrs.get("dir")) {
                 el_style.direction = attr_dir;
                 el_style.direction_explicit = true;
+            } else if !el_style.direction_explicit
+                && el_style.direction == WritingDirection::Inherit
+            {
+                // Infer RTL direction from `xml:lang` / `lang` when neither `dir` nor CSS specifies it
+                if let Some(lang_dir) = parse_lang_rtl_direction(&attrs) {
+                    el_style.direction = lang_dir;
+                    el_style.direction_explicit = true;
+                }
             }
             // Honor legacy HTML `<font color="...">` attribute when CSS did not override color
             if tag_name == "font" && el_style.color_argb == parent_style.color_argb {

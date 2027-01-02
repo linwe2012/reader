@@ -22,6 +22,8 @@ pub const PAGE_CACHE_VERSION: u16 = 1;
 pub const HEADER_LEN: usize = 28;
 pub const TRAILER_LEN: usize = 4;
 pub const MAX_CHAPTER_COUNT: usize = 1_000_000;
+/// Maximum raw byte size allowed when loading an `RBPC` page-count cache file (16 MiB).
+pub const MAX_RBPC_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Cached per-chapter page counts bound to a specific layout configuration signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +106,14 @@ pub fn encode_page_count_cache(cache: &PageCountCache) -> Vec<u8> {
     let crc = crc32_ieee(&out);
     out.extend_from_slice(&crc.to_le_bytes());
     out
+}
+
+/// Loads and checksum-validates an `RBPC` v1 sidecar file from disk (using memory-mapping
+/// when the `mmap` feature is enabled, with automatic fallback to `std::io::Read`).
+pub fn load_page_count_cache_from_file(path: &std::path::Path) -> Result<PageCountCache, String> {
+    let bytes = crate::FileBytes::open_with_cap(path, Some(MAX_RBPC_FILE_BYTES))
+        .map_err(|e| format!("Failed to read RBPC cache: {e}"))?;
+    decode_page_count_cache(&bytes)
 }
 
 /// Decodes and checksum-validates an `RBPC` v1 byte slice. Never panics on corrupt input.
@@ -366,5 +376,35 @@ mod tests {
         };
         let bytes = encode_page_count_cache(&bad_total);
         assert!(decode_page_count_cache(&bytes).is_err());
+    }
+
+    #[test]
+    fn load_from_file_via_mmap_and_errors() {
+        let sig = compute_layout_signature(
+            1080, 1920, 40.0, 50.0, 40.0, 50.0, 36.0, 1.5, 12.0, 1.3, true, true, false,
+        );
+        let cache = PageCountCache::new(sig, vec![3, 14, 15, 92]);
+        let bytes = encode_page_count_cache(&cache);
+
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let path = dir.join(format!("reader_ir_rbpc_mmap_{pid}.rbpc"));
+        let empty_path = dir.join(format!("reader_ir_rbpc_empty_{pid}.rbpc"));
+        let missing_path = dir.join(format!("reader_ir_rbpc_missing_{pid}.rbpc"));
+
+        std::fs::write(&path, &bytes).unwrap();
+        std::fs::write(&empty_path, b"").unwrap();
+        let _ = std::fs::remove_file(&missing_path);
+
+        let view = crate::FileBytes::open_with_cap(&path, Some(MAX_RBPC_FILE_BYTES)).unwrap();
+        assert_eq!(view.is_mapped(), cfg!(feature = "mmap"));
+        drop(view);
+
+        assert_eq!(load_page_count_cache_from_file(&path).unwrap(), cache);
+        assert!(load_page_count_cache_from_file(&empty_path).is_err());
+        assert!(load_page_count_cache_from_file(&missing_path).is_err());
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&empty_path);
     }
 }

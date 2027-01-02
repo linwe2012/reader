@@ -573,3 +573,363 @@ fn epub_chapter_size_guard_rejects_oversized_entry() {
     let _ = std::fs::remove_file(&path);
     assert!(book.load_chapter(0).is_err());
 }
+
+#[test]
+fn epub3_absent_nav_falls_back_to_ncx() {
+    let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>NCX Fallback Book</dc:title>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="ch1"/>
+    <itemref idref="ch2"/>
+  </spine>
+</package>"#;
+
+    let ncx = br#"<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <navMap>
+    <navPoint id="np1" playOrder="1">
+      <navLabel><text>Opening</text></navLabel>
+      <content src="ch1.xhtml"/>
+      <navPoint id="np2" playOrder="2">
+        <navLabel><text>Details</text></navLabel>
+        <content src="ch2.xhtml#sec2"/>
+      </navPoint>
+    </navPoint>
+  </navMap>
+</ncx>"#;
+
+    let path = build_epub(
+        "ncx_fallback",
+        &[
+            ("META-INF/container.xml", CONTAINER_XML),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/toc.ncx", ncx),
+            ("OEBPS/ch1.xhtml", b"<html><body><p>One</p></body></html>"),
+            ("OEBPS/ch2.xhtml", b"<html><body><p id='sec2'>Two</p></body></html>"),
+        ],
+    );
+    let book = EpubBook::open(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(book.manifest.toc.len(), 2);
+    assert_eq!(book.manifest.toc[0].title, "Opening");
+    assert_eq!(book.manifest.toc[0].chapter_index, 0);
+    assert_eq!(book.manifest.toc[0].level, 0);
+    assert_eq!(book.manifest.toc[1].title, "Details");
+    assert_eq!(book.manifest.toc[1].chapter_index, 1);
+    assert_eq!(book.manifest.toc[1].anchor_id, "sec2");
+    assert_eq!(book.manifest.toc[1].level, 1);
+}
+
+#[test]
+fn epub3_broken_malformed_nav_falls_back_cleanly() {
+    let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Broken Nav Book</dc:title>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="ch1"/>
+    <itemref idref="ch2"/>
+  </spine>
+</package>"#;
+
+    let ncx = br#"<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <navMap>
+    <navPoint id="np1" playOrder="1">
+      <navLabel><text>NCX Chapter 1</text></navLabel>
+      <content src="ch1.xhtml"/>
+    </navPoint>
+    <navPoint id="np2" playOrder="2">
+      <navLabel><text>NCX Chapter 2</text></navLabel>
+      <content src="ch2.xhtml"/>
+    </navPoint>
+  </navMap>
+</ncx>"#;
+
+    // Case A: mismatched/unclosed XML inside nav before any link closes -> falls back to NCX
+    let broken_nav = br#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<body><nav epub:type="toc"><ol><li><a href="ch1.xhtml">Unclosed<br>broken</div>"#;
+
+    let path_a = build_epub(
+        "broken_nav_ncx",
+        &[
+            ("META-INF/container.xml", CONTAINER_XML),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/nav.xhtml", broken_nav),
+            ("OEBPS/toc.ncx", ncx),
+            ("OEBPS/ch1.xhtml", b"<html><body><h1>Ch 1</h1><p>A</p></body></html>"),
+            ("OEBPS/ch2.xhtml", b"<html><body><h1>Ch 2</h1><p>B</p></body></html>"),
+        ],
+    );
+    let book_a = EpubBook::open(&path_a).unwrap();
+    let _ = std::fs::remove_file(&path_a);
+
+    assert_eq!(book_a.manifest.toc.len(), 2);
+    assert_eq!(book_a.manifest.toc[0].title, "NCX Chapter 1");
+    assert_eq!(book_a.manifest.toc[1].title, "NCX Chapter 2");
+
+    // Case B: completely truncated binary garbage nav.xhtml without panicking
+    let path_b = build_epub(
+        "garbage_nav",
+        &[
+            ("META-INF/container.xml", CONTAINER_XML),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/nav.xhtml", b"<<<not xml at all\x00\xff"),
+            ("OEBPS/toc.ncx", ncx),
+            ("OEBPS/ch1.xhtml", b"<html><body><p>A</p></body></html>"),
+            ("OEBPS/ch2.xhtml", b"<html><body><p>B</p></body></html>"),
+        ],
+    );
+    let book_b = EpubBook::open(&path_b).unwrap();
+    let _ = std::fs::remove_file(&path_b);
+    assert_eq!(book_b.manifest.toc.len(), 2);
+    assert_eq!(book_b.manifest.toc[0].title, "NCX Chapter 1");
+}
+
+#[test]
+fn epub3_percent_encoded_utf8_chapter_and_image_hrefs() {
+    let opf = r#"<?xml version="1.0" encoding="UTF-8"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>UTF-8 Hrefs</dc:title>
+    <dc:language>ja</dc:language>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="ch%201%20%E6%97%A5%E6%9C%AC%E8%AA%9E.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="ch 2 日本語.xhtml" media-type="application/xhtml+xml"/>
+    <item id="img" href="images/fig%20%E5%9B%B3.png" media-type="image/png"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch1"/>
+    <itemref idref="ch2"/>
+  </spine>
+</package>"#.as_bytes();
+
+    let nav = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<body><nav epub:type="toc"><ol>
+  <li><a href="ch%201%20%E6%97%A5%E6%9C%AC%E8%AA%9E.xhtml">第一章</a></li>
+  <li><a href="ch%202%20%E6%97%A5%E6%9C%AC%E8%AA%9E.xhtml#s2">第二章</a></li>
+</ol></nav></body></html>"#.as_bytes();
+
+    let ch1 = br#"<html><body>
+  <p>Hello <a href="ch%202%20%E6%97%A5%E6%9C%AC%E8%AA%9E.xhtml#s2">Jump to Ch2</a></p>
+  <img src="images/fig%20%E5%9B%B3.png" alt="Figure"/>
+</body></html>"#;
+    let ch2 = b"<html><body><p id='s2'>Second chapter body.</p></body></html>";
+    let fake_png: &[u8] = b"\x89PNG\r\n\x1a\nFAKEPNG";
+
+    let path = build_epub(
+        "utf8_hrefs",
+        &[
+            ("META-INF/container.xml", CONTAINER_XML),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/nav.xhtml", nav),
+            ("OEBPS/ch 1 日本語.xhtml", ch1),
+            ("OEBPS/ch 2 日本語.xhtml", ch2),
+            ("OEBPS/images/fig 図.png", fake_png),
+        ],
+    );
+
+    let mut book = EpubBook::open(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(book.manifest.fallback_reason, FallbackReason::None);
+    assert_eq!(book.manifest.chapters.len(), 2);
+    assert_eq!(book.manifest.toc.len(), 2);
+    assert_eq!(book.manifest.toc[0].chapter_index, 0);
+    assert_eq!(book.manifest.toc[1].chapter_index, 1);
+    assert_eq!(book.manifest.toc[1].anchor_id, "s2");
+
+    let c1 = book.load_chapter(0).unwrap();
+    let has_internal_link = c1.blocks.iter().any(|b| match b {
+        Block::Paragraph { inlines, .. } => inlines.iter().any(|inl| {
+            matches!(
+                inl,
+                Inline::InternalLink { chapter_index: 1, anchor_id, .. } if anchor_id == "s2"
+            )
+        }),
+        _ => false,
+    });
+    assert!(
+        has_internal_link,
+        "Expected percent-encoded cross-chapter link to resolve to chapter 1#s2: {:?}",
+        c1.blocks
+    );
+
+    let img_path = c1
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Image { resource_path, .. } => Some(resource_path.clone()),
+            _ => None,
+        })
+        .expect("Expected image block in chapter 1");
+    assert_eq!(book.load_resource(&img_path).unwrap(), fake_png);
+}
+
+#[test]
+fn epub3_spine_linear_no_is_skipped_without_panic() {
+    let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Non-Linear Spine</dc:title>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="aux" href="aux.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch1" linear="yes"/>
+    <itemref idref="aux" linear="no"/>
+    <itemref idref="ch2"/>
+  </spine>
+</package>"#;
+
+    let path = build_epub(
+        "linear_no",
+        &[
+            ("META-INF/container.xml", CONTAINER_XML),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/ch1.xhtml", b"<html><body><p>First linear</p></body></html>"),
+            ("OEBPS/aux.xhtml", b"<html><body><p>Auxiliary note</p></body></html>"),
+            ("OEBPS/ch2.xhtml", b"<html><body><p>Second linear</p></body></html>"),
+        ],
+    );
+
+    let mut book = EpubBook::open(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    assert_eq!(book.manifest.fallback_reason, FallbackReason::None);
+    assert_eq!(book.manifest.chapters.len(), 2);
+    assert_eq!(book.manifest.chapters[0].href, "OEBPS/ch1.xhtml");
+    assert_eq!(book.manifest.chapters[1].href, "OEBPS/ch2.xhtml");
+    assert!(!book.load_chapter(0).unwrap().blocks.is_empty());
+    assert!(!book.load_chapter(1).unwrap().blocks.is_empty());
+    assert!(book.load_chapter(2).is_err());
+}
+
+#[test]
+fn epub3_multi_stylesheet_import_cascade_inline_override_and_xml_lang() {
+    let opf = br#"<?xml version="1.0" encoding="UTF-8"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf" xml:lang="ar">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Cascade and xml:lang</dc:title>
+  </metadata>
+  <manifest>
+    <item id="base_css" href="css/base.css" media-type="text/css"/>
+    <item id="main_css" href="css/main.css" media-type="text/css"/>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch1"/>
+  </spine>
+</package>"#;
+
+    let base_css = b"p { color: #111111; }";
+    let main_css = br#"
+@import "base.css";
+p { color: #224466; }
+p.local-style { color: #335577; }
+p.inline-win { color: #446688; }
+"#;
+    let ch1 = r#"<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+<head>
+  <link rel="stylesheet" href="../css/main.css"/>
+  <style>p.local-style { color: #008844; }</style>
+</head>
+<body>
+  <p id="from-main">From main.css overriding @import</p>
+  <p id="from-style" class="local-style">From chapter style tag</p>
+  <p id="from-inline" class="inline-win" style="color: #cc0000;">Inline wins</p>
+  <p id="ar-para" xml:lang="ar">مرحبا</p>
+</body>
+</html>"#;
+
+    let path = build_epub(
+        "cascade_xmllang",
+        &[
+            ("META-INF/container.xml", CONTAINER_XML),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/css/base.css", base_css),
+            ("OEBPS/css/main.css", main_css),
+            ("OEBPS/text/ch1.xhtml", ch1.as_bytes()),
+        ],
+    );
+
+    let mut book = EpubBook::open(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    // OPF <package xml:lang="ar"> fallback sets manifest language & RTL direction
+    assert_eq!(book.manifest.language, "ar");
+    assert_eq!(book.manifest.writing_direction, WritingDirection::Rtl);
+
+    let ch = book.load_chapter(0).unwrap();
+    let para_color = |target_id: &str| -> u32 {
+        ch.blocks
+            .iter()
+            .find_map(|b| match b {
+                Block::Paragraph { id, inlines, .. } if id == target_id => inlines.iter().find_map(|i| match i {
+                    Inline::Text { style, .. } => Some(style.color_argb),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing paragraph {target_id}"))
+    };
+
+    assert_eq!(para_color("from-main"), 0xFF22_4466);
+    assert_eq!(para_color("from-style"), 0xFF00_8844);
+    assert_eq!(para_color("from-inline"), 0xFFCC_0000);
+
+    // Per-paragraph xml:lang="ar" sets RTL direction without explicit dir="rtl"
+    let ar_dir = ch
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Paragraph { id, style, .. } if id == "ar-para" => Some(style.direction),
+            _ => None,
+        })
+        .expect("missing ar-para");
+    assert_eq!(ar_dir, WritingDirection::Rtl);
+
+    // Also verify OPF <package xml:lang="ja"> + page-progression-direction="rtl" -> VerticalRl
+    let opf_ja = br#"<?xml version="1.0" encoding="UTF-8"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf" xml:lang="ja">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>CJK xml:lang</dc:title>
+  </metadata>
+  <manifest><item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>
+  <spine page-progression-direction="rtl"><itemref idref="ch1"/></spine>
+</package>"#;
+    let p_ja = build_epub(
+        "cjk_xmllang",
+        &[
+            ("META-INF/container.xml", CONTAINER_XML),
+            ("OEBPS/content.opf", opf_ja),
+            ("OEBPS/ch1.xhtml", "<html><body><p>縦書き</p></body></html>".as_bytes()),
+        ],
+    );
+    let b_ja = EpubBook::open(&p_ja).unwrap();
+    let _ = std::fs::remove_file(&p_ja);
+    assert_eq!(b_ja.manifest.language, "ja");
+    assert_eq!(b_ja.manifest.writing_direction, WritingDirection::VerticalRl);
+}
