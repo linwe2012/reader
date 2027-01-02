@@ -50,3 +50,16 @@
 
 # Keep source file and line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable
+
+# Prevent R8 class-inlining / parameter-unboxing from exploding large Compose screens
+# into 100+ parameter methods, which triggers an R8 register-allocation VerifyError on ART
+# ("register v3 has type Long (High Half) but expected Integer").
+-keep class com.linleon.reader.feature.reader.ReaderScreenCallbacks { *; }
+-keep class com.linleon.reader.feature.reader.ReaderUiState { *; }
+-keep class com.linleon.reader.feature.library.LibraryScreenCallbacks { *; }
+-keep class com.linleon.reader.feature.reader.ReaderScreenKt {
+    public static final void ReaderScreen(...);
+}
+-keep class com.linleon.reader.feature.reader.text.TextBookReaderViewKt {
+    public static final void TextBookReaderView(...);
+}
