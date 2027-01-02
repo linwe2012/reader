@@ -238,7 +238,7 @@ internal fun GestureStudioContent(
             selectedIndex = pagerState.currentPage,
             onSelect = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
             chrome = chrome,
-            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
+            modifier = Modifier.padding(start = horizontalPadding, top = 8.dp, end = horizontalPadding),
         )
         HorizontalPager(
             state = pagerState,

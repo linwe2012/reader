@@ -202,13 +202,16 @@ internal fun EdgeDragCalloutCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    EdgeCalloutValuePill(
+                    EdgeCalloutTopGuardDropdownPill(
                         label = stringResource(UiR.string.gesture_edge_short_top_guard),
-                        valueText = "${config.topEdgeGuardDp} dp",
-                        active = config.topEdgeGuardDp > 0,
+                        selectedDp = config.topEdgeGuardDp,
                         focused = focused == EdgeCalloutKey.TOP_GUARD,
                         chrome = chrome,
-                        onClick = { focused = EdgeCalloutKey.TOP_GUARD },
+                        onFocus = { focused = EdgeCalloutKey.TOP_GUARD },
+                        onSelect = { guardDp ->
+                            focused = EdgeCalloutKey.TOP_GUARD
+                            onTopGuardChange(guardDp)
+                        },
                         modifier =
                             Modifier.onGloballyPositioned { coords ->
                                 controlBounds[EdgeCalloutKey.TOP_GUARD] = coords.unclippedBoundsInRoot()
@@ -265,43 +268,6 @@ internal fun EdgeDragCalloutCard(
             focused = focused,
             chrome = chrome,
         )
-
-        QuietHairlineDivider(chrome)
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(UiR.string.gesture_top_edge_guard),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (focused == EdgeCalloutKey.TOP_GUARD) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (focused == EdgeCalloutKey.TOP_GUARD) chrome.accent else chrome.ink,
-                )
-                Text(
-                    text = "${config.topEdgeGuardDp} dp",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (focused == EdgeCalloutKey.TOP_GUARD) chrome.accent else chrome.inkMuted,
-                )
-            }
-            val guardRange =
-                ReaderGestureConfig.MIN_TOP_GUARD_DP.toFloat()..ReaderGestureConfig.MAX_TOP_GUARD_DP.toFloat()
-            QuietThinSlider(
-                value = config.topEdgeGuardDp.toFloat(),
-                valueRange = guardRange,
-                onDragStateChange = { dragging ->
-                    isUserDragging = dragging
-                    if (dragging) focused = EdgeCalloutKey.TOP_GUARD
-                },
-                onValueChange = {
-                    focused = EdgeCalloutKey.TOP_GUARD
-                    onTopGuardChange(it.roundToInt())
-                },
-                chrome = chrome,
-            )
-        }
     }
 }
 
@@ -962,16 +928,24 @@ private fun MiniNotificationShade(
     }
 }
 
+private val TOP_GUARD_PRESETS_DP = listOf(0, 5, 10, 20, 32, 48)
+
 @Composable
-private fun EdgeCalloutValuePill(
+private fun EdgeCalloutTopGuardDropdownPill(
     label: String,
-    valueText: String,
-    active: Boolean,
+    selectedDp: Int,
     focused: Boolean,
     chrome: QuietChromeTokens,
-    onClick: () -> Unit,
+    onFocus: () -> Unit,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var expanded by remember { mutableStateOf(false) }
+    val active = selectedDp > 0
+    val offLabel = stringResource(UiR.string.label_off)
+    val valueText = if (selectedDp == 0) offLabel else "$selectedDp dp"
+    val options = remember(selectedDp) { (TOP_GUARD_PRESETS_DP + selectedDp).distinct().sorted() }
+
     val bgColor by animateColorAsState(
         targetValue =
             when {
@@ -979,7 +953,7 @@ private fun EdgeCalloutValuePill(
                 active -> chrome.card.copy(alpha = chrome.card.alpha * 0.85f)
                 else -> chrome.card.copy(alpha = chrome.card.alpha * 0.5f)
             },
-        label = "edge pill bg",
+        label = "edge guard dropdown bg",
     )
     val borderColor by animateColorAsState(
         targetValue =
@@ -988,48 +962,109 @@ private fun EdgeCalloutValuePill(
                 active -> chrome.accent.copy(alpha = 0.38f)
                 else -> chrome.border
             },
-        label = "edge pill border",
+        label = "edge guard dropdown border",
     )
     val dotColor by animateColorAsState(
         targetValue = if (focused || active) chrome.accent else chrome.inkMuted.copy(alpha = 0.4f),
-        label = "edge pill dot",
+        label = "edge guard dropdown dot",
     )
 
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(bgColor)
-                .border(if (focused) 1.25.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
+    Box(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bgColor)
+                    .border(if (focused) 1.25.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
+                    .clickable {
+                        onFocus()
+                        expanded = true
+                    }.padding(start = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (focused || active) chrome.ink else chrome.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (focused || active) chrome.ink else chrome.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (focused || active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) chrome.accent else chrome.inkMuted,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = Lucide.ChevronDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = chrome.inkMuted,
+                )
+            }
         }
-        Text(
-            text = valueText,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (focused || active) chrome.accent else chrome.inkMuted,
-            maxLines = 1,
-        )
+
+        QuietPopupMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            chrome = chrome,
+        ) {
+            for (optionDp in options) {
+                val isSelected = optionDp == selectedDp
+                val optionLabel = if (optionDp == 0) offLabel else "$optionDp dp"
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (optionDp == 0) Lucide.Ban else Lucide.PanelTop,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (optionDp == 0) 15.dp else 16.dp),
+                            tint = if (isSelected) chrome.accent else chrome.inkMuted,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = optionLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isSelected) chrome.accent else chrome.ink,
+                        )
+                    },
+                    trailingIcon =
+                        if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Lucide.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = chrome.accent,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                    onClick = {
+                        expanded = false
+                        onSelect(optionDp)
+                    },
+                )
+            }
+        }
     }
 }
 
