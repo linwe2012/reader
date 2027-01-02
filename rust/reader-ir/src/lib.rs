@@ -502,6 +502,16 @@ pub struct EmbeddedFontFace {
     pub italic: bool,
 }
 
+/// A synchronized text-to-audio timing entry parsed from an EPUB 3 Media Overlay (`.smil`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmilSyncPoint {
+    pub text_href: String,
+    pub anchor_id: String,
+    pub audio_href: String,
+    pub clip_begin_ms: u64,
+    pub clip_end_ms: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookManifest {
     pub format: BookFormatKind,
