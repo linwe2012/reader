@@ -14,15 +14,15 @@ use std::collections::HashMap;
 
 use crate::{
     unsupported_layout_flags, BorderStyleKind, CssLength, CssLengthUnit, FontFamilyKind,
-    TextAlign, WritingDirection,
+    TextAlign, TextTransform, WritingDirection,
 };
 
-pub const MAX_STYLESHEET_BYTES: usize = 256 * 1024;
-pub const MAX_TOTAL_CSS_BYTES_PER_BOOK: usize = 1024 * 1024;
-pub const MAX_RULES_PER_SHEET: usize = 2048;
-pub const MAX_RULES_PER_CHAPTER: usize = 4096;
-pub const MAX_IMPORT_DEPTH: usize = 3;
-pub const MAX_SELECTOR_PARTS: usize = 8;
+pub const MAX_STYLESHEET_BYTES: usize = 1024 * 1024;
+pub const MAX_TOTAL_CSS_BYTES_PER_BOOK: usize = 4 * 1024 * 1024;
+pub const MAX_RULES_PER_SHEET: usize = 8192;
+pub const MAX_RULES_PER_CHAPTER: usize = 16384;
+pub const MAX_IMPORT_DEPTH: usize = 5;
+pub const MAX_SELECTOR_PARTS: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct Specificity {
@@ -503,6 +503,20 @@ pub fn parse_selector(raw: &str) -> Option<Selector> {
     if trimmed.is_empty() {
         return None;
     }
+    // Map CSS `:root` pseudo-class onto `html` so `:root { --var: ...; }` custom properties work.
+    let normalized_root;
+    let trimmed = if trimmed.eq_ignore_ascii_case(":root") {
+        "html"
+    } else if trimmed.len() > 5
+        && trimmed[..5].eq_ignore_ascii_case(":root")
+        && matches!(trimmed.as_bytes()[5], b' ' | b'\t' | b'>' | b'.' | b'#')
+    {
+        normalized_root = format!("html{}", &trimmed[5..]);
+        normalized_root.as_str()
+    } else {
+        trimmed
+    };
+
     // Reject pseudo-elements/classes and attribute/sibling combinators that aren't in our supported subset
     if trimmed.contains(':')
         || trimmed.contains('[')
@@ -900,6 +914,12 @@ pub struct ComputedStyle {
     pub direction_explicit: bool,
     pub color_argb: u32,
     pub text_decoration: Option<u8>, // bit 0 = underline, bit 1 = strike, 0 = explicit none
+    pub small_caps: Option<bool>,
+    pub text_transform: Option<TextTransform>,
+    pub break_inside_avoid: bool,
+    pub orphans: Option<u8>,
+    pub widows: Option<u8>,
+    pub custom_props: Option<Box<HashMap<String, String>>>,
 
     // Visibility (content-affecting)
     pub display_none: bool,
@@ -950,6 +970,12 @@ impl Default for ComputedStyle {
             direction_explicit: false,
             color_argb: 0,
             text_decoration: None,
+            small_caps: None,
+            text_transform: None,
+            break_inside_avoid: false,
+            orphans: None,
+            widows: None,
+            custom_props: None,
             display_none: false,
             force_break_before: false,
             force_break_after: false,
@@ -1108,6 +1134,13 @@ fn resolve_element_style_candidates(
     let mut direction = Cascaded::<WritingDirection>::default();
     let mut color_argb = Cascaded::<u32>::default();
     let mut text_decoration = Cascaded::<u8>::default();
+    let mut small_caps = Cascaded::<bool>::default();
+    let mut text_transform = Cascaded::<TextTransform>::default();
+    let mut break_inside_avoid = Cascaded::<bool>::default();
+    let mut orphans = Cascaded::<u8>::default();
+    let mut widows = Cascaded::<u8>::default();
+    let mut custom_props_cascaded: Option<HashMap<String, Cascaded<String>>> = None;
+    let mut deferred_var_decls: Option<Vec<(String, String, CascadePriority)>> = None;
     let mut display_none = Cascaded::<bool>::default();
     let mut break_before = Cascaded::<bool>::default();
     let mut break_after = Cascaded::<bool>::default();
@@ -1139,16 +1172,9 @@ fn resolve_element_style_candidates(
 
     let mut unsupported_flags = 0u32;
 
-    let mut apply_decls = |decls: &[Declaration], is_inline: bool, spec: Specificity, order: u32| {
-        for d in decls {
-            let prio = CascadePriority {
-                important: d.important,
-                is_inline,
-                specificity: spec,
-                order,
-            };
-            let val_lower = d.value.trim().to_ascii_lowercase();
-            match d.property.as_str() {
+    let mut apply_single_decl = |prop: &str, raw_val: &str, prio: CascadePriority| {
+        let val_lower = raw_val.trim().to_ascii_lowercase();
+        match prop {
                 "font-size" => {
                     if let Some(fs) = parse_font_size(&val_lower) {
                         font_size.set(fs, prio);
@@ -1165,7 +1191,7 @@ fn resolve_element_style_candidates(
                     _ => {}
                 },
                 "font-family" => {
-                    if let Some(parsed_ff) = parse_font_family(&d.value) {
+                    if let Some(parsed_ff) = parse_font_family(raw_val) {
                         font_family.set(parsed_ff, prio);
                     }
                 }
@@ -1225,14 +1251,43 @@ fn resolve_element_style_candidates(
                     let forced = match val_lower.as_str() {
                         "always" | "page" | "left" | "right" | "recto" | "verso" => true,
                         "auto" | "avoid" | "avoid-page" | "initial" | "unset" => false,
-                        _ => continue,
+                        _ => return,
                     };
-                    if d.property.ends_with("before") {
+                    if prop.ends_with("before") {
                         break_before.set(forced, prio);
                     } else {
                         break_after.set(forced, prio);
                     }
                 }
+                "break-inside" | "page-break-inside" => match val_lower.as_str() {
+                    "avoid" | "avoid-page" => break_inside_avoid.set(true, prio),
+                    "auto" | "initial" | "unset" => break_inside_avoid.set(false, prio),
+                    _ => {}
+                },
+                "orphans" => {
+                    if let Ok(n) = val_lower.parse::<u8>() {
+                        orphans.set(n.clamp(1, 20), prio);
+                    }
+                }
+                "widows" => {
+                    if let Ok(n) = val_lower.parse::<u8>() {
+                        widows.set(n.clamp(1, 20), prio);
+                    }
+                }
+                "font-variant" | "font-variant-caps" => {
+                    if val_lower.contains("small-caps") {
+                        small_caps.set(true, prio);
+                    } else if val_lower == "normal" || val_lower == "none" {
+                        small_caps.set(false, prio);
+                    }
+                }
+                "text-transform" => match val_lower.as_str() {
+                    "uppercase" => text_transform.set(TextTransform::Uppercase, prio),
+                    "lowercase" => text_transform.set(TextTransform::Lowercase, prio),
+                    "capitalize" => text_transform.set(TextTransform::Capitalize, prio),
+                    "none" | "initial" | "unset" => text_transform.set(TextTransform::None, prio),
+                    _ => {}
+                },
                 "display" => {
                     if val_lower == "none" {
                         display_none.set(true, prio);
@@ -1414,6 +1469,29 @@ fn resolve_element_style_candidates(
                 }
                 _ => {}
             }
+    };
+
+    let mut apply_decls = |decls: &[Declaration], is_inline: bool, spec: Specificity, order: u32| {
+        for d in decls {
+            let prio = CascadePriority {
+                important: d.important,
+                is_inline,
+                specificity: spec,
+                order,
+            };
+            if d.property.starts_with("--") {
+                custom_props_cascaded
+                    .get_or_insert_with(HashMap::new)
+                    .entry(d.property.clone())
+                    .or_default()
+                    .set(d.value.trim().to_string(), prio);
+            } else if d.value.contains("var(") || d.value.contains("VAR(") {
+                deferred_var_decls
+                    .get_or_insert_with(Vec::new)
+                    .push((d.property.clone(), d.value.clone(), prio));
+            } else {
+                apply_single_decl(d.property.as_str(), d.value.as_str(), prio);
+            }
         }
     };
 
@@ -1423,6 +1501,40 @@ fn resolve_element_style_candidates(
         let inline_decls = parse_declaration_list(inline);
         if !inline_decls.is_empty() {
             apply_decls(&inline_decls, true, Specificity::default(), u32::MAX);
+        }
+    }
+
+    // Merge inherited custom properties (`--*`) with locally declared ones (if any).
+    let merged_custom_props: Option<Box<HashMap<String, String>>> = match custom_props_cascaded {
+        Some(local) => {
+            let mut map = parent
+                .custom_props
+                .as_deref()
+                .cloned()
+                .unwrap_or_default();
+            for (k, v) in local {
+                if let Some(val) = v.value {
+                    if map.len() < 128 || map.contains_key(&k) {
+                        map.insert(k, val);
+                    }
+                }
+            }
+            if map.is_empty() {
+                None
+            } else {
+                Some(Box::new(map))
+            }
+        }
+        None => parent.custom_props.clone(),
+    };
+
+    if let Some(deferred) = deferred_var_decls {
+        let lookup = merged_custom_props.as_deref();
+        for (prop, raw_val, prio) in deferred {
+            let resolved = resolve_css_vars(&raw_val, lookup, 0);
+            if !resolved.is_empty() {
+                apply_single_decl(prop.as_str(), resolved.as_str(), prio);
+            }
         }
     }
 
@@ -1504,6 +1616,12 @@ fn resolve_element_style_candidates(
         direction_explicit: direction.value.is_some() || parent.direction_explicit,
         color_argb: color_argb.value.unwrap_or(parent.color_argb),
         text_decoration: text_decoration.value.or(parent.text_decoration),
+        small_caps: small_caps.value.or(parent.small_caps),
+        text_transform: text_transform.value.or(parent.text_transform),
+        break_inside_avoid: break_inside_avoid.value.unwrap_or(false),
+        orphans: orphans.value.or(parent.orphans),
+        widows: widows.value.or(parent.widows),
+        custom_props: merged_custom_props,
         display_none: display_none.value.unwrap_or(false),
         force_break_before: break_before.value.unwrap_or(false),
         force_break_after: break_after.value.unwrap_or(false),
@@ -1634,6 +1752,21 @@ fn infer_generic_font_family(name: &str) -> FontFamilyKind {
 }
 
 fn parse_font_size(val: &str) -> Option<RawFontSize> {
+    if let Some(inner) = strip_calc_wrapper(val) {
+        if let Some((num, unit)) = eval_css_calc(inner) {
+            if num <= 0.0 {
+                return None;
+            }
+            return match unit {
+                CalcUnit::Rem => Some(RawFontSize::RootScaleX100((num * 100.0).round().clamp(50.0, 400.0) as u16)),
+                CalcUnit::Em => Some(RawFontSize::ScaleX100((num * 100.0).round().clamp(25.0, 400.0) as u16)),
+                CalcUnit::Percent => Some(RawFontSize::ScaleX100(num.round().clamp(25.0, 400.0) as u16)),
+                CalcUnit::Px => Some(RawFontSize::RootScaleX100(((num / 16.0) * 100.0).round().clamp(50.0, 400.0) as u16)),
+                CalcUnit::None => None,
+            };
+        }
+        return None;
+    }
     match val {
         "xx-small" => return Some(RawFontSize::RootScaleX100(60)),
         "x-small" => return Some(RawFontSize::RootScaleX100(75)),
@@ -1713,6 +1846,19 @@ pub fn parse_css_length(val: &str, allow_auto: bool) -> Option<CssLength> {
     if allow_auto && v == "auto" {
         return Some(CssLength::auto());
     }
+    if let Some(inner) = strip_calc_wrapper(v) {
+        let (num, unit) = eval_css_calc(inner)?;
+        if num == 0.0 {
+            return Some(CssLength::zero());
+        }
+        return match unit {
+            CalcUnit::Px => Some(CssLength::new(CssLengthUnit::Px, (num * 100.0).round() as i32)),
+            CalcUnit::Em => Some(CssLength::new(CssLengthUnit::Em, (num * 100.0).round() as i32)),
+            CalcUnit::Rem => Some(CssLength::new(CssLengthUnit::Rem, (num * 100.0).round() as i32)),
+            CalcUnit::Percent => Some(CssLength::new(CssLengthUnit::Percent, (num * 100.0).round() as i32)),
+            CalcUnit::None => None,
+        };
+    }
     if v == "0" || v == "+0" || v == "-0" || v == "0px" || v == "0em" || v == "0rem" || v == "0%" || v == "0pt" {
         return Some(CssLength::zero());
     }
@@ -1756,6 +1902,244 @@ pub fn parse_css_length(val: &str, allow_auto: bool) -> Option<CssLength> {
         return Some(CssLength::new(CssLengthUnit::Percent, (f * 100.0).round() as i32));
     }
     None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CalcUnit {
+    None,
+    Px,
+    Em,
+    Rem,
+    Percent,
+}
+
+fn strip_calc_wrapper(val: &str) -> Option<&str> {
+    let trimmed = val.trim();
+    if trimmed.len() > 6
+        && trimmed[..5].eq_ignore_ascii_case("calc(")
+        && trimmed.ends_with(')')
+    {
+        Some(&trimmed[5..trimmed.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn resolve_css_vars(
+    input: &str,
+    props: Option<&HashMap<String, String>>,
+    depth: u8,
+) -> String {
+    if depth >= 8 || (!input.contains("var(") && !input.contains("VAR(")) {
+        return input.to_string();
+    }
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + 4 <= bytes.len() && input[i..i + 4].eq_ignore_ascii_case("var(") {
+            // Find matching closing paren
+            let start = i + 4;
+            let mut paren = 1usize;
+            let mut j = start;
+            while j < bytes.len() && paren > 0 {
+                match bytes[j] {
+                    b'(' => paren += 1,
+                    b')' => paren -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            if paren == 0 {
+                let inner = &input[start..j - 1];
+                let (var_name, fallback) = match split_top_level_comma(inner) {
+                    Some((name, fb)) => (name.trim(), Some(fb.trim())),
+                    None => (inner.trim(), None),
+                };
+                if let Some(val) = props.and_then(|m| m.get(var_name)) {
+                    out.push_str(&resolve_css_vars(val, props, depth + 1));
+                } else if let Some(fb) = fallback {
+                    out.push_str(&resolve_css_vars(fb, props, depth + 1));
+                } else {
+                    return String::new();
+                }
+                i = j;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn split_top_level_comma(s: &str) -> Option<(&str, &str)> {
+    let mut depth = 0usize;
+    for (idx, b) in s.bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => return Some((&s[..idx], &s[idx + 1..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+struct CalcParser<'a> {
+    src: &'a [u8],
+    pos: usize,
+    depth: u8,
+}
+
+impl<'a> CalcParser<'a> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.src.len() && self.src[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn parse_expr(&mut self) -> Option<(f32, CalcUnit)> {
+        let mut lhs = self.parse_term()?;
+        loop {
+            self.skip_ws();
+            if self.pos >= self.src.len() {
+                break;
+            }
+            let op = self.src[self.pos];
+            if op != b'+' && op != b'-' {
+                break;
+            }
+            self.pos += 1;
+            let rhs = self.parse_term()?;
+            let unit = if lhs.1 == rhs.1 {
+                lhs.1
+            } else if lhs.0 == 0.0 {
+                rhs.1
+            } else if rhs.0 == 0.0 {
+                lhs.1
+            } else {
+                return None;
+            };
+            let val = if op == b'+' { lhs.0 + rhs.0 } else { lhs.0 - rhs.0 };
+            if !val.is_finite() {
+                return None;
+            }
+            lhs = (val, unit);
+        }
+        Some(lhs)
+    }
+
+    fn parse_term(&mut self) -> Option<(f32, CalcUnit)> {
+        let mut lhs = self.parse_factor()?;
+        loop {
+            self.skip_ws();
+            if self.pos >= self.src.len() {
+                break;
+            }
+            let op = self.src[self.pos];
+            if op != b'*' && op != b'/' {
+                break;
+            }
+            self.pos += 1;
+            let rhs = self.parse_factor()?;
+            if op == b'*' {
+                let unit = match (lhs.1, rhs.1) {
+                    (u, CalcUnit::None) | (CalcUnit::None, u) => u,
+                    _ => return None,
+                };
+                let val = lhs.0 * rhs.0;
+                if !val.is_finite() {
+                    return None;
+                }
+                lhs = (val, unit);
+            } else {
+                if rhs.1 != CalcUnit::None || rhs.0 == 0.0 {
+                    return None;
+                }
+                let val = lhs.0 / rhs.0;
+                if !val.is_finite() {
+                    return None;
+                }
+                lhs = (val, lhs.1);
+            }
+        }
+        Some(lhs)
+    }
+
+    fn parse_factor(&mut self) -> Option<(f32, CalcUnit)> {
+        self.skip_ws();
+        if self.pos >= self.src.len() || self.depth >= 8 {
+            return None;
+        }
+        if self.src[self.pos] == b'(' {
+            self.pos += 1;
+            self.depth += 1;
+            let val = self.parse_expr()?;
+            self.depth -= 1;
+            self.skip_ws();
+            if self.pos >= self.src.len() || self.src[self.pos] != b')' {
+                return None;
+            }
+            self.pos += 1;
+            return Some(val);
+        }
+        let start = self.pos;
+        if self.src[self.pos] == b'+' || self.src[self.pos] == b'-' {
+            self.pos += 1;
+        }
+        let num_start = self.pos;
+        while self.pos < self.src.len()
+            && (self.src[self.pos].is_ascii_digit() || self.src[self.pos] == b'.')
+        {
+            self.pos += 1;
+        }
+        if self.pos == num_start {
+            return None;
+        }
+        let num_str = std::str::from_utf8(&self.src[start..self.pos]).ok()?;
+        let mut num = num_str.parse::<f32>().ok()?;
+        if !num.is_finite() {
+            return None;
+        }
+        let unit_start = self.pos;
+        while self.pos < self.src.len()
+            && (self.src[self.pos].is_ascii_alphabetic() || self.src[self.pos] == b'%')
+        {
+            self.pos += 1;
+        }
+        let unit_str = std::str::from_utf8(&self.src[unit_start..self.pos])
+            .ok()?
+            .to_ascii_lowercase();
+        let unit = match unit_str.as_str() {
+            "" => CalcUnit::None,
+            "px" => CalcUnit::Px,
+            "pt" => {
+                num *= 4.0 / 3.0;
+                CalcUnit::Px
+            }
+            "em" => CalcUnit::Em,
+            "rem" => CalcUnit::Rem,
+            "%" => CalcUnit::Percent,
+            _ => return None,
+        };
+        Some((num, unit))
+    }
+}
+
+fn eval_css_calc(expr: &str) -> Option<(f32, CalcUnit)> {
+    let mut parser = CalcParser {
+        src: expr.as_bytes(),
+        pos: 0,
+        depth: 0,
+    };
+    let result = parser.parse_expr()?;
+    parser.skip_ws();
+    if parser.pos != parser.src.len() {
+        return None;
+    }
+    Some(result)
 }
 
 fn parse_four_sided_lengths(val: &str, allow_auto: bool) -> Option<[CssLength; 4]> {

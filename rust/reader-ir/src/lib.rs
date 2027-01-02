@@ -82,7 +82,7 @@ impl Default for RendererCapabilities {
         Self {
             supports_svg: true,
             supports_math: false,
-            max_table_columns: 5,
+            max_table_columns: 0,
         }
     }
 }
@@ -209,6 +209,27 @@ pub struct InlineStyle {
     pub font_family_name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum TextTransform {
+    #[default]
+    None = 0,
+    Uppercase = 1,
+    Lowercase = 2,
+    Capitalize = 3,
+}
+
+impl TextTransform {
+    pub fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Uppercase,
+            2 => Self::Lowercase,
+            3 => Self::Capitalize,
+            _ => Self::None,
+        }
+    }
+}
+
 impl InlineStyle {
     pub const BOLD: u16 = 1 << 0;
     pub const ITALIC: u16 = 1 << 1;
@@ -218,6 +239,33 @@ impl InlineStyle {
     pub const SUP: u16 = 1 << 5;
     pub const SUB: u16 = 1 << 6;
     pub const SMALL_CAPS: u16 = 1 << 7;
+    pub const TEXT_TRANSFORM_UPPERCASE: u16 = 1 << 8;
+    pub const TEXT_TRANSFORM_LOWERCASE: u16 = 1 << 9;
+    pub const TEXT_TRANSFORM_CAPITALIZE: u16 = 1 << 10;
+    pub const TEXT_TRANSFORM_MASK: u16 =
+        Self::TEXT_TRANSFORM_UPPERCASE | Self::TEXT_TRANSFORM_LOWERCASE | Self::TEXT_TRANSFORM_CAPITALIZE;
+
+    pub fn set_text_transform(&mut self, transform: TextTransform) {
+        self.flags &= !Self::TEXT_TRANSFORM_MASK;
+        match transform {
+            TextTransform::None => {}
+            TextTransform::Uppercase => self.flags |= Self::TEXT_TRANSFORM_UPPERCASE,
+            TextTransform::Lowercase => self.flags |= Self::TEXT_TRANSFORM_LOWERCASE,
+            TextTransform::Capitalize => self.flags |= Self::TEXT_TRANSFORM_CAPITALIZE,
+        }
+    }
+
+    pub fn text_transform(&self) -> TextTransform {
+        if (self.flags & Self::TEXT_TRANSFORM_UPPERCASE) != 0 {
+            TextTransform::Uppercase
+        } else if (self.flags & Self::TEXT_TRANSFORM_LOWERCASE) != 0 {
+            TextTransform::Lowercase
+        } else if (self.flags & Self::TEXT_TRANSFORM_CAPITALIZE) != 0 {
+            TextTransform::Capitalize
+        } else {
+            TextTransform::None
+        }
+    }
 
     pub fn is_plain(&self) -> bool {
         self.flags == 0

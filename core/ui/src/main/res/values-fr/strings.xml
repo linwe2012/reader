@@ -1818,4 +1818,15 @@
     <string name="library_title_bar_one_row">Une ligne</string>
     <string name="library_menu_title_bar_one_row">Barre sur une ligne</string>
     <string name="library_menu_title_bar_two_row">Barre sur deux lignes</string>
+    <string name="reader_compat_hint">Utilisez le mode Compatibilité si la mise en page semble incorrecte.</string>
+    <string name="reader_compat_details">Détails</string>
+    <string name="reader_compat_switch">Compatibilité</string>
+    <string name="reader_compat_details_title">Mise en page CSS non prise en charge</string>
+    <string name="reader_compat_details_body">Certaines fonctionnalités de ce chapitre sont ignorées par le lecteur rapide :\n%1$s</string>
+    <string name="reader_compat_flag_position">position: absolute / fixed</string>
+    <string name="reader_compat_flag_float">float</string>
+    <string name="reader_compat_flag_grid_flex">display: grid / flex</string>
+    <string name="reader_compat_flag_multicol">mise en page multicolonne</string>
+    <string name="reader_compat_flag_transform">CSS transform</string>
+    <string name="reader_compat_flag_remote_css">feuille de style distante</string>
 </resources>

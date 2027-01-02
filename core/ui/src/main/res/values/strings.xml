@@ -1818,4 +1818,15 @@
     <string name="library_title_bar_one_row">One row</string>
     <string name="library_menu_title_bar_one_row">One-row title bar</string>
     <string name="library_menu_title_bar_two_row">Two-row title bar</string>
+    <string name="reader_compat_hint">Use Compatibility mode if formatting looks off.</string>
+    <string name="reader_compat_details">Details</string>
+    <string name="reader_compat_switch">Compatibility</string>
+    <string name="reader_compat_details_title">Unsupported CSS layout</string>
+    <string name="reader_compat_details_body">Some layout features in this chapter are ignored by the fast reader:\n%1$s</string>
+    <string name="reader_compat_flag_position">position: absolute / fixed</string>
+    <string name="reader_compat_flag_float">float</string>
+    <string name="reader_compat_flag_grid_flex">display: grid / flex</string>
+    <string name="reader_compat_flag_multicol">multi-column layout</string>
+    <string name="reader_compat_flag_transform">CSS transform</string>
+    <string name="reader_compat_flag_remote_css">remote stylesheet</string>
 </resources>

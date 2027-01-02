@@ -556,6 +556,8 @@ fun ReaderScreen(
     var showTextToolsSheet by remember { mutableStateOf(false) }
     var showConvertUtf8Dialog by remember { mutableStateOf(false) }
     var showWhyUtf8Dialog by remember { mutableStateOf(false) }
+    var showCompatDetailsDialog by remember { mutableStateOf(false) }
+    var dismissedCompatFlags by remember(state.book?.id) { mutableStateOf(0) }
     var noteDraft by remember { mutableStateOf<NoteEditorDraft?>(null) }
     var pendingNoteLocator by remember { mutableStateOf<LocatorData?>(null) }
     var searchExpanded by remember { mutableStateOf(false) }
@@ -1513,6 +1515,7 @@ fun ReaderScreen(
                 (state.showCollectionsDialog && state.book != null) ||
                 (showConvertUtf8Dialog && state.book != null && state.detectedTextCharset != null) ||
                 showWhyUtf8Dialog ||
+                showCompatDetailsDialog ||
                 jumpPreviewItem != null ||
                 (state.settings.developerOptionsEnabled && (showGazeSheet || showGazeCalibration))
         // Hide the reader HUD while a modal Liquid Glass dialog/sheet is open so glass never
@@ -3452,6 +3455,147 @@ fun ReaderScreen(
                         },
                     chrome = chrome,
                 )
+            }
+
+            val unhandledCompatFlags = state.unsupportedLayoutFlags and dismissedCompatFlags.inv()
+            AnimatedVisibility(
+                visible =
+                    state.isUsingNativeIrEngine &&
+                        hasReadableContent &&
+                        unhandledCompatFlags != 0 &&
+                        !effectiveShowHud &&
+                        !isModalSheetOrDialogOpen,
+                enter = fadeIn(animationSpec = tween(160)),
+                exit = fadeOut(animationSpec = tween(140)),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 46.dp),
+            ) {
+                com.linleon.reader.core.ui.components.QuietSurface(
+                    role = com.linleon.reader.core.ui.components.QuietMaterialRole.CHROME_BAR,
+                    chrome = chrome,
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.reader_compat_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = chrome.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        TextButton(
+                            onClick = { showCompatDetailsDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.reader_compat_details),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.mutedInk,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                dismissedCompatFlags = state.unsupportedLayoutFlags
+                                callbacks.onSwitchRenderEngineMode(BookRenderEngineMode.COMPATIBILITY_WEBVIEW)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = stringResource(UiR.string.reader_compat_switch),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = chrome.accent,
+                            )
+                        }
+                        IconButton(
+                            onClick = { dismissedCompatFlags = state.unsupportedLayoutFlags },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Lucide.X,
+                                contentDescription = stringResource(UiR.string.action_close),
+                                tint = chrome.mutedInk,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showCompatDetailsDialog) {
+                val flags = state.unsupportedLayoutFlags
+                val flagLabels = buildList {
+                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.POSITION_ABSOLUTE_OR_FIXED) != 0) {
+                        add(stringResource(UiR.string.reader_compat_flag_position))
+                    }
+                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.COMPLEX_FLOAT) != 0) {
+                        add(stringResource(UiR.string.reader_compat_flag_float))
+                    }
+                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.GRID_OR_FLEX) != 0) {
+                        add(stringResource(UiR.string.reader_compat_flag_grid_flex))
+                    }
+                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.MULTI_COLUMN) != 0) {
+                        add(stringResource(UiR.string.reader_compat_flag_multicol))
+                    }
+                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.TRANSFORM) != 0) {
+                        add(stringResource(UiR.string.reader_compat_flag_transform))
+                    }
+                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.REMOTE_STYLESHEET) != 0) {
+                        add(stringResource(UiR.string.reader_compat_flag_remote_css))
+                    }
+                }
+                com.linleon.reader.core.ui.components.QuietModalDialog(
+                    onDismissRequest = { showCompatDetailsDialog = false },
+                    chrome = chrome,
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(20.dp),
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.reader_compat_details_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = chrome.ink,
+                        )
+                        Text(
+                            text =
+                                stringResource(
+                                    UiR.string.reader_compat_details_body,
+                                    flagLabels.joinToString("\n") { "• $it" },
+                                ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = chrome.mutedInk,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            TextButton(onClick = { showCompatDetailsDialog = false }) {
+                                Text(stringResource(UiR.string.action_close), color = chrome.mutedInk)
+                            }
+                            TextButton(
+                                onClick = {
+                                    showCompatDetailsDialog = false
+                                    dismissedCompatFlags = state.unsupportedLayoutFlags
+                                    callbacks.onSwitchRenderEngineMode(BookRenderEngineMode.COMPATIBILITY_WEBVIEW)
+                                },
+                            ) {
+                                Text(
+                                    stringResource(UiR.string.reader_compat_switch),
+                                    color = chrome.accent,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(

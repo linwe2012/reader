@@ -1812,4 +1812,15 @@
     <string name="library_title_bar_one_row">1行</string>
     <string name="library_menu_title_bar_one_row">1行タイトルバー</string>
     <string name="library_menu_title_bar_two_row">2行タイトルバー</string>
+    <string name="reader_compat_hint">表示が崩れる場合は互換モードをお試しください。</string>
+    <string name="reader_compat_details">詳細</string>
+    <string name="reader_compat_switch">互換モード</string>
+    <string name="reader_compat_details_title">未対応の CSS レイアウト</string>
+    <string name="reader_compat_details_body">高速レンダラーはこの章の次のレイアウト機能を無視しています：\n%1$s</string>
+    <string name="reader_compat_flag_position">position: absolute / fixed</string>
+    <string name="reader_compat_flag_float">float</string>
+    <string name="reader_compat_flag_grid_flex">display: grid / flex</string>
+    <string name="reader_compat_flag_multicol">段組みレイアウト</string>
+    <string name="reader_compat_flag_transform">CSS transform</string>
+    <string name="reader_compat_flag_remote_css">外部スタイルシート</string>
 </resources>

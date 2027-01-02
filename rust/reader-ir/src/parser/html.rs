@@ -2115,22 +2115,10 @@ pub fn parse_html_to_chapter_with_layout(
                 continue;
             }
 
-            // Record material unsupported layout flags on rendered elements
+            // Record unsupported layout flags on rendered elements without forcing WebView fallback.
+            // The host UI surfaces a non-blocking notice with a one-tap switch to Compatibility mode.
             if el_style.unsupported_flags != 0 {
                 chapter_unsupported_flags |= el_style.unsupported_flags;
-                let material_mask = unsupported_layout_flags::POSITION_ABSOLUTE_OR_FIXED
-                    | unsupported_layout_flags::GRID_OR_FLEX
-                    | unsupported_layout_flags::MULTI_COLUMN
-                    | unsupported_layout_flags::TRANSFORM;
-                if (el_style.unsupported_flags & material_mask) != 0
-                    && fallback_reason == FallbackReason::None
-                {
-                    fallback_reason = FallbackReason::UnsupportedLayout;
-                    fallback_detail = format!(
-                        "Chapter uses unsupported CSS layout (flags=0x{:x})",
-                        el_style.unsupported_flags & material_mask
-                    );
-                }
             }
 
             if local_tag == "math" {
@@ -3043,6 +3031,16 @@ pub fn parse_html_to_chapter_with_layout(
                         if el_style.color_argb != 0 {
                             next.color_argb = el_style.color_argb;
                         }
+                        if let Some(sc) = el_style.small_caps {
+                            if sc {
+                                next.flags |= InlineStyle::SMALL_CAPS;
+                            } else {
+                                next.flags &= !InlineStyle::SMALL_CAPS;
+                            }
+                        }
+                        if let Some(tt) = el_style.text_transform {
+                            next.set_text_transform(tt);
+                        }
                         style_stack.push(next);
                         pushed_inline_style = true;
                     }
@@ -3050,6 +3048,24 @@ pub fn parse_html_to_chapter_with_layout(
                 _ => {}
             }
 
+            if !pushed_inline_style && !is_self_closing {
+                let top = style_stack.last().unwrap();
+                let mut next = top.clone();
+                if let Some(sc) = el_style.small_caps {
+                    if sc {
+                        next.flags |= InlineStyle::SMALL_CAPS;
+                    } else {
+                        next.flags &= !InlineStyle::SMALL_CAPS;
+                    }
+                }
+                if let Some(tt) = el_style.text_transform {
+                    next.set_text_transform(tt);
+                }
+                if next.flags != top.flags {
+                    style_stack.push(next);
+                    pushed_inline_style = true;
+                }
+            }
             if is_self_closing && el_style.force_break_after {
                 force_page_break(&mut blocks);
             }

@@ -342,11 +342,11 @@ div.outer p.nested { font-size: 1.2em; font-style: normal; }
         compute_chapter_baseline_fingerprint(&ch0_mask_all)
     );
 
-    // 8. Late-chapter unsupported layout detection (Ch 1 has display: grid)
+    // 8. Late-chapter unsupported layout flags emitted without forcing WebView fallback
     let (ch1_ir, ch1_ext) = book
         .load_chapter_with_layout(1, layout_features::ALL)
         .expect("load ch1");
-    assert_eq!(ch1_ir.fallback_reason, FallbackReason::UnsupportedLayout);
+    assert_eq!(ch1_ir.fallback_reason, FallbackReason::None);
     let ch1_ext = ch1_ext.expect("ch1 ext");
     assert_ne!(
         ch1_ext.unsupported_layout_flags & unsupported_layout_flags::GRID_OR_FLEX,
@@ -437,4 +437,137 @@ fn publisher_page_breaks_preserve_figure_and_source_order() {
         .load_chapter_with_layout(1, layout_features::ALL)
         .unwrap();
     assert!(matches!(next.blocks.as_slice(), [Block::Paragraph { .. }]));
+}
+
+#[test]
+fn css_var_calc_small_caps_text_transform_and_no_table_column_cap() {
+    use reader_ir::parser::css::parse_stylesheet;
+    use reader_ir::parser::html::{parse_html_to_chapter_with_layout, HtmlLayoutContext};
+    use reader_ir::{Block, Inline, InlineStyle, RendererCapabilities, TextTransform};
+
+    assert_eq!(RendererCapabilities::default().max_table_columns, 0);
+
+    let mut order = 0u32;
+    let css = r#"
+        :root { --gap: 1em; --accent: #cc3300; }
+        p.fancy {
+            margin-top: calc(var(--gap) + 0.5em);
+            font-variant: small-caps;
+            text-transform: uppercase;
+            color: var(--accent);
+            break-inside: avoid;
+            orphans: 3;
+            widows: 2;
+        }
+        span.cap { text-transform: capitalize; font-size: calc(var(--missing, 1.25em) * 2); }
+    "#;
+    let sheet = parse_stylesheet(css, &mut order);
+    let html = r#"<html><body><p class="fancy">Hello World</p><p><span class="cap">mixed case</span></p><table><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td></tr></table></body></html>"#;
+    let ctx = HtmlLayoutContext {
+        linked_stylesheets: &sheet.rules,
+        feature_mask: layout_features::ALL,
+        ..Default::default()
+    };
+    let (ch, ext) = parse_html_to_chapter_with_layout(
+        html,
+        0,
+        "ch0.xhtml",
+        "Test",
+        RendererCapabilities::default(),
+        &ctx,
+    );
+    assert_eq!(ch.fallback_reason, FallbackReason::None);
+    let ext = ext.expect("layout ext");
+    let first_typo = ext
+        .typography
+        .iter()
+        .find(|t| t.block_index == 0)
+        .expect("p0 typo");
+    assert_eq!(first_typo.margin_top.value_x100, 150);
+
+    // text-transform and small-caps stay as IR attributes (text is NOT mutated)
+    match &ch.blocks[0] {
+        Block::Paragraph { inlines, .. } => match &inlines[0] {
+            Inline::Text { text, style } => {
+                assert_eq!(text, "Hello World");
+                assert!(style.has_flag(InlineStyle::SMALL_CAPS));
+                assert_eq!(style.text_transform(), TextTransform::Uppercase);
+                assert_eq!(style.color_argb, 0xFFCC3300);
+            }
+            other => panic!("expected text inline, got {other:?}"),
+        },
+        other => panic!("expected paragraph, got {other:?}"),
+    }
+    match &ch.blocks[1] {
+        Block::Paragraph { inlines, .. } => match &inlines[0] {
+            Inline::Text { text, style } => {
+                assert_eq!(text, "mixed case");
+                assert_eq!(style.text_transform(), TextTransform::Capitalize);
+            }
+            other => panic!("expected text inline, got {other:?}"),
+        },
+        other => panic!("expected paragraph, got {other:?}"),
+    }
+    // 7-column table stays native (no ComplexTable fallback)
+    assert!(matches!(ch.blocks[2], Block::Table { .. }));
+}
+
+#[test]
+fn kf8_secondary_css_flow_is_applied_and_svg_flow_resolves() {
+    use reader_ir::parser::mobi::MobiBook;
+    use reader_ir::{BookFormatKind, RendererCapabilities};
+
+    let flow0 = b"<html><body><p class=\"lead\">Styled KF8</p></body></html>";
+    let flow1 = b"p.lead { text-align: center; font-weight: bold; }";
+    let flow2 = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"></svg>";
+
+    let mut raw_text = Vec::new();
+    let f0_start = 0u32;
+    raw_text.extend_from_slice(flow0);
+    let f0_end = raw_text.len() as u32;
+    let f1_start = f0_end;
+    raw_text.extend_from_slice(flow1);
+    let f1_end = raw_text.len() as u32;
+    let f2_start = f1_end;
+    raw_text.extend_from_slice(flow2);
+    let f2_end = raw_text.len() as u32;
+
+    let mut fdst = Vec::new();
+    fdst.extend_from_slice(b"FDST");
+    fdst.extend_from_slice(&12u32.to_be_bytes());
+    fdst.extend_from_slice(&3u32.to_be_bytes());
+    for (s, e) in [(f0_start, f0_end), (f1_start, f1_end), (f2_start, f2_end)] {
+        fdst.extend_from_slice(&s.to_be_bytes());
+        fdst.extend_from_slice(&e.to_be_bytes());
+    }
+
+    let mut header = [0u8; 244];
+    header[0..2].copy_from_slice(&1u16.to_be_bytes());
+    header[4..8].copy_from_slice(&(raw_text.len() as u32).to_be_bytes());
+    header[8..10].copy_from_slice(&1u16.to_be_bytes());
+    header[10..12].copy_from_slice(&4096u16.to_be_bytes());
+    header[16..20].copy_from_slice(b"MOBI");
+    header[20..24].copy_from_slice(&228u32.to_be_bytes());
+    header[28..32].copy_from_slice(&65001u32.to_be_bytes());
+    header[36..40].copy_from_slice(&8u32.to_be_bytes());
+    header[108..112].copy_from_slice(&u32::MAX.to_be_bytes());
+    header[192..196].copy_from_slice(&2u32.to_be_bytes()); // FDST at record 2
+
+    let mut data = vec![0; 78 + 3 * 8];
+    data[60..68].copy_from_slice(b"BOOKMOBI");
+    data[76..78].copy_from_slice(&3u16.to_be_bytes());
+    for (i, rec) in [&header[..], &raw_text[..], &fdst[..]].iter().enumerate() {
+        let off = data.len() as u32;
+        data[78 + 8 * i..82 + 8 * i].copy_from_slice(&off.to_be_bytes());
+        data.extend_from_slice(rec);
+    }
+
+    let book = MobiBook::from_bytes_with_caps(&data, "kf8", BookFormatKind::Azw3, RendererCapabilities::default()).unwrap();
+    let (ch, ext) = book.load_chapter_with_layout(0, layout_features::ALL).unwrap();
+    assert_eq!(ch.blocks.len(), 1);
+    let ext = ext.expect("KF8 chapter layout ext");
+    let t = ext.typography.iter().find(|t| t.block_index == 0).expect("typo");
+    assert_eq!(t.font_weight, 700);
+    let svg = book.load_resource("kindle:flow:0002").expect("svg flow");
+    assert!(svg.starts_with(b"<svg"));
 }

@@ -185,6 +185,10 @@ class NativeBookIrSession private constructor(
     var lateFallbackDetail: String = ""
         private set
 
+    private val _unsupportedLayoutFlags = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val unsupportedLayoutFlagsFlow: kotlinx.coroutines.flow.StateFlow<Int> = _unsupportedLayoutFlags
+    val unsupportedLayoutFlags: Int get() = _unsupportedLayoutFlags.value
+
     @Volatile
     private var closed = false
 
@@ -346,12 +350,11 @@ class NativeBookIrSession private constructor(
     }
 
     private fun recordLateLayoutFlagsIfNeeded(flags: Int) {
-        if (renderMode == BookRenderEngineMode.AUTO &&
-            (flags and IrUnsupportedLayoutFlags.MATERIAL_FALLBACK_MASK) != 0 &&
-            lateFallbackReason == IrFallbackReason.NONE
-        ) {
-            lateFallbackReason = IrFallbackReason.UNSUPPORTED_LAYOUT
-            lateFallbackDetail = "Chapter uses unsupported CSS layout (flags=0x${flags.toString(16)})"
+        if (flags != 0) {
+            // Soft-ignore unsupported CSS layout (grid/flex/position/float/multicol/transform)
+            // and expose the bitmask so the UI shows a small non-blocking hint with a Details dialog
+            // instead of forcing a hard WebView fallback.
+            _unsupportedLayoutFlags.value = _unsupportedLayoutFlags.value or flags
         }
     }
 
@@ -1282,14 +1285,14 @@ class NativeBookIrSession private constructor(
         private const val FULL_RES_IMAGE_MAX_DIM_PX = 4096
         private const val MAX_PARAGRAPH_CHARS = 1200
         private const val DEFAULT_INK_ARGB = 0xFF1A1A1A.toInt()
-        private const val DEFAULT_MAX_TABLE_COLUMNS = 5
+        private const val DEFAULT_MAX_TABLE_COLUMNS = 0
         private const val MIN_CHAPTER_VIRTUAL_LINES = 1_000
         private const val DEFAULT_WINDOW_RADIUS = 1 // 3 chapters loaded on open
         private const val WINDOW_SHIFT_STEP = 2
         private const val MAX_WINDOW_CHAPTERS = 7
         private const val IR_CHAPTER_CACHE_DIR = "ir_chapters"
         private const val SEARCH_INDEX_FILENAME = "search_index.rbidx"
-        private const val IR_CACHE_VERSION = 6
+        private const val IR_CACHE_VERSION = 7
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
         const val DEFAULT_SEARCH_BATCH_SIZE = 50

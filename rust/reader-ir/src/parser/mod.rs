@@ -200,10 +200,7 @@ impl OpenedBook {
             #[cfg(feature = "epub")]
             Self::Epub(b) => b.load_chapter_with_layout(chapter_index, feature_mask),
             #[cfg(feature = "mobi")]
-            Self::Mobi(b) => {
-                let ch = b.load_chapter(chapter_index)?;
-                Ok((ch, None))
-            }
+            Self::Mobi(b) => b.load_chapter_with_layout(chapter_index, feature_mask),
             #[cfg(feature = "txt")]
             Self::Text(b) => {
                 let ch = b
@@ -221,7 +218,7 @@ impl OpenedBook {
             #[cfg(feature = "epub")]
             Self::Epub(b) => b.list_font_faces(),
             #[cfg(feature = "mobi")]
-            Self::Mobi(_) => Vec::new(),
+            Self::Mobi(b) => b.list_font_faces(),
             #[cfg(feature = "txt")]
             Self::Text(_) => Vec::new(),
         }

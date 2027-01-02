@@ -711,6 +711,7 @@ private class PaginationInput(
     var blocks: List<TextBlock>,
     var metrics: PageMetrics,
     var paragraphMeasurer: ParagraphTextMeasurer? = null,
+    var maxHeightPx: Float = 0f,
 )
 
 /**
@@ -1548,8 +1549,6 @@ fun TextBookReaderView(
 
                     val bgFontFamilyResolver = LocalFontFamilyResolver.current
                     val bgLayoutDirection = LocalLayoutDirection.current
-                    val bgAccentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
-                    val bgCodeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
                     val paragraphMeasurer =
                         remember(
                             bgFontFamilyResolver,
@@ -1566,9 +1565,6 @@ fun TextBookReaderView(
                             irEmbeddedFonts,
                             settings.chineseScriptMode,
                             textReplacementRules,
-                            palette.textColor,
-                            bgAccentColor,
-                            bgCodeBg,
                         ) {
                             ParagraphTextMeasurer(
                                 textMeasurer =
@@ -1589,9 +1585,6 @@ fun TextBookReaderView(
                                 embeddedFonts = irEmbeddedFonts,
                                 chineseScriptMode = settings.chineseScriptMode,
                                 textReplacementRules = textReplacementRules,
-                                textColor = palette.textColor,
-                                accentColor = bgAccentColor,
-                                codeBg = bgCodeBg,
                                 densityFactor = density.density,
                             )
                         }
@@ -1605,7 +1598,8 @@ fun TextBookReaderView(
                             if (pages.isNotEmpty() &&
                                 paginationInput.blocks === analyzedBook.blocks &&
                                 paginationInput.metrics == metrics &&
-                                paginationInput.paragraphMeasurer === paragraphMeasurer
+                                paginationInput.paragraphMeasurer === paragraphMeasurer &&
+                                paginationInput.maxHeightPx == exactMaxHeightPx
                             ) {
                                 pages
                             } else {
@@ -1680,6 +1674,7 @@ fun TextBookReaderView(
                         paginationInput.blocks = analyzedBook.blocks
                         paginationInput.metrics = metrics
                         paginationInput.paragraphMeasurer = paragraphMeasurer
+                        paginationInput.maxHeightPx = exactMaxHeightPx
                         val currentWindow = textWindow
                         if (currentWindow != null && repaginated.isNotEmpty()) {
                             latestOnForegroundPagesReady?.invoke(
@@ -5766,11 +5761,44 @@ internal fun irSpanToStyle(
         fontStyle = if (s.isItalic) FontStyle.Italic else null,
         textDecoration = decoration,
         fontFamily = inlineFontFamily,
+        fontFeatureSettings = if (respectPublisherStyles && s.isSmallCaps) "smcp" else null,
         background = if (s.isCode) codeBg else Color.Unspecified,
         color = color,
         baselineShift = baseline,
         fontSize = fontSize,
     )
+}
+
+private fun applyTextTransformPreservingLength(
+    source: String,
+    spans: List<IrTextSpan>,
+    respectPublisherStyles: Boolean,
+): String {
+    if (!respectPublisherStyles || spans.isEmpty() || source.isEmpty()) return source
+    val hasTransform = spans.any { it.style.isUppercase || it.style.isLowercase || it.style.isCapitalize }
+    if (!hasTransform) return source
+    val chars = source.toCharArray()
+    val len = chars.size
+    for (span in spans) {
+        val s = span.style
+        if (!s.isUppercase && !s.isLowercase && !s.isCapitalize) continue
+        val start = span.start.coerceIn(0, len)
+        val end = span.end.coerceIn(start, len)
+        for (i in start until end) {
+            val ch = chars[i]
+            chars[i] =
+                when {
+                    s.isUppercase -> ch.uppercaseChar()
+                    s.isLowercase -> ch.lowercaseChar()
+                    s.isCapitalize -> {
+                        val prevIsBoundary = i == 0 || !chars[i - 1].isLetterOrDigit()
+                        if (prevIsBoundary) ch.titlecaseChar() else ch
+                    }
+                    else -> ch
+                }
+        }
+    }
+    return String(chars)
 }
 
 private fun applyIrSpans(
@@ -5785,7 +5813,7 @@ private fun applyIrSpans(
     blockIsBold: Boolean = false,
 ): AnnotatedString =
     buildAnnotatedString {
-        append(text)
+        append(applyTextTransformPreservingLength(text, spans, respectPublisherStyles))
         val len = text.length
         for (span in spans) {
             val start = span.start.coerceIn(0, len)

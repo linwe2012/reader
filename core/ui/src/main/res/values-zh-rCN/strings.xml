@@ -1818,4 +1818,15 @@
     <string name="library_title_bar_one_row">单行</string>
     <string name="library_menu_title_bar_one_row">单行标题栏</string>
     <string name="library_menu_title_bar_two_row">双行标题栏</string>
+    <string name="reader_compat_hint">如排版显示异常，可切换至兼容模式。</string>
+    <string name="reader_compat_details">详情</string>
+    <string name="reader_compat_switch">兼容模式</string>
+    <string name="reader_compat_details_title">不支持的 CSS 布局</string>
+    <string name="reader_compat_details_body">快速渲染引擎已忽略本章节中的以下布局特性：\n%1$s</string>
+    <string name="reader_compat_flag_position">position: absolute / fixed</string>
+    <string name="reader_compat_flag_float">float 浮动</string>
+    <string name="reader_compat_flag_grid_flex">display: grid / flex</string>
+    <string name="reader_compat_flag_multicol">多栏排版</string>
+    <string name="reader_compat_flag_transform">CSS transform</string>
+    <string name="reader_compat_flag_remote_css">远程样式表</string>
 </resources>

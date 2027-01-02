@@ -1,19 +1,29 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use encoding_rs::WINDOWS_1252;
 use crate::{
-    BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason, RendererCapabilities,
-    TocNode, WritingDirection,
+    BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, ChapterRef, EmbeddedFontFace,
+    FallbackReason, RendererCapabilities, TocNode, WritingDirection,
 };
 
-use super::html::{parse_html_to_chapter_with_links, HtmlLinkContext};
-use super::txt::{decode_bytes_to_utf8, estimate_chapter_chars};
+use super::css::{parse_stylesheet, CssStyleRule, MAX_RULES_PER_CHAPTER};
+use super::html::{
+    parse_html_to_chapter_with_layout, HtmlLayoutContext, HtmlLinkContext,
+};
+use super::txt::decode_bytes_to_utf8;
 
 pub struct MobiBook {
     pub manifest: BookManifest,
-    chapters: Vec<ChapterIr>,
+    raw_chapters: Vec<String>,
+    parsed_chapters: Vec<OnceLock<ChapterIr>>,
+    chapter_titles: Vec<String>,
+    filepos_chapters: Vec<(usize, i32)>,
+    css_rules: Vec<CssStyleRule>,
     images: HashMap<String, Vec<u8>>,
+    font_faces: Vec<EmbeddedFontFace>,
+    caps: RendererCapabilities,
 }
 
 impl MobiBook {
@@ -254,13 +264,18 @@ impl MobiBook {
             }
         }
 
-        // For KF8, slice Flow 0 using FDST boundary table to drop trailing CSS/SVG/font flows
-        let flow0_bytes: &[u8] = if is_kf8 && fdst_index != 0xFFFF_FFFF {
+        // For KF8, parse ALL FDST flows: Flow 0 is HTML, Flows 1..N are CSS/SVG/font resources
+        let fdst_ranges = if is_kf8 && fdst_index != 0xFFFF_FFFF {
             resolve_mobi_record_idx(header_record_idx, fdst_index, b"FDST", &record_slice)
                 .and_then(|idx| record_slice(idx).ok())
-                .and_then(|rec| parse_fdst_flow0_range(rec, raw_html_bytes.len()))
-                .map(|(start, end)| &raw_html_bytes[start..end])
-                .unwrap_or(&raw_html_bytes)
+                .map(|rec| parse_fdst_flow_ranges(rec, raw_html_bytes.len()))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+
+        let flow0_bytes: &[u8] = if let Some(&(start, end)) = fdst_ranges.first() {
+            &raw_html_bytes[start..end]
         } else {
             &raw_html_bytes
         };
@@ -289,6 +304,66 @@ impl MobiBook {
             }
         }
 
+        // Extract secondary KF8 FDST flows (1..N): CSS stylesheets, SVG flows, and font flows
+        let mut css_rules: Vec<CssStyleRule> = Vec::new();
+        let mut css_order = 0u32;
+        let mut raw_font_faces: Vec<super::css::CssFontFace> = Vec::new();
+        if fdst_ranges.len() > 1 {
+            for (flow_idx, &(start, end)) in fdst_ranges.iter().enumerate().skip(1) {
+                let flow_bytes = &raw_html_bytes[start..end];
+                if flow_bytes.is_empty() {
+                    continue;
+                }
+                let flow_key_upper = format!("kindle:flow:{flow_idx:04X}");
+                let flow_key_lower = format!("kindle:flow:{flow_idx:04x}");
+                if is_font_magic(flow_bytes) || is_svg_flow(flow_bytes) {
+                    let owned = flow_bytes.to_vec();
+                    images.insert(flow_key_lower, owned.clone());
+                    images.insert(flow_key_upper, owned);
+                } else {
+                    let flow_text = decode_mobi_text(flow_bytes, encoding_id);
+                    if looks_like_css_flow(&flow_text) {
+                        let sheet = parse_stylesheet(&flow_text, &mut css_order);
+                        raw_font_faces.extend(sheet.font_faces);
+                        if css_rules.len() < MAX_RULES_PER_CHAPTER {
+                            let remaining = MAX_RULES_PER_CHAPTER - css_rules.len();
+                            css_rules.extend(sheet.rules.into_iter().take(remaining));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Resolve @font-face declarations referencing KF8 flow keys (`kindle:flow:...`)
+        let mut font_faces = Vec::new();
+        for ff in raw_font_faces {
+            if font_faces.len() >= 64 {
+                break;
+            }
+            let src = ff.src_href.trim();
+            let key = src
+                .split('?')
+                .next()
+                .unwrap_or(src)
+                .trim()
+                .to_ascii_lowercase();
+            let resolved = if images.contains_key(&key) {
+                Some(key)
+            } else if let Some(norm) = super::html::normalize_kindle_embed_uri(src) {
+                images.contains_key(&norm).then_some(norm)
+            } else {
+                None
+            };
+            if let Some(resource_path) = resolved {
+                font_faces.push(EmbeddedFontFace {
+                    family: ff.family,
+                    resource_path,
+                    weight: ff.weight,
+                    italic: ff.italic,
+                });
+            }
+        }
+
         // Build chapter segments: try KF8 SKEL/FRAG first, else fall back to <mbp:pagebreak>
         let raw_segments: Vec<(usize, String)> = if is_kf8
             && skel_index != 0xFFFF_FFFF
@@ -314,64 +389,63 @@ impl MobiBook {
             split_mobi_chapters_with_offsets(&html_str)
         };
 
-        // Pre-compute filepos -> chapter mapping (using provisional indices; refined after skipping empty segments)
-        let provisional_filepos: Vec<(usize, i32)> = raw_segments
-            .iter()
-            .enumerate()
-            .map(|(i, (off, _))| (*off, i as i32))
-            .collect();
-
-        let mut chapters = Vec::with_capacity(raw_segments.len());
+        // Lightweight HTML prescan: defer full DOM/IR parsing per chapter to OnceLock on demand.
+        let mut raw_chapters = Vec::with_capacity(raw_segments.len());
+        let mut parsed_chapters = Vec::with_capacity(raw_segments.len());
+        let mut chapter_titles = Vec::with_capacity(raw_segments.len());
         let mut chapter_refs = Vec::with_capacity(raw_segments.len());
         let mut final_filepos_chapters: Vec<(usize, i32)> = Vec::with_capacity(raw_segments.len());
         let mut fallback_toc = Vec::new();
         let mut overall_fallback = FallbackReason::None;
         let mut overall_fallback_detail = String::new();
 
-        let link_ctx = HtmlLinkContext {
-            href_to_chapter: None,
-            filepos_chapters: Some(&provisional_filepos),
-        };
-
         for (idx, (byte_off, seg)) in raw_segments.into_iter().enumerate() {
-            let href = format!("mobi:ch{idx}");
-            let mut ch = parse_html_to_chapter_with_links(&seg, idx as u32, &href, "", caps, &link_ctx);
-            if ch.fallback_reason.requires_fallback() && overall_fallback == FallbackReason::None {
-                overall_fallback = ch.fallback_reason;
-                overall_fallback_detail = ch.fallback_detail.clone();
+            if overall_fallback == FallbackReason::None {
+                let seg_lower = seg.to_ascii_lowercase();
+                if !caps.supports_math && seg_lower.contains("<math") {
+                    overall_fallback = FallbackReason::MathMl;
+                    overall_fallback_detail = "Chapter contains MathML equations".to_string();
+                } else if seg_lower.contains("<script")
+                    && !seg_lower.contains("type=\"application/")
+                    && !seg_lower.contains("type='application/")
+                {
+                    overall_fallback = FallbackReason::ScriptRequired;
+                    overall_fallback_detail = "Chapter contains executable script tags".to_string();
+                }
             }
-            if ch.blocks.is_empty() {
+            if !has_mobi_visible_content(&seg) {
                 continue;
             }
-            if ch.title.is_empty() {
-                ch.title = if idx == 0 {
+            let real_idx = raw_chapters.len() as u32;
+            let href = format!("mobi:ch{real_idx}");
+            let ch_title = extract_mobi_chapter_title_fast(&seg).unwrap_or_else(|| {
+                if idx == 0 {
                     title.clone()
                 } else {
-                    format!("Section {}", chapters.len() + 1)
-                };
-            }
-            let real_idx = chapters.len() as u32;
-            ch.chapter_index = real_idx;
-            ch.href = format!("mobi:ch{real_idx}");
+                    format!("Section {}", real_idx + 1)
+                }
+            });
+            let est = estimate_mobi_html_chars(&seg);
             final_filepos_chapters.push((byte_off, real_idx as i32));
-            let est = estimate_chapter_chars(&ch.blocks);
             chapter_refs.push(ChapterRef {
                 index: real_idx,
-                href: ch.href.clone(),
-                title: ch.title.clone(),
+                href: href.clone(),
+                title: ch_title.clone(),
                 estimated_chars: est,
             });
             fallback_toc.push(TocNode {
-                title: ch.title.clone(),
-                href: ch.href.clone(),
+                title: ch_title.clone(),
+                href,
                 chapter_index: real_idx as i32,
                 anchor_id: String::new(),
                 level: 0,
             });
-            chapters.push(ch);
+            raw_chapters.push(seg);
+            parsed_chapters.push(OnceLock::new());
+            chapter_titles.push(ch_title);
         }
 
-        if chapters.is_empty() {
+        if raw_chapters.is_empty() {
             return Ok(Self::fallback_book(
                 format,
                 &title,
@@ -414,8 +488,14 @@ impl MobiBook {
 
         Ok(Self {
             manifest,
-            chapters,
+            raw_chapters,
+            parsed_chapters,
+            chapter_titles,
+            filepos_chapters: final_filepos_chapters,
+            css_rules,
             images,
+            font_faces,
+            caps,
         })
     }
 
@@ -438,26 +518,96 @@ impl MobiBook {
                 toc: Vec::new(),
                 writing_direction: WritingDirection::Inherit,
             },
-            chapters: Vec::new(),
+            raw_chapters: Vec::new(),
+            parsed_chapters: Vec::new(),
+            chapter_titles: Vec::new(),
+            filepos_chapters: Vec::new(),
+            css_rules: Vec::new(),
             images: HashMap::new(),
+            font_faces: Vec::new(),
+            caps: RendererCapabilities::default(),
         }
     }
 
-    pub fn load_chapter(&self, chapter_index: u32) -> Result<ChapterIr, String> {
-        self.chapters
+    fn parse_chapter_inner(&self, chapter_index: u32, feature_mask: u32) -> Result<(ChapterIr, Option<ChapterLayoutExt>), String> {
+        let seg = self
+            .raw_chapters
             .get(chapter_index as usize)
+            .ok_or_else(|| format!("MOBI chapter {chapter_index} out of bounds"))?;
+        let href = format!("mobi:ch{chapter_index}");
+        let fallback_title = self
+            .chapter_titles
+            .get(chapter_index as usize)
+            .map(String::as_str)
+            .unwrap_or("");
+        let layout_ctx = HtmlLayoutContext {
+            link_ctx: HtmlLinkContext {
+                href_to_chapter: None,
+                filepos_chapters: Some(&self.filepos_chapters),
+            },
+            linked_stylesheets: &self.css_rules,
+            saw_remote_stylesheet: false,
+            feature_mask,
+        };
+        let (mut ch, ext) = parse_html_to_chapter_with_layout(
+            seg,
+            chapter_index,
+            &href,
+            fallback_title,
+            self.caps,
+            &layout_ctx,
+        );
+        if ch.title.is_empty() && !fallback_title.is_empty() {
+            ch.title = fallback_title.to_string();
+        }
+        Ok((ch, ext))
+    }
+
+    pub fn load_chapter(&self, chapter_index: u32) -> Result<ChapterIr, String> {
+        self.chapter_ref(chapter_index)
             .cloned()
             .ok_or_else(|| format!("MOBI chapter {chapter_index} out of bounds"))
     }
 
-    /// Borrows a parsed chapter IR without cloning (used by search indexing fast path).
-    pub fn chapter_ref(&self, chapter_index: u32) -> Option<&ChapterIr> {
-        self.chapters.get(chapter_index as usize)
+    pub fn load_chapter_with_layout(
+        &self,
+        chapter_index: u32,
+        feature_mask: u32,
+    ) -> Result<(ChapterIr, Option<ChapterLayoutExt>), String> {
+        if feature_mask == 0 {
+            return Ok((self.load_chapter(chapter_index)?, None));
+        }
+        self.parse_chapter_inner(chapter_index, feature_mask)
     }
 
-    /// Borrows an embedded image resource without cloning (used by JNI byte array copy).
+    /// Lazily parses (once) and borrows a chapter IR without cloning (used by search indexing fast path).
+    pub fn chapter_ref(&self, chapter_index: u32) -> Option<&ChapterIr> {
+        let cell = self.parsed_chapters.get(chapter_index as usize)?;
+        Some(cell.get_or_init(|| {
+            self.parse_chapter_inner(chapter_index, 0)
+                .map(|(ch, _)| ch)
+                .unwrap_or_else(|_| ChapterIr {
+                    chapter_index,
+                    href: format!("mobi:ch{chapter_index}"),
+                    title: String::new(),
+                    fallback_reason: FallbackReason::ParseError,
+                    fallback_detail: "MOBI chapter parse failed".to_string(),
+                    blocks: Vec::new(),
+                })
+        }))
+    }
+
+    pub fn list_font_faces(&self) -> Vec<EmbeddedFontFace> {
+        self.font_faces.clone()
+    }
+
+    /// Borrows an embedded image/SVG/font resource without cloning (used by JNI byte array copy).
     pub fn load_resource_ref(&self, resource_path: &str) -> Option<&[u8]> {
         if let Some(bytes) = self.images.get(resource_path) {
+            return Some(bytes.as_slice());
+        }
+        let lower = resource_path.split('?').next().unwrap_or(resource_path).trim().to_ascii_lowercase();
+        if let Some(bytes) = self.images.get(&lower) {
             return Some(bytes.as_slice());
         }
         let normalized = super::html::normalize_kindle_embed_uri(resource_path)?;
@@ -467,7 +617,7 @@ impl MobiBook {
     pub fn load_resource(&self, resource_path: &str) -> Result<Vec<u8>, String> {
         self.load_resource_ref(resource_path)
             .map(|bytes| bytes.to_vec())
-            .ok_or_else(|| format!("MOBI image not found: {resource_path}"))
+            .ok_or_else(|| format!("MOBI resource not found: {resource_path}"))
     }
 }
 
@@ -498,23 +648,130 @@ fn resolve_mobi_record_idx<'a>(
     None
 }
 
-/// Parses a KF8 FDST record and returns Flow 0's `(start, end)` byte range.
-fn parse_fdst_flow0_range(rec: &[u8], max_len: usize) -> Option<(usize, usize)> {
+/// Parses a KF8 FDST record and returns all flow `(start, end)` byte ranges.
+fn parse_fdst_flow_ranges(rec: &[u8], max_len: usize) -> Vec<(usize, usize)> {
     if rec.len() < 12 || &rec[0..4] != b"FDST" {
-        return None;
+        return Vec::new();
     }
     let entries_offset = read_u32_be(rec, 4) as usize;
-    let num_flows = read_u32_be(rec, 8) as usize;
-    if num_flows == 0 || entries_offset + 8 > rec.len() {
-        return None;
+    let num_flows = (read_u32_be(rec, 8) as usize).min(1024);
+    let mut out = Vec::with_capacity(num_flows);
+    for i in 0..num_flows {
+        let off = entries_offset + i * 8;
+        if off + 8 > rec.len() {
+            break;
+        }
+        let start = read_u32_be(rec, off) as usize;
+        let end = (read_u32_be(rec, off + 4) as usize).min(max_len);
+        if start < end && end <= max_len {
+            out.push((start, end));
+        } else {
+            out.push((0, 0));
+        }
     }
-    let start = read_u32_be(rec, entries_offset) as usize;
-    let end = (read_u32_be(rec, entries_offset + 4) as usize).min(max_len);
-    if start < end && end <= max_len {
-        Some((start, end))
-    } else {
-        None
+    out
+}
+
+fn is_font_magic(bytes: &[u8]) -> bool {
+    if bytes.len() < 4 {
+        return false;
     }
+    matches!(
+        &bytes[0..4],
+        b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"wOFF" | b"wOF2"
+    )
+}
+
+fn is_svg_flow(bytes: &[u8]) -> bool {
+    let sample = &bytes[..bytes.len().min(256)];
+    let lower = String::from_utf8_lossy(sample).to_ascii_lowercase();
+    let trimmed = lower.trim_start();
+    trimmed.starts_with("<svg") || (trimmed.starts_with("<?xml") && lower.contains("<svg"))
+}
+
+fn looks_like_css_flow(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let head_lower = trimmed[..trimmed.len().min(64)].to_ascii_lowercase();
+    if head_lower.starts_with("<!doctype")
+        || head_lower.starts_with("<html")
+        || head_lower.starts_with("<body")
+        || head_lower.starts_with("<svg")
+    {
+        return false;
+    }
+    trimmed.contains('{') && trimmed.contains('}') && trimmed.contains(':')
+}
+
+fn has_mobi_visible_content(html: &str) -> bool {
+    let bytes = html.as_bytes();
+    let mut i = 0usize;
+    let mut in_tag = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'<' {
+            let rest = &html[i..html.len().min(i + 12)];
+            let rl = rest.to_ascii_lowercase();
+            if rl.starts_with("<img") || rl.starts_with("<svg") || rl.starts_with("<image") {
+                return true;
+            }
+            in_tag = true;
+        } else if b == b'>' {
+            in_tag = false;
+        } else if !in_tag && !b.is_ascii_whitespace() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn extract_mobi_chapter_title_fast(html: &str) -> Option<String> {
+    let mut end = html.len().min(8192);
+    while end > 0 && !html.is_char_boundary(end) {
+        end -= 1;
+    }
+    let lower = html[..end].to_ascii_lowercase();
+    for tag in ["<title", "<h1", "<h2", "<h3"] {
+        if let Some(start) = lower.find(tag) {
+            let after_open = html[start..].find('>').map(|r| start + r + 1)?;
+            let close_pat = format!("</{}", &tag[1..]);
+            let close_end = lower.get(after_open..)?.find(&close_pat).map(|r| after_open + r)?;
+            let raw = html.get(after_open..close_end)?;
+            // Strip inline tags quickly
+            let mut plain = String::new();
+            let mut in_t = false;
+            for ch in raw.chars() {
+                match ch {
+                    '<' => in_t = true,
+                    '>' => in_t = false,
+                    _ if !in_t => plain.push(ch),
+                    _ => {}
+                }
+            }
+            let trimmed = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !trimmed.is_empty() && trimmed.len() <= 160 {
+                return Some(trimmed);
+            }
+        }
+    }
+    None
+}
+
+fn estimate_mobi_html_chars(html: &str) -> u32 {
+    let mut count = 0u32;
+    let mut in_tag = false;
+    for b in html.bytes() {
+        match b {
+            b'<' => in_tag = true,
+            b'>' => in_tag = false,
+            _ if !in_tag => count = count.saturating_add(1),
+            _ => {}
+        }
+    }
+    count
 }
 
 /// Generic Kindle INDX/TAGX/CNCX reader for NCX TOC, KF8 SKEL, and KF8 FRAG tables.

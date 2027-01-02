@@ -144,6 +144,7 @@ data class ReaderUiState(
     val pageIndexState: BookPageIndexState? = null,
     val isBackgroundPaginationRunning: Boolean = false,
     val paginationLiveProgress: PaginationLiveProgress = PaginationLiveProgress(),
+    val unsupportedLayoutFlags: Int = 0,
     val currentChapterIndex: Int = 0,
     val currentChapterStartLine: Int = -1,
     val comicArchivePath: String? = null,
@@ -337,6 +338,7 @@ class ReaderViewModel(
     @Volatile
     private var latestBackgroundMetrics: PageMetrics? = null
     private var embeddedFontsJob: Job? = null
+    private var unsupportedFlagsJob: Job? = null
     private val progressWriteMutex = Mutex()
     private val headingChangeMutex = Mutex()
     private var lastFlushedLocator: LocatorData? = null
@@ -583,9 +585,16 @@ class ReaderViewModel(
                     when (outcome) {
                         is NativeIrOpenOutcome.Ready -> {
                             embeddedFontsJob?.cancel()
+                            unsupportedFlagsJob?.cancel()
                             stopBackgroundPaginator()
                             activeNativeIrSession?.close()
                             activeNativeIrSession = outcome.session
+                            unsupportedFlagsJob =
+                                viewModelScope.launch {
+                                    outcome.session.unsupportedLayoutFlagsFlow.collect { flags ->
+                                        _uiState.update { it.copy(unsupportedLayoutFlags = flags) }
+                                    }
+                                }
                             activeTextSession?.close()
                             activeTextSession = null
                             _openedPublication.value = null

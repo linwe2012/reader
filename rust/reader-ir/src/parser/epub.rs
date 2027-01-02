@@ -21,6 +21,12 @@ use super::html::{
     HtmlLayoutContext, HtmlLinkContext,
 };
 
+#[derive(Debug, Clone)]
+enum FontObfuscation {
+    Idpf([u8; 20]),
+    Adobe([u8; 16]),
+}
+
 pub struct EpubBook {
     archive: ZipArchive<File>,
     pub manifest: BookManifest,
@@ -31,6 +37,8 @@ pub struct EpubBook {
     /// Bounded per-book cache of parsed local CSS stylesheets keyed by normalized archive path.
     css_cache: HashMap<String, ParsedStylesheet>,
     css_cached_bytes: usize,
+    /// Font obfuscation algorithms keyed by normalized archive path (IDPF / Adobe).
+    font_obfuscation: HashMap<String, FontObfuscation>,
 }
 
 #[derive(Debug, Clone)]
@@ -53,13 +61,15 @@ impl EpubBook {
         let mut fallback_reason = FallbackReason::None;
         let mut fallback_detail = String::new();
 
-        // Check for DRM in META-INF/encryption.xml (ignoring font obfuscation)
-        if let Some(enc_xml) = read_zip_string(&mut archive, "META-INF/encryption.xml") {
+        // Check for DRM in META-INF/encryption.xml (keeping font obfuscation entries to unwrap lazily)
+        let enc_xml_opt = read_zip_string(&mut archive, "META-INF/encryption.xml");
+        if let Some(ref enc_xml) = enc_xml_opt {
             let lower = enc_xml.to_ascii_lowercase();
             let has_encrypted_data = lower.contains("encrypteddata");
             let only_font_obfuscation = lower.contains("ns/epub/encryption")
-                || lower.contains("adobe.com/adept") && !lower.contains("xhtml");
-            if has_encrypted_data && !only_font_obfuscation && !lower.contains("idpf.org/2008/embedding") {
+                || lower.contains("idpf.org/2008/embedding")
+                || (lower.contains("adobe.com/adept") && !lower.contains("xhtml"));
+            if has_encrypted_data && !only_font_obfuscation {
                 fallback_reason = FallbackReason::DrmEncrypted;
                 fallback_detail = "EPUB contains encrypted resources".to_string();
             }
@@ -201,6 +211,11 @@ impl EpubBook {
         css_manifest_hrefs.sort();
         css_manifest_hrefs.dedup();
 
+        let font_obfuscation = enc_xml_opt
+            .as_deref()
+            .map(|xml| parse_font_obfuscation_map(xml, &parsed_opf.unique_identifier))
+            .unwrap_or_default();
+
         Ok(Self {
             archive,
             manifest,
@@ -210,6 +225,7 @@ impl EpubBook {
             caps,
             css_cache: HashMap::new(),
             css_cached_bytes: 0,
+            font_obfuscation,
         })
     }
 
@@ -480,7 +496,7 @@ impl EpubBook {
                 .map_err(|e| format!("Failed reading EPUB resource {clean}: {e}"))?;
             raw = Some(buf);
         }
-        let raw = match raw {
+        let mut raw = match raw {
             Some(buf) => buf,
             None => {
                 // Case-insensitive / URL-decoded fallback
@@ -496,9 +512,22 @@ impl EpubBook {
                 }
             }
         };
-        // Transparently unwrap WOFF 1.0 containers to raw SFNT (TTF/OTF) so Android Typeface can load them.
+        // Transparently de-obfuscate IDPF/Adobe embedded fonts if listed in META-INF/encryption.xml.
+        let decoded_key = percent_decode(clean);
+        if let Some(obf) = self
+            .font_obfuscation
+            .get(clean)
+            .or_else(|| self.font_obfuscation.get(&decoded_key))
+        {
+            deobfuscate_font_in_place(&mut raw, obf);
+        }
+        // Transparently unwrap WOFF 1.0 (`wOFF`) and WOFF 2.0 (`wOF2`) containers to raw SFNT (TTF/OTF).
         if raw.len() >= 44 && &raw[0..4] == b"wOFF" {
             if let Some(sfnt) = unwrap_woff1_to_sfnt(&raw) {
+                return Ok(sfnt);
+            }
+        } else if raw.len() >= 48 && &raw[0..4] == b"wOF2" {
+            if let Ok(sfnt) = wuff::decompress_woff2(&raw) {
                 return Ok(sfnt);
             }
         }
@@ -672,6 +701,7 @@ struct ParsedOpf {
     title: String,
     author: String,
     language: String,
+    unique_identifier: String,
     is_fixed_layout: bool,
     writing_direction: WritingDirection,
     cover_href: Option<String>,
@@ -718,6 +748,10 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
     let mut title = String::new();
     let mut author = String::new();
     let mut language = String::new();
+    let mut unique_id_attr: Option<String> = None;
+    let mut unique_identifier = String::new();
+    let mut first_identifier = String::new();
+    let mut cur_identifier_matches_uid = false;
     let mut is_fixed_layout = false;
     let mut writing_direction = WritingDirection::Inherit;
     let mut spine_rtl = false;
@@ -736,6 +770,35 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
             Ok(Event::Start(ref e)) => {
                 let tag = local_name(e.name().as_ref()).to_ascii_lowercase();
                 match tag.as_str() {
+                    "package" => {
+                        for attr in e.attributes().flatten() {
+                            let k = local_name(attr.key.as_ref()).to_ascii_lowercase();
+                            if k == "unique-identifier" {
+                                if let Ok(v) = attr.unescape_value() {
+                                    let trimmed = v.trim();
+                                    if !trimmed.is_empty() {
+                                        unique_id_attr = Some(trimmed.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "identifier" => {
+                        cur_meta_tag = Some(tag);
+                        cur_identifier_matches_uid = false;
+                        if let Some(ref uid_ref) = unique_id_attr {
+                            for attr in e.attributes().flatten() {
+                                let k = local_name(attr.key.as_ref()).to_ascii_lowercase();
+                                if k == "id" {
+                                    if let Ok(v) = attr.unescape_value() {
+                                        if v.trim() == uid_ref.as_str() {
+                                            cur_identifier_matches_uid = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "title" | "creator" | "language" => {
                         cur_meta_tag = Some(tag);
                     }
@@ -860,6 +923,14 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
                         "title" if title.is_empty() => title = trimmed.to_string(),
                         "creator" if author.is_empty() => author = trimmed.to_string(),
                         "language" if language.is_empty() => language = trimmed.to_string(),
+                        "identifier" => {
+                            if first_identifier.is_empty() {
+                                first_identifier = trimmed.to_string();
+                            }
+                            if cur_identifier_matches_uid && unique_identifier.is_empty() {
+                                unique_identifier = trimmed.to_string();
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -911,10 +982,15 @@ fn parse_opf(xml: &str, _opf_path: &str) -> Result<ParsedOpf, String> {
                 .map(|it| it.href.clone())
         });
 
+    if unique_identifier.is_empty() {
+        unique_identifier = first_identifier;
+    }
+
     Ok(ParsedOpf {
         title,
         author,
         language,
+        unique_identifier,
         is_fixed_layout,
         writing_direction,
         cover_href,
@@ -1216,4 +1292,218 @@ fn percent_decode(input: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Parses `META-INF/encryption.xml` for IDPF (`http://www.idpf.org/2008/embedding`) and
+/// Adobe (`http://ns.adobe.com/pdf/encryption#RC`) font obfuscation entries.
+fn parse_font_obfuscation_map(
+    enc_xml: &str,
+    unique_identifier: &str,
+) -> HashMap<String, FontObfuscation> {
+    let mut map = HashMap::new();
+    let uid_idpf = {
+        let stripped: String = unique_identifier
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
+            .collect();
+        if stripped.is_empty() {
+            None
+        } else {
+            Some(sha1_digest(stripped.as_bytes()))
+        }
+    };
+    let uid_adobe = parse_adobe_uuid_key(unique_identifier);
+
+    let mut reader = XmlReader::from_str(enc_xml);
+    let mut buf = Vec::new();
+    let mut in_enc_data = false;
+    let mut cur_alg = String::new();
+    let mut cur_uri = String::new();
+
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) => {
+                let tag = local_name(e.name().as_ref()).to_ascii_lowercase();
+                match tag.as_str() {
+                    "encrypteddata" => {
+                        in_enc_data = true;
+                        cur_alg.clear();
+                        cur_uri.clear();
+                    }
+                    "encryptionmethod" if in_enc_data => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()).eq_ignore_ascii_case("algorithm") {
+                                if let Ok(v) = attr.unescape_value() {
+                                    cur_alg = v.trim().to_ascii_lowercase();
+                                }
+                            }
+                        }
+                    }
+                    "cipherreference" if in_enc_data => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()).eq_ignore_ascii_case("uri") {
+                                if let Ok(v) = attr.unescape_value() {
+                                    cur_uri = v.trim().trim_start_matches('/').to_string();
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                let tag = local_name(e.name().as_ref()).to_ascii_lowercase();
+                match tag.as_str() {
+                    "encryptionmethod" if in_enc_data => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()).eq_ignore_ascii_case("algorithm") {
+                                if let Ok(v) = attr.unescape_value() {
+                                    cur_alg = v.trim().to_ascii_lowercase();
+                                }
+                            }
+                        }
+                    }
+                    "cipherreference" if in_enc_data => {
+                        for attr in e.attributes().flatten() {
+                            if local_name(attr.key.as_ref()).eq_ignore_ascii_case("uri") {
+                                if let Ok(v) = attr.unescape_value() {
+                                    cur_uri = v.trim().trim_start_matches('/').to_string();
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                if local_name(e.name().as_ref()).eq_ignore_ascii_case("encrypteddata") {
+                    if !cur_uri.is_empty() {
+                        let obf = if cur_alg == "http://www.idpf.org/2008/embedding" {
+                            uid_idpf.map(FontObfuscation::Idpf)
+                        } else if cur_alg == "http://ns.adobe.com/pdf/encryption#rc" {
+                            uid_adobe.map(FontObfuscation::Adobe)
+                        } else {
+                            None
+                        };
+                        if let Some(o) = obf {
+                            let decoded = percent_decode(&cur_uri);
+                            map.insert(cur_uri.clone(), o.clone());
+                            if decoded != cur_uri {
+                                map.insert(decoded, o);
+                            }
+                        }
+                    }
+                    in_enc_data = false;
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    map
+}
+
+fn parse_adobe_uuid_key(identifier: &str) -> Option<[u8; 16]> {
+    let hex: Vec<u8> = identifier
+        .trim()
+        .strip_prefix("urn:uuid:")
+        .or_else(|| identifier.trim().strip_prefix("URN:UUID:"))
+        .unwrap_or(identifier.trim())
+        .bytes()
+        .filter(|b| b.is_ascii_hexdigit())
+        .collect();
+    if hex.len() != 32 {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for i in 0..16 {
+        let s = std::str::from_utf8(&hex[i * 2..i * 2 + 2]).ok()?;
+        out[i] = u8::from_str_radix(s, 16).ok()?;
+    }
+    Some(out)
+}
+
+fn deobfuscate_font_in_place(bytes: &mut [u8], obf: &FontObfuscation) {
+    match obf {
+        FontObfuscation::Idpf(key) => {
+            let prefix = bytes.len().min(1040);
+            for (i, b) in bytes[..prefix].iter_mut().enumerate() {
+                *b ^= key[i % 20];
+            }
+        }
+        FontObfuscation::Adobe(key) => {
+            let prefix = bytes.len().min(1024);
+            for (i, b) in bytes[..prefix].iter_mut().enumerate() {
+                *b ^= key[i % 16];
+            }
+        }
+    }
+}
+
+/// Minimal pure-Rust FIPS 180-4 SHA-1 used exclusively for IDPF EPUB font de-obfuscation.
+fn sha1_digest(data: &[u8]) -> [u8; 20] {
+    let mut h0: u32 = 0x6745_2301;
+    let mut h1: u32 = 0xefcd_ab89;
+    let mut h2: u32 = 0x98ba_dcfe;
+    let mut h3: u32 = 0x1032_5476;
+    let mut h4: u32 = 0xc3d2_e1f0;
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = Vec::with_capacity(data.len() + 72);
+    msg.extend_from_slice(data);
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    let mut w = [0u32; 80];
+    for chunk in msg.chunks_exact(64) {
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5a82_7999u32),
+                20..=39 => (b ^ c ^ d, 0x6ed9_eba1u32),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1b_bcdcu32),
+                _ => (b ^ c ^ d, 0xca62_c1d6u32),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    let mut out = [0u8; 20];
+    out[0..4].copy_from_slice(&h0.to_be_bytes());
+    out[4..8].copy_from_slice(&h1.to_be_bytes());
+    out[8..12].copy_from_slice(&h2.to_be_bytes());
+    out[12..16].copy_from_slice(&h3.to_be_bytes());
+    out[16..20].copy_from_slice(&h4.to_be_bytes());
+    out
 }

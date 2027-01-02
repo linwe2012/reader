@@ -129,6 +129,9 @@ data class IrInlineStyle(
     val isSup: Boolean get() = (flags and FLAG_SUP) != 0
     val isSub: Boolean get() = (flags and FLAG_SUB) != 0
     val isSmallCaps: Boolean get() = (flags and FLAG_SMALL_CAPS) != 0
+    val isUppercase: Boolean get() = (flags and FLAG_TEXT_TRANSFORM_UPPERCASE) != 0
+    val isLowercase: Boolean get() = (flags and FLAG_TEXT_TRANSFORM_LOWERCASE) != 0
+    val isCapitalize: Boolean get() = (flags and FLAG_TEXT_TRANSFORM_CAPITALIZE) != 0
     val isPlain: Boolean
         get() =
             flags == 0 &&
@@ -146,6 +149,9 @@ data class IrInlineStyle(
         const val FLAG_SUP = 1 shl 5
         const val FLAG_SUB = 1 shl 6
         const val FLAG_SMALL_CAPS = 1 shl 7
+        const val FLAG_TEXT_TRANSFORM_UPPERCASE = 1 shl 8
+        const val FLAG_TEXT_TRANSFORM_LOWERCASE = 1 shl 9
+        const val FLAG_TEXT_TRANSFORM_CAPITALIZE = 1 shl 10
     }
 }
 
