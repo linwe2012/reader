@@ -10,9 +10,10 @@ keywords = ["ebook", "epub", "mobi", "parser", "ir"]
 categories = ["parsing", "text-processing", "encoding"]
 
 [features]
-default = ["parser", "search"]
+default = ["parser", "search", "mmap"]
 parser = ["epub", "mobi", "markdown", "txt"]
 search = ["dep:regex"]
+mmap = ["dep:memmap2"]
 epub = ["dep:zip", "dep:quick-xml", "dep:encoding_rs", "dep:flate2", "dep:wuff"]
 mobi = ["txt", "dep:quick-xml"]
 markdown = ["txt", "dep:pulldown-cmark"]
@@ -29,6 +30,7 @@ render = [
 [dependencies]
 encoding_rs = { version = "0.8", optional = true }
 flate2 = { version = "1", optional = true }
+memmap2 = { version = "0.9", optional = true }
 quick-xml = { version = "0.37", optional = true }
 regex = { version = "1", optional = true }
 zip = { version = "2.2", default-features = false, features = ["deflate"], optional = true }

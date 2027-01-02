@@ -20,6 +20,8 @@ use super::{
     MAX_OUTLINE_SCAN_BYTES, MAX_OUTLINE_SCAN_CHAPTERS,
 };
 
+/// Maximum raw file size mapped/read from a single MOBI/AZW3 file (512 MiB).
+pub const MAX_MOBI_FILE_BYTES: u64 = 512 * 1024 * 1024;
 /// Maximum total decompressed text/flow bytes accepted from a single MOBI/AZW3 file.
 pub const MAX_MOBI_DECOMPRESSED_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum number of EXTH metadata records parsed from a MOBI/KF8 header.
@@ -51,7 +53,8 @@ impl MobiBook {
         format_hint: BookFormatKind,
         caps: RendererCapabilities,
     ) -> Result<Self, String> {
-        let data = std::fs::read(path).map_err(|e| format!("Failed to read MOBI/AZW3: {e}"))?;
+        let data = crate::FileBytes::open_with_cap(path, Some(MAX_MOBI_FILE_BYTES))
+            .map_err(|e| format!("Failed to read MOBI/AZW3: {e}"))?;
         let fallback_title = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -1873,5 +1876,56 @@ mod tests {
         };
         let segs = reconstruct_kf8_chapters(b"<p>hi</p>", 65001, 0, 0, 0, &slice_fn, recs.len());
         assert!(segs.is_empty());
+    }
+
+    #[test]
+    fn open_reads_via_mmap_and_handles_empty_or_missing_files() {
+        let html = b"<h1>Mapped</h1><p>Hello mmap AZW3</p>";
+        let mut header = [0u8; 244];
+        header[0..2].copy_from_slice(&1u16.to_be_bytes());
+        header[4..8].copy_from_slice(&(html.len() as u32).to_be_bytes());
+        header[8..10].copy_from_slice(&1u16.to_be_bytes());
+        header[10..12].copy_from_slice(&4096u16.to_be_bytes());
+        header[16..20].copy_from_slice(b"MOBI");
+        header[20..24].copy_from_slice(&228u32.to_be_bytes());
+        header[28..32].copy_from_slice(&65001u32.to_be_bytes());
+        header[36..40].copy_from_slice(&8u32.to_be_bytes());
+        header[108..112].copy_from_slice(&u32::MAX.to_be_bytes());
+        let mut data = vec![0; 96];
+        data[60..68].copy_from_slice(b"BOOKMOBI");
+        data[76..78].copy_from_slice(&2u16.to_be_bytes());
+        for (i, record) in [&header[..], &html[..]].iter().enumerate() {
+            let n = data.len() as u32;
+            data[78 + 8 * i..82 + 8 * i].copy_from_slice(&n.to_be_bytes());
+            data.extend_from_slice(record);
+        }
+
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let mobi_path = dir.join(format!("reader_ir_mobi_mmap_{pid}.azw3"));
+        let empty_path = dir.join(format!("reader_ir_mobi_empty_{pid}.azw3"));
+        let missing_path = dir.join(format!("reader_ir_mobi_missing_{pid}.azw3"));
+
+        std::fs::write(&mobi_path, &data).unwrap();
+        std::fs::write(&empty_path, b"").unwrap();
+        let _ = std::fs::remove_file(&missing_path);
+
+        // Verify FileBytes actually uses mmap when feature is enabled.
+        let view = crate::FileBytes::open_with_cap(&mobi_path, Some(MAX_MOBI_FILE_BYTES)).unwrap();
+        assert_eq!(view.is_mapped(), cfg!(feature = "mmap"));
+        assert_eq!(&*view, data.as_slice());
+        drop(view);
+
+        let book = MobiBook::open(&mobi_path, BookFormatKind::Azw3).unwrap();
+        assert_eq!(book.manifest.chapters.len(), 1);
+        let ch = book.load_chapter(0).unwrap();
+        assert!(!ch.blocks.is_empty());
+
+        // Empty and missing files fail gracefully without panicking.
+        assert!(MobiBook::open(&empty_path, BookFormatKind::Azw3).is_err());
+        assert!(MobiBook::open(&missing_path, BookFormatKind::Azw3).is_err());
+
+        let _ = std::fs::remove_file(&mobi_path);
+        let _ = std::fs::remove_file(&empty_path);
     }
 }

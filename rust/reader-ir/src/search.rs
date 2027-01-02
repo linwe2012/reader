@@ -714,6 +714,8 @@ impl IndexedChapter {
 
 const RBSX_MAGIC: &[u8; 4] = b"RBSX";
 const RBSX_VERSION: u32 = 1;
+/// Maximum raw byte size allowed when loading an `RBSX` sidecar file (256 MiB).
+pub const MAX_RBSX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Persistent/in-memory plain-text search index for an [`OpenedBook`].
 ///
@@ -795,6 +797,14 @@ impl BookSearchIndex {
             }
         }
         out
+    }
+
+    /// Loads an `RBSX` v1 binary sidecar file from disk (using memory-mapping when the
+    /// `mmap` feature is enabled, with automatic fallback to `std::io::Read`).
+    pub fn load_from_file(path: &std::path::Path) -> Result<Self, String> {
+        let bytes = crate::FileBytes::open_with_cap(path, Some(MAX_RBSX_FILE_BYTES))
+            .map_err(|e| format!("Failed to read RBSX sidecar: {e}"))?;
+        Self::decode_binary(&bytes)
     }
 
     /// Decodes an `RBSX` v1 binary sidecar buffer back into a [`BookSearchIndex`].
@@ -2386,5 +2396,41 @@ mod tests {
         assert_eq!(res.hits.len(), 1);
         assert_eq!(res.hits[0].chapter_index, 0);
         assert_eq!(res.hits[0].chapter_title, "MOBI Title");
+    }
+
+    #[test]
+    fn rbsx_load_from_file_via_mmap_and_graceful_errors() {
+        let manifest = sample_manifest();
+        let ch0 = sample_chapter_0();
+        let mut index = BookSearchIndex::new();
+        index
+            .chapters
+            .insert(0, build_indexed_chapter(&manifest, 0, &ch0));
+        let encoded = index.encode_binary();
+
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let path = dir.join(format!("reader_ir_rbsx_mmap_{pid}.rbsx"));
+        let empty_path = dir.join(format!("reader_ir_rbsx_empty_{pid}.rbsx"));
+        let missing_path = dir.join(format!("reader_ir_rbsx_missing_{pid}.rbsx"));
+
+        std::fs::write(&path, &encoded).unwrap();
+        std::fs::write(&empty_path, b"").unwrap();
+        let _ = std::fs::remove_file(&missing_path);
+
+        let view = crate::FileBytes::open_with_cap(&path, Some(MAX_RBSX_FILE_BYTES)).unwrap();
+        assert_eq!(view.is_mapped(), cfg!(feature = "mmap"));
+        assert_eq!(&*view, encoded.as_slice());
+        drop(view);
+
+        let loaded = BookSearchIndex::load_from_file(&path).expect("load_from_file ok");
+        assert_eq!(loaded.cached_chapter_count(), 1);
+        assert_eq!(loaded.chapters[&0].chapter_title, index.chapters[&0].chapter_title);
+
+        assert!(BookSearchIndex::load_from_file(&empty_path).is_err());
+        assert!(BookSearchIndex::load_from_file(&missing_path).is_err());
+
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&empty_path);
     }
 }
