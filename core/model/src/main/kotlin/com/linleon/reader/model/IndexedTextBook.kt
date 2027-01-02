@@ -991,8 +991,8 @@ object TextBookIndexer {
         val toRead = minOf(source.length, maxBytes.toLong()).toInt()
         if (toRead <= 0) return ByteArray(0)
         val buf = ByteArray(toRead)
-        val count = source.readRange(0L, buf, toRead)
-        return if (count <= 0) ByteArray(0) else if (count < toRead) buf.copyOf(count) else buf
+        val ok = source.readRange(0L, buf, toRead)
+        return if (ok) buf else ByteArray(0)
     }
 
     /** Reads a bounded range of 0-based lines for AI gap scanning without loading the whole file. */
