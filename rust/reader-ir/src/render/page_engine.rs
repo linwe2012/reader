@@ -1528,33 +1528,49 @@ impl PageBuilder {
                 height_px,
             } => {
                 let label = image_placeholder_label(resource_path, alt, caption);
-                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
-                let box_h = image_box_height(
+                let content_w = self.content_width();
+                let content_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let (box_w, box_h) = image_box_size(
                     &self.cfg,
-                    self.content_width(),
-                    max_page_h,
+                    content_w,
+                    content_h,
                     *width_px,
                     *height_px,
+                    resource_path.is_empty(),
                     &label,
                 );
-                self.ensure_space(box_h);
-                let start_y = self.cursor_y;
+                let remaining_h = self.content_bottom() - self.cursor_y;
+                let at_page_top = !self.cur.has_content && self.cursor_y <= self.cfg.pad_top_px + 0.5;
+                if !at_page_top && box_h > remaining_h {
+                    self.new_page();
+                }
+                let start_y = self.cursor_y.max(self.cfg.pad_top_px);
+                let avail_h = (self.content_bottom() - start_y).max(1.0).min(content_h);
+                let final_h = box_h.min(avail_h);
+                let final_w = if *width_px > 0 && *height_px > 0 && final_h < box_h {
+                    (final_h * (*width_px as f32 / *height_px as f32))
+                        .min(content_w)
+                        .max(1.0)
+                } else {
+                    box_w.min(content_w).max(1.0)
+                };
+                let box_x = self.content_left() + ((content_w - final_w) * 0.5).max(0.0);
                 let frame_rect = DecorativeRect {
-                    x: self.content_left(),
+                    x: box_x,
                     y: start_y,
-                    w: self.content_width(),
-                    h: box_h,
+                    w: final_w,
+                    h: final_h,
                     rx: 6.0,
                     fill_argb: self.tint_bg(),
                     stroke_argb: self.subtle_ink(0x3A),
                     stroke_width: 1.0,
                 };
-                let fallback_segments = self.layout_placeholder_segments(&label, start_y, box_h);
+                let fallback_segments = self.layout_placeholder_segments(&label, start_y, final_h);
                 self.cur.media_items.push(MediaItem {
-                    x: self.content_left(),
+                    x: box_x,
                     y: start_y,
-                    w: self.content_width(),
-                    h: box_h,
+                    w: final_w,
+                    h: final_h,
                     frame_rect,
                     draw_frame_always: false,
                     kind: MediaKind::Image {
@@ -1562,7 +1578,7 @@ impl PageBuilder {
                         fallback_segments,
                     },
                 });
-                self.cursor_y = start_y + box_h;
+                self.cursor_y = start_y + final_h;
                 self.cur.has_content = true;
                 self.add_gap(self.cfg.paragraph_gap_px);
             }
@@ -3395,17 +3411,26 @@ impl PageCounter {
                 height_px,
             } => {
                 let label = image_placeholder_label(resource_path, alt, caption);
-                let max_page_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
-                let box_h = image_box_height(
+                let content_w = self.content_width();
+                let content_h = (self.content_bottom() - self.cfg.pad_top_px).max(32.0);
+                let (_box_w, box_h) = image_box_size(
                     &self.cfg,
-                    self.content_width(),
-                    max_page_h,
+                    content_w,
+                    content_h,
                     *width_px,
                     *height_px,
+                    resource_path.is_empty(),
                     &label,
                 );
-                self.ensure_space(box_h);
-                self.cursor_y += box_h;
+                let remaining_h = self.content_bottom() - self.cursor_y;
+                let at_page_top = !self.has_content && self.cursor_y <= self.cfg.pad_top_px + 0.5;
+                if !at_page_top && box_h > remaining_h {
+                    self.new_page();
+                }
+                let start_y = self.cursor_y.max(self.cfg.pad_top_px);
+                let avail_h = (self.content_bottom() - start_y).max(1.0).min(content_h);
+                let final_h = box_h.min(avail_h);
+                self.cursor_y = start_y + final_h;
                 self.has_content = true;
                 self.add_gap(self.cfg.paragraph_gap_px);
             }
@@ -3740,30 +3765,37 @@ fn placeholder_box_natural_height(cfg: &PageViewportConfig, content_w: f32, labe
     text_h + pad_y * 2.0
 }
 
-fn image_box_height(
+fn image_box_size(
     cfg: &PageViewportConfig,
     content_w: f32,
-    max_page_h: f32,
+    content_h: f32,
     width_px: u32,
     height_px: u32,
+    is_placeholder_only: bool,
     label: &str,
-) -> f32 {
-    let label_h = placeholder_box_natural_height(cfg, content_w, label);
-    let max_media_h = (max_page_h * 0.72).max(cfg.font_size_px * 4.0);
-    let min_h = if width_px > 0 && height_px > 0 {
-        let ratio = (height_px as f32 / width_px as f32).clamp(0.2, 1.8);
-        (content_w * ratio)
-            .min(max_media_h)
-            .max(cfg.font_size_px * 3.0)
-    } else {
-        // Most EPUB <img> tags omit explicit HTML width/height attributes; reserve a readable
-        // illustration box instead of shrinking covers/diagrams into a 2-line strip.
-        (content_w * 0.65)
-            .max(max_page_h * 0.42)
-            .min(max_media_h)
-            .max(cfg.font_size_px * 4.0)
-    };
-    label_h.max(min_h).min(max_page_h)
+) -> (f32, f32) {
+    let safe_w = content_w.max(1.0);
+    let safe_h = content_h.max(32.0);
+    if !is_placeholder_only && width_px > 0 && height_px > 0 {
+        let nat_w = width_px as f32;
+        let nat_h = height_px as f32;
+        let scaled_h = safe_w * (nat_h / nat_w);
+        if scaled_h > safe_h {
+            // Height-constrained: clamp height to content_h and scale width proportionally.
+            let clamped_h = safe_h;
+            let clamped_w = (clamped_h * (nat_w / nat_h)).min(safe_w).max(1.0);
+            return (clamped_w, clamped_h);
+        }
+        return (safe_w, scaled_h.max(1.0).min(safe_h));
+    }
+    let label_h = placeholder_box_natural_height(cfg, safe_w, label);
+    let max_media_h = (safe_h * 0.72).max(cfg.font_size_px * 4.0).min(safe_h);
+    let min_h = (safe_w * 0.65)
+        .max(safe_h * 0.42)
+        .min(max_media_h)
+        .max(cfg.font_size_px * 4.0)
+        .min(safe_h);
+    (safe_w, label_h.max(min_h).min(safe_h))
 }
 
 fn svg_box_plan(
@@ -4841,5 +4873,130 @@ mod tests {
             .commands
             .iter()
             .any(|c| matches!(c, DisplayCommand::DrawTextRun { text, .. } if text.contains("Hello"))));
+    }
+
+    #[test]
+    fn tall_block_image_clamps_to_content_height_and_scales_width_proportionally() {
+        use crate::{Block, ChapterIr};
+
+        let chapter = ChapterIr {
+            chapter_index: 0,
+            title: "Anatomy".into(),
+            href: "ch1.xhtml".into(),
+            blocks: vec![Block::Image {
+                id: "fig1".into(),
+                resource_path: "images/squat_diagram.png".into(),
+                alt: "Tall anatomical diagram".into(),
+                caption: String::new(),
+                width_px: 500,
+                height_px: 1500,
+            }],
+            fallback_reason: crate::FallbackReason::None,
+            fallback_detail: String::new(),
+        };
+        let cfg = PageViewportConfig {
+            width_px: 400,
+            height_px: 600,
+            pad_left_px: 20.0,
+            pad_top_px: 40.0,
+            pad_right_px: 20.0,
+            pad_bottom_px: 40.0,
+            font_size_px: 18.0,
+            line_height_mult: 1.5,
+            paragraph_gap_px: 12.0,
+            heading_scale: 1.3,
+            bg_argb: 0xFFFF_FFFF,
+            ink_argb: 0xFF11_1111,
+            accent_argb: 0xFF00_66CC,
+            first_line_indent_cjk: false,
+            chapter_page_break: false,
+            is_dark: false,
+        };
+        let content_w = 360.0_f32;
+        let content_h = 520.0_f32;
+        let content_bottom = 560.0_f32;
+
+        let layout = layout_chapter(&chapter, cfg);
+        assert_eq!(layout.page_count(), 1);
+        assert_eq!(count_chapter_pages(&chapter, cfg), 1);
+
+        let page = &layout.pages[0];
+        assert_eq!(page.media_items.len(), 1);
+        let item = &page.media_items[0];
+        // Clamped to content_h, top edge never bleeds above pad_top_px, bottom never overflows.
+        assert!(item.y >= cfg.pad_top_px - 0.01);
+        assert!((item.h - content_h).abs() < 0.01, "expected h={content_h}, got {}", item.h);
+        assert!(item.y + item.h <= content_bottom + 0.01);
+        // Width scaled proportionally to preserve 500:1500 (1:3) aspect ratio and centered.
+        let expected_w = content_h * (500.0 / 1500.0);
+        assert!((item.w - expected_w).abs() < 0.05, "expected w={expected_w}, got {}", item.w);
+        assert!(item.w <= content_w + 0.01);
+        let expected_x = cfg.pad_left_px + (content_w - expected_w) * 0.5;
+        assert!((item.x - expected_x).abs() < 0.05, "expected x={expected_x}, got {}", item.x);
+    }
+
+    #[test]
+    fn medium_block_image_pushes_to_next_page_when_remaining_space_insufficient() {
+        use crate::{Block, ChapterIr, Inline};
+
+        // Enough paragraphs to occupy > half of page 0, leaving < 360px remaining.
+        let mut blocks = Vec::new();
+        for i in 0..8 {
+            blocks.push(Block::Paragraph {
+                id: format!("p{i}"),
+                style: Default::default(),
+                inlines: vec![Inline::Text {
+                    text: "This is a body paragraph before the anatomical diagram on page one.".into(),
+                    style: InlineStyle::default(),
+                }],
+            });
+        }
+        blocks.push(Block::Image {
+            id: "fig2".into(),
+            resource_path: "images/muscle_group.png".into(),
+            alt: "Medium diagram".into(),
+            caption: String::new(),
+            width_px: 360,
+            height_px: 360,
+        });
+
+        let chapter = ChapterIr {
+            chapter_index: 0,
+            title: "Chapter 2".into(),
+            href: "ch2.xhtml".into(),
+            blocks,
+            fallback_reason: crate::FallbackReason::None,
+            fallback_detail: String::new(),
+        };
+        let cfg = PageViewportConfig {
+            width_px: 400,
+            height_px: 600,
+            pad_left_px: 20.0,
+            pad_top_px: 40.0,
+            pad_right_px: 20.0,
+            pad_bottom_px: 40.0,
+            font_size_px: 18.0,
+            line_height_mult: 1.5,
+            paragraph_gap_px: 12.0,
+            heading_scale: 1.3,
+            bg_argb: 0xFFFF_FFFF,
+            ink_argb: 0xFF11_1111,
+            accent_argb: 0xFF00_66CC,
+            first_line_indent_cjk: false,
+            chapter_page_break: false,
+            is_dark: false,
+        };
+        let content_bottom = 560.0_f32;
+
+        let layout = layout_chapter(&chapter, cfg);
+        assert_eq!(layout.page_count(), 2, "medium image should move to page 2");
+        assert_eq!(count_chapter_pages(&chapter, cfg), layout.page_count());
+        assert!(layout.pages[0].media_items.is_empty(), "page 0 should not contain sliced image");
+        assert_eq!(layout.pages[1].media_items.len(), 1);
+        let item = &layout.pages[1].media_items[0];
+        assert!((item.y - cfg.pad_top_px).abs() < 0.01, "image should start at pad_top on page 2");
+        assert!((item.h - 360.0).abs() < 0.01);
+        assert!((item.w - 360.0).abs() < 0.01);
+        assert!(item.y + item.h <= content_bottom + 0.01);
     }
 }
