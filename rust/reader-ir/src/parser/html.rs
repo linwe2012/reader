@@ -1191,6 +1191,9 @@ pub fn parse_html_to_chapter_with_layout(
     let mut math_id = String::new();
     let mut math_display = false;
 
+    // Embedded <audio> / <video> capture state (emits backward-compatible Inline::Link)
+    let mut active_media: Option<ActiveMedia> = None;
+
     let flush_current = |blocks: &mut Vec<Block>,
                          typography_records: &mut Vec<TypographyRecord>,
                          wrapper_stack: &mut Vec<OpenWrapper>,
@@ -1660,6 +1663,68 @@ pub fn parse_html_to_chapter_with_layout(
                             | "use"
                     ) {
                         svg_shape_count += 1;
+                    }
+                }
+                continue;
+            }
+
+            // Inside <audio> / <video> capture
+            if active_media.is_some() {
+                if !is_closing && local_tag == "source" {
+                    if let Some(ref mut media) = active_media {
+                        if media.src.is_empty() {
+                            if let Some(raw_src) = attrs.get("src") {
+                                let resolved = resolve_relative_path(href, raw_src);
+                                if !resolved.is_empty() {
+                                    media.src = resolved;
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
+                let matches_close = is_closing
+                    && matches!(
+                        (active_media.as_ref().map(|m| m.is_video), local_tag),
+                        (Some(true), "video") | (Some(false), "audio")
+                    );
+                if matches_close {
+                    let media = active_media.take().unwrap();
+                    let style = style_stack.last().unwrap().clone();
+                    let emitted_block_start = media.was_block_start
+                        && !media.in_table_cell
+                        && !media.src.is_empty();
+                    emit_media_node(
+                        media,
+                        style,
+                        link_stack.last().and_then(|l| l.as_ref()),
+                        &mut cur_id,
+                        &mut cur_inlines,
+                        &mut cur_cell_inlines,
+                    );
+                    if emitted_block_start {
+                        flush_current(
+                            &mut blocks,
+                            &mut typography_records,
+                            &mut wrapper_stack,
+                            &mut cur_kind,
+                            &mut cur_id,
+                            &mut cur_marker,
+                            &mut cur_depth,
+                            &mut cur_block_style,
+                            &mut cur_computed_style,
+                            &mut cur_inlines,
+                            &mut chapter_title,
+                            in_blockquote,
+                            in_footnote_aside,
+                            &mut footnote_id,
+                            figure_image_block_idx,
+                            figure_image_count,
+                            doc_direction,
+                            emit_typography,
+                            &mut image_size_records,
+                            &mut pending_block_image,
+                        );
                     }
                 }
                 continue;
@@ -2153,6 +2218,71 @@ pub fn parse_html_to_chapter_with_layout(
                     svg_height_px = parse_px_attr(attrs.get("height"));
                     svg_shape_count = 0;
                     svg_image_block = None;
+                }
+                continue;
+            }
+
+            if local_tag == "audio" || local_tag == "video" {
+                let in_table_cell = in_table && in_cell;
+                if in_table && !in_cell {
+                    continue;
+                }
+                let src = attrs
+                    .get("src")
+                    .map(|raw| resolve_relative_path(href, raw))
+                    .unwrap_or_default();
+                let media = ActiveMedia {
+                    is_video: local_tag == "video",
+                    id: attrs.get("id").cloned().unwrap_or_default(),
+                    src,
+                    title: attrs
+                        .get("title")
+                        .or_else(|| attrs.get("aria-label"))
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_default(),
+                    fallback_text: String::new(),
+                    in_table_cell,
+                    was_block_start: !in_table_cell && cur_inlines.is_empty(),
+                };
+                if is_self_closing {
+                    let style = style_stack.last().unwrap().clone();
+                    let emitted_block_start = media.was_block_start
+                        && !media.in_table_cell
+                        && !media.src.is_empty();
+                    emit_media_node(
+                        media,
+                        style,
+                        link_stack.last().and_then(|l| l.as_ref()),
+                        &mut cur_id,
+                        &mut cur_inlines,
+                        &mut cur_cell_inlines,
+                    );
+                    if emitted_block_start {
+                        flush_current(
+                            &mut blocks,
+                            &mut typography_records,
+                            &mut wrapper_stack,
+                            &mut cur_kind,
+                            &mut cur_id,
+                            &mut cur_marker,
+                            &mut cur_depth,
+                            &mut cur_block_style,
+                            &mut cur_computed_style,
+                            &mut cur_inlines,
+                            &mut chapter_title,
+                            in_blockquote,
+                            in_footnote_aside,
+                            &mut footnote_id,
+                            figure_image_block_idx,
+                            figure_image_count,
+                            doc_direction,
+                            emit_typography,
+                            &mut image_size_records,
+                            &mut pending_block_image,
+                        );
+                    }
+                } else {
+                    active_media = Some(media);
                 }
                 continue;
             }
@@ -3100,6 +3230,23 @@ pub fn parse_html_to_chapter_with_layout(
                 pre_buf.push_str(raw_text);
                 continue;
             }
+            if let Some(ref mut media) = active_media {
+                if media.fallback_text.len() < 512 {
+                    let decoded = decode_html_entities(raw_text);
+                    let collapsed = collapse_ws(&decoded);
+                    if !collapsed.is_empty() {
+                        media.fallback_text.push_str(&collapsed);
+                        if media.fallback_text.len() > 512 {
+                            let mut cut = 512;
+                            while cut > 0 && !media.fallback_text.is_char_boundary(cut) {
+                                cut -= 1;
+                            }
+                            media.fallback_text.truncate(cut);
+                        }
+                    }
+                }
+                continue;
+            }
             let decoded = decode_html_entities(raw_text);
             if in_ruby {
                 if in_rp {
@@ -3138,6 +3285,18 @@ pub fn parse_html_to_chapter_with_layout(
                 link_stack.last().and_then(|l| l.as_ref()),
             );
         }
+    }
+
+    if let Some(media) = active_media.take() {
+        let style = style_stack.last().unwrap().clone();
+        emit_media_node(
+            media,
+            style,
+            link_stack.last().and_then(|l| l.as_ref()),
+            &mut cur_id,
+            &mut cur_inlines,
+            &mut cur_cell_inlines,
+        );
     }
 
     flush_current(
@@ -3404,6 +3563,80 @@ fn trim_inlines(inlines: &mut Vec<Inline>) {
     }
 }
 
+struct ActiveMedia {
+    is_video: bool,
+    id: String,
+    src: String,
+    title: String,
+    fallback_text: String,
+    in_table_cell: bool,
+    was_block_start: bool,
+}
+
+fn format_media_link(media: &ActiveMedia) -> Option<(String, String)> {
+    let src = media.src.trim();
+    if src.is_empty() {
+        return None;
+    }
+    let (scheme_kind, label_kind) = if media.is_video {
+        ("video", "Video")
+    } else {
+        ("audio", "Audio")
+    };
+    let display_name = if !media.title.is_empty() {
+        media.title.as_str()
+    } else {
+        let cleaned = src.split('?').next().unwrap_or(src);
+        cleaned
+            .rsplit('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(cleaned)
+    };
+    Some((
+        format!("[{label_kind}: {display_name}]"),
+        format!("media:{scheme_kind}:{src}"),
+    ))
+}
+
+fn emit_media_node(
+    media: ActiveMedia,
+    style: InlineStyle,
+    active_link: Option<&ActiveLink>,
+    cur_id: &mut String,
+    cur_inlines: &mut Vec<Inline>,
+    cur_cell_inlines: &mut Vec<Inline>,
+) {
+    if let Some((label, href)) = format_media_link(&media) {
+        if media.in_table_cell {
+            cur_cell_inlines.push(Inline::Link {
+                text: label,
+                href,
+                style,
+            });
+        } else {
+            if media.was_block_start && cur_id.is_empty() && !media.id.is_empty() {
+                *cur_id = media.id;
+            }
+            cur_inlines.push(Inline::Link {
+                text: label,
+                href,
+                style,
+            });
+        }
+    } else {
+        let fallback = media.fallback_text.trim();
+        if !fallback.is_empty() {
+            let target = if media.in_table_cell {
+                cur_cell_inlines
+            } else {
+                cur_inlines
+            };
+            push_inline_text(target, fallback, style, active_link);
+        }
+    }
+}
+
 #[cfg(test)]
 mod inline_font_tests {
     use super::*;
@@ -3496,5 +3729,111 @@ mod inline_font_tests {
         let encoded = encode_chapter_with_layout(&chapter, layout.as_ref());
         let (decoded, _) = decode_chapter_with_layout(&encoded, layout_features::ALL).unwrap();
         assert_eq!(decoded, chapter);
+    }
+
+    #[test]
+    fn audio_and_video_emit_backward_compatible_media_links_and_round_trip() {
+        let html = r#"<html><body>
+            <p>Intro</p>
+            <audio id="a1" controls title="Pronunciation">
+                <source src="../audio/word.mp3" type="audio/mpeg" />
+                <source src="../audio/word.ogg" type="audio/ogg" />
+                Your reader does not support audio.
+            </audio>
+            <video id="v1" controls>
+                <source src="../video/demo.mp4" type="video/mp4" />
+                <p>Fallback video paragraph should not leak.</p>
+            </video>
+            <p>Listen: <audio src="../audio/inline.mp3" /> now.</p>
+            <audio controls>Audio fallback only</audio>
+            <audio src="../audio/unclosed.mp3">
+        </body></html>"#;
+
+        let ch = parse_html_to_chapter(html, 0, "OEBPS/Text/ch1.xhtml", "");
+        assert_eq!(ch.fallback_reason, FallbackReason::None);
+
+        let encoded = encode_chapter_with_layout(&ch, None);
+        let (decoded, _) = decode_chapter_with_layout(&encoded, 0).unwrap();
+        assert_eq!(decoded, ch);
+
+        let all_links: Vec<(&str, &str)> = ch
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Paragraph { inlines, .. } => Some(inlines),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|i| match i {
+                Inline::Link { text, href, .. } => Some((text.as_str(), href.as_str())),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(
+            all_links,
+            vec![
+                ("[Audio: Pronunciation]", "media:audio:OEBPS/audio/word.mp3"),
+                ("[Video: demo.mp4]", "media:video:OEBPS/video/demo.mp4"),
+                ("[Audio: inline.mp3]", "media:audio:OEBPS/audio/inline.mp3"),
+                ("[Audio: unclosed.mp3]", "media:audio:OEBPS/audio/unclosed.mp3"),
+            ]
+        );
+
+        assert!(
+            ch.blocks
+                .iter()
+                .any(|b| matches!(b, Block::Paragraph { id, .. } if id == "a1")),
+            "expected standalone audio block to keep id"
+        );
+        assert!(
+            ch.blocks
+                .iter()
+                .any(|b| matches!(b, Block::Paragraph { id, .. } if id == "v1")),
+            "expected standalone video block to keep id"
+        );
+
+        let full_text: String = ch
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Paragraph { inlines, .. } => Some(inlines),
+                _ => None,
+            })
+            .flatten()
+            .map(|i| match i {
+                Inline::Text { text, .. } | Inline::Link { text, .. } => text.as_str(),
+                _ => "",
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+
+        assert!(
+            !full_text.contains("Your reader does not support audio"),
+            "fallback text should be suppressed when <source> exists: {full_text}"
+        );
+        assert!(
+            !full_text.contains("Fallback video paragraph should not leak"),
+            "fallback child block should be suppressed when <source> exists: {full_text}"
+        );
+        assert!(
+            full_text.contains("Audio fallback only"),
+            "fallback text should be preserved when no source exists: {full_text}"
+        );
+    }
+
+    #[test]
+    fn media_inside_table_cell_emits_into_cell_inlines() {
+        let html = r#"<table><tr><td><video src="../video/cell.mp4" title="Clip"></video></td></tr></table>"#;
+        let ch = parse_html_to_chapter(html, 0, "OEBPS/Text/ch1.xhtml", "");
+        let Block::Table { rows, .. } = &ch.blocks[0] else {
+            panic!("expected table block, got {:?}", ch.blocks);
+        };
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].cells[0].inlines.iter().any(|i| matches!(
+            i,
+            Inline::Link { text, href, .. }
+                if text == "[Video: Clip]" && href == "media:video:OEBPS/video/cell.mp4"
+        )));
     }
 }

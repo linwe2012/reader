@@ -2485,4 +2485,70 @@ mod tests {
         assert_eq!(sheet.font_faces[1].weight, 700);
         assert!(sheet.font_faces[1].italic);
     }
+
+    #[test]
+    fn css_var_cycle_terminates_safely_and_resolves_fallbacks() {
+        let mut props = HashMap::new();
+        props.insert("--self".to_string(), "var(--self)".to_string());
+        props.insert("--a".to_string(), "var(--b)".to_string());
+        props.insert("--b".to_string(), "var(--a)".to_string());
+        props.insert("--leaf".to_string(), "14px".to_string());
+        props.insert("--chain".to_string(), "var(--missing, var(--leaf))".to_string());
+
+        // Self and mutual cycles terminate at depth cap without panicking or looping.
+        let self_res = resolve_css_vars("var(--self)", Some(&props), 0);
+        assert!(self_res.contains("var(--self)"));
+        let mutual_res = resolve_css_vars("var(--a)", Some(&props), 0);
+        assert!(mutual_res.contains("var(--"));
+
+        // Nested fallback resolves cleanly.
+        assert_eq!(resolve_css_vars("var(--chain)", Some(&props), 0), "14px");
+        assert_eq!(resolve_css_vars("var(--missing)", Some(&props), 0), "");
+
+        // End-to-end style resolution with cyclic custom property does not hang or crash.
+        let rules = Vec::new();
+        let node = ElementNode {
+            tag: "p".to_string(),
+            id: None,
+            classes: vec![],
+        };
+        let style = resolve_element_style(
+            &rules,
+            &[node],
+            Some("--a: var(--b); --b: var(--a); margin-left: var(--a);"),
+            &ComputedStyle::default(),
+            WritingDirection::Ltr,
+        );
+        assert_eq!(style.margin_left, CssLength::absent());
+    }
+
+    #[test]
+    fn css_calc_rejects_div_zero_mismatched_units_and_excessive_nesting() {
+        // Division by zero and division by dimensioned values.
+        assert!(eval_css_calc("100px / 0").is_none());
+        assert!(eval_css_calc("10px / (2 - 2)").is_none());
+        assert!(eval_css_calc("100px / 2px").is_none());
+
+        // Mismatched units in +/- and dimensioned * dimensioned.
+        assert!(eval_css_calc("10px + 2em").is_none());
+        assert!(eval_css_calc("100% - 5px").is_none());
+        assert!(eval_css_calc("2px * 3px").is_none());
+
+        // Zero adapts to the other operand's unit.
+        assert_eq!(eval_css_calc("0 + 12px"), Some((12.0, CalcUnit::Px)));
+        assert_eq!(eval_css_calc("2em - 0"), Some((2.0, CalcUnit::Em)));
+
+        // Valid nested parentheses.
+        let nested = eval_css_calc("((10px + 6px) * 2) / 4").unwrap();
+        assert_eq!(nested.1, CalcUnit::Px);
+        assert!((nested.0 - 8.0).abs() < 0.001);
+
+        // Excessive nesting depth hits the guard cleanly (depth >= 8 inside parse_factor).
+        assert_eq!(eval_css_calc("(((((((1px)))))))"), Some((1.0, CalcUnit::Px)));
+        assert!(eval_css_calc("((((((((1px))))))))").is_none());
+
+        // Malformed expressions.
+        assert!(eval_css_calc("(10px + 2px").is_none());
+        assert!(eval_css_calc("10px trailing").is_none());
+    }
 }

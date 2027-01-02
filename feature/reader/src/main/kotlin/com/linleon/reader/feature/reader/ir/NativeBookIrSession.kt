@@ -81,6 +81,7 @@ class NativeBookIrSession private constructor(
     val format: BookFormat,
     val renderMode: BookRenderEngineMode,
     private val chapterCacheDir: File?,
+    private val baseCacheDir: File?,
     private val chapterStartLines: IntArray,
     val totalVirtualLines: Int,
     private val requestedLayoutFeatures: Int,
@@ -435,30 +436,37 @@ class NativeBookIrSession private constructor(
     }
 
     /**
-     * Resolves a footnote reference (`chapterIndex`, `anchorId`) into previewable [TextBlock]s
-     * and its target virtual line index so the UI can show an in-place popup with a "Go to" action.
+     * Resolves a footnote or internal anchor reference (`chapterIndex`, `anchorId`) into
+     * previewable [TextBlock]s and its target virtual line index so the UI can show an
+     * in-place popup with a "Go to" action for both footnotes and internal links (e.g.
+     * `#section`, `ch2.xhtml#tables`, or chapter-level `ch2.xhtml`).
      */
     fun resolveFootnotePreview(
         chapterIndex: Int,
         anchorId: String,
     ): IrFootnotePreview? {
-        if (closed || chapterIndex !in manifest.chapters.indices || anchorId.isBlank()) return null
+        if (closed || chapterIndex !in manifest.chapters.indices) return null
         val chapter = loadChapterSync(chapterIndex) ?: return null
+        val normalizedAnchor = anchorId.trim().removePrefix("#")
         val startLine = chapterStartLine(chapterIndex)
         val endLineExclusive = chapterEndLineExclusive(chapterIndex)
         val chapterSpan = (endLineExclusive - startLine).coerceAtLeast(1)
         var slot = if (needsChapterHeading(manifest, chapter)) 1 else 0
         var targetSlot: Int? = null
         var matchedBlockIdx = -1
-        chapter.blocks.forEachIndexed { idx, block ->
-            val blockId = blockAnchorId(block)
-            if (targetSlot == null && blockId == anchorId) {
-                targetSlot = slot
-                matchedBlockIdx = idx
+        if (normalizedAnchor.isNotEmpty()) {
+            chapter.blocks.forEachIndexed { idx, block ->
+                val blockId = blockAnchorId(block)
+                if (targetSlot == null && blockId == normalizedAnchor) {
+                    targetSlot = slot
+                    matchedBlockIdx = idx
+                }
+                if (searchSlot(block, countOnly = true) { false } != null) {
+                    slot++
+                }
             }
-            if (searchSlot(block, countOnly = true) { false } != null) {
-                slot++
-            }
+        } else {
+            slot = slot.coerceAtLeast(1)
         }
         val exactMatch = matchedBlockIdx >= 0
         val foundIdx = if (exactMatch) matchedBlockIdx else 0
@@ -468,19 +476,18 @@ class NativeBookIrSession private constructor(
         val targetLineIndex =
             (startLine + ((foundSlot.toLong() * chapterSpan) / totalLocal).toInt())
                 .coerceIn(startLine, (endLineExclusive - 1).coerceAtLeast(startLine))
+        val chapterTitle =
+            chapter.title.ifBlank { manifest.chapters[chapterIndex].title }.trim()
         val label =
-            when (foundBlock) {
-                is IrBlock.Footnote -> foundBlock.label.ifBlank { anchorId.removePrefix("fn-") }
-                else -> {
-                    val lower = anchorId.lowercase()
-                    when {
-                        lower.contains("fig") || lower.contains("ils") -> "Image credit"
-                        exactMatch -> anchorId.removePrefix("fn-")
-                        else -> chapter.title.ifBlank { anchorId.removePrefix("fn-") }
-                    }
-                }
-            }.ifBlank { "Note" }
-        val includeNeighbors = !exactMatch || foundBlock is IrBlock.Heading || foundBlock is IrBlock.Image
+            resolvePreviewLabel(
+                foundBlock = foundBlock,
+                anchorId = normalizedAnchor,
+                exactMatch = exactMatch,
+                chapterTitle = chapterTitle,
+            )
+        val includeNeighbors =
+            foundBlock !is IrBlock.Table &&
+                (!exactMatch || foundBlock is IrBlock.Heading || foundBlock is IrBlock.Image)
         val maxBlocks = if (includeNeighbors) 3 else 1
         val maxChars = 420
         val previewBlocks = mutableListOf<TextBlock>()
@@ -504,6 +511,52 @@ class NativeBookIrSession private constructor(
         )
     }
 
+    private fun resolvePreviewLabel(
+        foundBlock: IrBlock,
+        anchorId: String,
+        exactMatch: Boolean,
+        chapterTitle: String,
+    ): String {
+        if (foundBlock is IrBlock.Footnote) {
+            return foundBlock.label.ifBlank { anchorId.removePrefix("fn-") }.ifBlank { "Note" }
+        }
+        if (anchorId.isEmpty()) {
+            return chapterTitle.ifBlank { "Section" }
+        }
+        val lower = anchorId.lowercase()
+        return when {
+            lower.contains("fig") || lower.contains("ils") -> "Image credit"
+            exactMatch && foundBlock is IrBlock.Heading -> {
+                val headingText = flattenIrInlines(foundBlock.inlines).first.trim()
+                when {
+                    headingText.length in 1..48 -> headingText
+                    chapterTitle.isNotBlank() -> chapterTitle
+                    else -> formatInternalAnchorLabel(anchorId)
+                }
+            }
+            exactMatch && foundBlock is IrBlock.Table -> "Table"
+            exactMatch && (lower.startsWith("fn-") || lower.startsWith("note-")) ->
+                anchorId.removePrefix("fn-").ifBlank { "Note" }
+            exactMatch -> chapterTitle.ifBlank { formatInternalAnchorLabel(anchorId) }
+            chapterTitle.isNotBlank() -> chapterTitle
+            else -> formatInternalAnchorLabel(anchorId)
+        }.ifBlank { "Note" }
+    }
+
+    private fun formatInternalAnchorLabel(anchorId: String): String {
+        val cleaned =
+            anchorId
+                .removePrefix("fn-")
+                .replace('_', ' ')
+                .replace('-', ' ')
+                .trim()
+        return if (cleaned.isEmpty()) {
+            "Section"
+        } else {
+            cleaned.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
+    }
+
     private fun previewCharCount(block: TextBlock): Int =
         when (block) {
             is TextBlock.Paragraph -> block.text.length
@@ -511,6 +564,7 @@ class NativeBookIrSession private constructor(
             is TextBlock.BlockQuote -> block.text.length
             is TextBlock.ListItem -> block.text.length
             is TextBlock.CodeBlock -> block.code.length
+            is TextBlock.Table -> block.rows.sumOf { row -> row.sumOf { it.length } }
             else -> 0
         }
 
@@ -1173,6 +1227,60 @@ class NativeBookIrSession private constructor(
         }
 
     /**
+     * Extracts an embedded `<audio>` / `<video>` resource via `nativeLoadResource` into a
+     * bounded `cacheDir/ir_media/` directory (with path-traversal sanitization and oldest-first
+     * eviction) so native `MediaPlayer` / `VideoView` playback cards can read it directly.
+     * Accepts either a raw archive resource path or a `media:audio:<path>` / `media:video:<path>`
+     * marker emitted by the IR parser.
+     */
+    suspend fun extractMediaToCache(resourcePath: String): File? {
+        if (closed) return null
+        val sanitizedPath = sanitizeMediaResourcePath(resourcePath) ?: return null
+        val cacheRoot = baseCacheDir ?: return null
+        return withContext(Dispatchers.IO) {
+            if (closed) return@withContext null
+            val mediaDir = File(cacheRoot, IR_MEDIA_CACHE_DIR)
+            if (!mediaDir.exists() && !mediaDir.mkdirs()) return@withContext null
+            val ext = safeMediaExtension(sanitizedPath)
+            val cacheKey = "${sha256HexPrefix("$filePath|$sanitizedPath")}.$ext"
+            val targetFile = File(mediaDir, cacheKey)
+            val canonicalDir = runCatching { mediaDir.canonicalFile }.getOrNull() ?: return@withContext null
+            val canonicalTarget = runCatching { targetFile.canonicalFile }.getOrNull() ?: return@withContext null
+            if (canonicalTarget.parentFile != canonicalDir) return@withContext null
+
+            synchronized(mediaCacheLock) {
+                if (canonicalTarget.isFile && canonicalTarget.length() > 0L) {
+                    runCatching { canonicalTarget.setLastModified(System.currentTimeMillis()) }
+                    return@withContext canonicalTarget
+                }
+            }
+
+            val bytes =
+                withForegroundNativeLock {
+                    if (closed || handle == 0L) {
+                        null
+                    } else {
+                        NativeBookIrBridge.nativeLoadResource(handle, sanitizedPath)
+                    }
+                } ?: return@withContext null
+            if (bytes.isEmpty() || bytes.size.toLong() > MAX_MEDIA_CACHE_FILE_BYTES) {
+                return@withContext null
+            }
+
+            synchronized(mediaCacheLock) {
+                if (closed) return@withContext null
+                pruneMediaCache(canonicalDir, incomingBytes = bytes.size.toLong())
+                writeBytesAtomically(canonicalTarget, bytes)
+                if (canonicalTarget.isFile && canonicalTarget.length() == bytes.size.toLong()) {
+                    canonicalTarget
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    /**
      * Extracts and caches embedded EPUB `@font-face` fonts (with WOFF 1.0 unwrapped to SFNT in
      * Rust) into Compose [FontFamily] objects keyed by normalized lowercase `font-family` name.
      */
@@ -1291,11 +1399,80 @@ class NativeBookIrSession private constructor(
         private const val WINDOW_SHIFT_STEP = 2
         private const val MAX_WINDOW_CHAPTERS = 7
         private const val IR_CHAPTER_CACHE_DIR = "ir_chapters"
+        private const val IR_MEDIA_CACHE_DIR = "ir_media"
+        private const val MAX_MEDIA_CACHE_FILE_BYTES = 64L * 1024L * 1024L // 64 MiB per clip
+        private const val MAX_MEDIA_CACHE_TOTAL_BYTES = 128L * 1024L * 1024L // 128 MiB total cache
+        private const val MEDIA_TEMP_STALE_MS = 5L * 60L * 1000L
         private const val SEARCH_INDEX_FILENAME = "search_index.rbidx"
         private const val IR_CACHE_VERSION = 7
         private const val DEFAULT_SEARCH_MAX_RESULTS = 200
         private const val DEFAULT_SEARCH_SNIPPET_RADIUS = 36
         const val DEFAULT_SEARCH_BATCH_SIZE = 50
+        private val mediaCacheLock = Any()
+
+        /**
+         * Strips optional `media:audio:` / `media:video:` prefixes and rejects remote, inline,
+         * empty, or path-traversal resource paths.
+         */
+        internal fun sanitizeMediaResourcePath(raw: String): String? {
+            var cleaned = raw.trim()
+            if (cleaned.startsWith("media:audio:", ignoreCase = true)) {
+                cleaned = cleaned.substring("media:audio:".length)
+            } else if (cleaned.startsWith("media:video:", ignoreCase = true)) {
+                cleaned = cleaned.substring("media:video:".length)
+            }
+            cleaned = cleaned.split('#', '?').first().trim()
+            if (cleaned.isEmpty() || cleaned.indexOf('\u0000') >= 0 || cleaned.contains('\\')) {
+                return null
+            }
+            if (cleaned.startsWith("http://", ignoreCase = true) ||
+                cleaned.startsWith("https://", ignoreCase = true) ||
+                cleaned.startsWith("data:", ignoreCase = true)
+            ) {
+                return null
+            }
+            val normalized = cleaned.trimStart('/')
+            if (normalized.isEmpty()) return null
+            val segments = normalized.split('/')
+            if (segments.any { it == ".." || it == "." || it.isEmpty() }) return null
+            return normalized
+        }
+
+        internal fun safeMediaExtension(sanitizedPath: String): String {
+            val fileName = sanitizedPath.substringAfterLast('/')
+            val rawExt = fileName.substringAfterLast('.', "").lowercase()
+            return if (rawExt.matches(Regex("[a-z0-9]{1,8}"))) rawExt else "bin"
+        }
+
+        private fun pruneMediaCache(
+            mediaDir: File,
+            incomingBytes: Long,
+        ) {
+            val now = System.currentTimeMillis()
+            val files = mediaDir.listFiles() ?: return
+            val cachedFiles = mutableListOf<File>()
+            var totalBytes = 0L
+            for (file in files) {
+                if (!file.isFile) continue
+                if (file.name.startsWith('.') && file.name.endsWith(".tmp")) {
+                    if (now - file.lastModified() > MEDIA_TEMP_STALE_MS) {
+                        runCatching { file.delete() }
+                    }
+                    continue
+                }
+                cachedFiles += file
+                totalBytes += file.length()
+            }
+            if (totalBytes + incomingBytes <= MAX_MEDIA_CACHE_TOTAL_BYTES) return
+            cachedFiles.sortBy { it.lastModified() }
+            for (file in cachedFiles) {
+                if (totalBytes + incomingBytes <= MAX_MEDIA_CACHE_TOTAL_BYTES) break
+                val size = file.length()
+                if (runCatching { file.delete() }.getOrDefault(false)) {
+                    totalBytes = (totalBytes - size).coerceAtLeast(0L)
+                }
+            }
+        }
 
         internal fun isLayoutMatchingChapter(
             ext: IrChapterLayoutExt,
@@ -1894,6 +2071,7 @@ class NativeBookIrSession private constructor(
                             format = format,
                             renderMode = mode,
                             chapterCacheDir = bookCacheDir,
+                            baseCacheDir = cacheDir,
                             chapterStartLines = chapterStartLines,
                             totalVirtualLines = totalVirtualLines,
                             requestedLayoutFeatures = requestedLayoutFeatures,
