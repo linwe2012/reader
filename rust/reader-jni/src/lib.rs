@@ -333,6 +333,86 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
     env.new_string(json).unwrap_or_default()
 }
 
+const RBFN_MAGIC: &[u8; 4] = b"RBFN";
+const RBFN_VERSION: u16 = 1;
+const RBSM_MAGIC: &[u8; 4] = b"RBSM";
+const RBSM_VERSION: u16 = 1;
+
+/// Returns embedded `@font-face` entries encoded in compact little-endian `RBFN` binary format.
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeListFontFacesBinary<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) -> JByteArray<'local> {
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let faces = match book_arc.lock() {
+        Ok(mut entry) => entry.book.list_font_faces(),
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return JByteArray::default();
+        }
+    };
+    let mut out = Vec::with_capacity(12 + faces.len() * 64);
+    out.extend_from_slice(RBFN_MAGIC);
+    out.extend_from_slice(&RBFN_VERSION.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(faces.len().min(u32::MAX as usize) as u32).to_le_bytes());
+    for face in &faces {
+        write_rbsr_str(&mut out, &face.family);
+        write_rbsr_str(&mut out, &face.resource_path);
+        out.extend_from_slice(&face.weight.to_le_bytes());
+        out.push(if face.italic { 1 } else { 0 });
+    }
+    env.byte_array_from_slice(&out).unwrap_or_default()
+}
+
+/// Returns EPUB 3 SMIL Media Overlay sync points in compact little-endian `RBSM` binary format.
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeLoadMediaOverlaysBinary<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) -> JByteArray<'local> {
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let points = match book_arc.lock() {
+        Ok(mut entry) => entry.book.load_media_overlays(),
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return JByteArray::default();
+        }
+    };
+    let mut out = Vec::with_capacity(12 + points.len() * 80);
+    out.extend_from_slice(RBSM_MAGIC);
+    out.extend_from_slice(&RBSM_VERSION.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(points.len().min(u32::MAX as usize) as u32).to_le_bytes());
+    for pt in &points {
+        write_rbsr_str(&mut out, &pt.text_href);
+        write_rbsr_str(&mut out, &pt.anchor_id);
+        write_rbsr_str(&mut out, &pt.audio_href);
+        out.extend_from_slice(&pt.clip_begin_ms.to_le_bytes());
+        out.extend_from_slice(&pt.clip_end_ms.to_le_bytes());
+    }
+    env.byte_array_from_slice(&out).unwrap_or_default()
+}
+
 fn push_json_escaped(out: &mut String, s: &str) {
     let bytes = s.as_bytes();
     let mut start = 0usize;

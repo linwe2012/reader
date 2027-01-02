@@ -46,6 +46,12 @@ object NativeBookIrBridge {
     external fun nativeListFontFaces(handle: Long): String?
 
     @JvmStatic
+    external fun nativeListFontFacesBinary(handle: Long): ByteArray?
+
+    @JvmStatic
+    external fun nativeLoadMediaOverlaysBinary(handle: Long): ByteArray?
+
+    @JvmStatic
     external fun nativeSearchBook(
         handle: Long,
         query: String,
