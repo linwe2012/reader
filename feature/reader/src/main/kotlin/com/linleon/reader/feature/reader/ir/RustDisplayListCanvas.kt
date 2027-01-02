@@ -253,6 +253,7 @@ internal class RustDisplayListPainter {
         publisherColorMode: PublisherColorMode = PublisherColorMode.ADAPT_TO_THEME,
         defaultTextArgb: Int = 0xFF1A1A1A.toInt(),
         isDarkTheme: Boolean = false,
+        drawBackground: Boolean = false,
     ) {
         val saveCount = canvas.save()
         if (displayList.widthPx > 0f && displayList.heightPx > 0f && viewportWidthPx > 0f && viewportHeightPx > 0f) {
@@ -263,8 +264,10 @@ internal class RustDisplayListPainter {
             }
         }
 
-        fillPaint.color = displayList.bgArgb
-        canvas.drawRect(0f, 0f, displayList.widthPx, displayList.heightPx, fillPaint)
+        if (drawBackground) {
+            fillPaint.color = displayList.bgArgb
+            canvas.drawRect(0f, 0f, displayList.widthPx, displayList.heightPx, fillPaint)
+        }
 
         var clipDepth = 0
         var lastBaselineY = Float.NaN
@@ -418,9 +421,10 @@ internal class RustDisplayListPainter {
     ): Int {
         if (mode == PublisherColorMode.OFF || rawArgb == defaultTextArgb) return defaultTextArgb
         if (mode == PublisherColorMode.ORIGINAL) return rawArgb
+        val opaqueBgArgb = bgArgb or 0xFF000000.toInt()
         val cacheKey =
             (rawArgb.toLong() and 0xFFFF_FFFFL) xor
-                ((bgArgb.toLong() and 0xFFFF_FFFFL) shl 32) xor
+                ((opaqueBgArgb.toLong() and 0xFFFF_FFFFL) shl 32) xor
                 ((defaultTextArgb.toLong() and 0xFFFF_FFFFL) shl 16) xor
                 (if (isDarkTheme) 1L else 0L) xor
                 (if (isLargeText) 2L else 0L)
@@ -429,7 +433,7 @@ internal class RustDisplayListPainter {
                 PublisherColorMapper.mapTextColor(
                     rawArgb = rawArgb,
                     mode = mode,
-                    backgroundColor = Color(bgArgb),
+                    backgroundColor = Color(opaqueBgArgb),
                     defaultTextColor = Color(defaultTextArgb),
                     isDarkTheme = isDarkTheme,
                     isLargeText = isLargeText,
@@ -492,6 +496,7 @@ fun RustDisplayListPage(
     publisherColorMode: PublisherColorMode = PublisherColorMode.ADAPT_TO_THEME,
     defaultTextArgb: Int = 0xFF1A1A1A.toInt(),
     isDarkTheme: Boolean = false,
+    drawBackground: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val painter = remember { RustDisplayListPainter() }
@@ -508,6 +513,7 @@ fun RustDisplayListPage(
             publisherColorMode = publisherColorMode,
             defaultTextArgb = defaultTextArgb,
             isDarkTheme = isDarkTheme,
+            drawBackground = drawBackground,
         )
     }
 }

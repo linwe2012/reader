@@ -15,11 +15,17 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +71,7 @@ import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.BookOpen
@@ -76,6 +83,8 @@ import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
+import com.linleon.reader.feature.reader.computeReaderFooterReservePx
+import com.linleon.reader.feature.reader.style.readerBackgroundTexture
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
 import kotlinx.coroutines.Dispatchers
@@ -185,6 +194,7 @@ class RustRenderNavigatorController {
 /**
  * Experimental Compose viewport rendering Rust pages via hardware RBDL display lists (with RGBA fallback).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RustRenderView(
     bookHandle: Long,
@@ -207,6 +217,8 @@ fun RustRenderView(
     verticalMode: Boolean = false,
     bookCacheKey: String = "",
     navigator: RustRenderNavigatorController? = null,
+    focusModeEnabled: Boolean = false,
+    isTtsPlayerActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val systemIsDark = isSystemInDarkTheme()
@@ -224,7 +236,7 @@ fun RustRenderView(
             )
         }
     val accentColor = MaterialTheme.colorScheme.primary
-    val bgArgb = effectivePalette.backgroundColor.toArgb()
+    val bgArgb = effectivePalette.backgroundColor.toArgb() and 0x00FFFFFF
     val inkArgb = effectivePalette.textColor.toArgb()
     val accentArgb = accentColor.toArgb()
     val isDark = effectivePalette.isDark
@@ -241,18 +253,52 @@ fun RustRenderView(
     val currentOnNoteSelection by rememberUpdatedState(onNoteSelection)
     val currentOnBookPageCountsReady by rememberUpdatedState(onBookPageCountsReady)
 
+    val hideStatusBar = settings.hideReaderStatusBar || focusModeEnabled
+    val hideNavBar = settings.hideReaderNavigationBar || focusModeEnabled
+    val topInsets =
+        if (hideStatusBar) {
+            WindowInsets.displayCutout
+        } else {
+            WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        }
+    val readerInsets =
+        if (hideNavBar) {
+            topInsets
+        } else {
+            topInsets.union(WindowInsets.navigationBarsIgnoringVisibility)
+        }
+    val footerReservePx =
+        computeReaderFooterReservePx(
+            settings = settings,
+            focusModeEnabled = focusModeEnabled,
+            isTtsPlayerActive = isTtsPlayerActive,
+            density = density,
+        )
+
     BoxWithConstraints(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(effectivePalette.backgroundColor),
+                .readerBackgroundTexture(
+                    baseColor = effectivePalette.backgroundColor,
+                    texture = settings.backgroundTexture,
+                    intensity = settings.sanitizedTextureIntensity,
+                    isDark = isDark,
+                    customTexture = settings.activeCustomTexture,
+                ),
     ) {
         val widthPx = with(density) { maxWidth.toPx().roundToInt().coerceAtLeast(1) }
         val heightPx = with(density) { maxHeight.toPx().roundToInt().coerceAtLeast(1) }
-        val padLeftPx = with(density) { settings.sanitizedHorizontalMarginDp.dp.toPx() }
-        val padRightPx = padLeftPx
-        val padTopPx = with(density) { settings.sanitizedVerticalMarginDp.dp.toPx() }
-        val padBottomPx = padTopPx
+        val insetLeftPx = readerInsets.getLeft(density, LayoutDirection.Ltr).toFloat()
+        val insetRightPx = readerInsets.getRight(density, LayoutDirection.Ltr).toFloat()
+        val insetTopPx = readerInsets.getTop(density).toFloat()
+        val insetBottomPx = readerInsets.getBottom(density).toFloat()
+        val horizontalMarginPx = with(density) { settings.sanitizedHorizontalMarginDp.dp.toPx() }
+        val verticalMarginPx = with(density) { settings.sanitizedVerticalMarginDp.dp.toPx() }
+        val padLeftPx = horizontalMarginPx + insetLeftPx
+        val padRightPx = horizontalMarginPx + insetRightPx
+        val padTopPx = verticalMarginPx + insetTopPx
+        val padBottomPx = verticalMarginPx + insetBottomPx + footerReservePx
         val fontSizePx =
             with(density) {
                 (BASE_BODY_FONT_SP * settings.sanitizedFontSizeScale).sp.toPx().coerceAtLeast(12f)
@@ -936,7 +982,13 @@ fun RustRenderView(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .semantics {
+                            .readerBackgroundTexture(
+                                baseColor = effectivePalette.backgroundColor,
+                                texture = settings.backgroundTexture,
+                                intensity = settings.sanitizedTextureIntensity,
+                                isDark = isDark,
+                                customTexture = settings.activeCustomTexture,
+                            ).semantics {
                                 if (pagePlainText.isNotEmpty()) {
                                     text = AnnotatedString(pagePlainText)
                                 }
@@ -1146,12 +1198,7 @@ fun RustRenderView(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(effectivePalette.backgroundColor),
-                        )
+                        Box(modifier = Modifier.fillMaxSize())
                     }
 
                     if (pageSelection != null && !pageSelection.result.isEmpty) {
@@ -1402,52 +1449,6 @@ fun RustRenderView(
                     start = Offset(0f, guideLineYPx),
                     end = Offset(size.width, guideLineYPx),
                     strokeWidth = guideStrokePx,
-                )
-            }
-        }
-
-        // Subtle experimental badge verifying the Rust native renderer is active
-        if (pageCount > 0 && layoutHandle > 0L) {
-            val badgeShape = RoundedCornerShape(999.dp)
-            val glassEnabled = LocalQuietGlassEnabled.current
-            val prefixSums = bookPagePrefixSums
-            val totalBookPages = bookTotalPages
-            val badgeText =
-                if (prefixSums != null &&
-                    totalBookPages > 0 &&
-                    chapterIndex in prefixSums.indices
-                ) {
-                    val globalPage =
-                        (prefixSums[chapterIndex] + pagerState.currentPage + 1)
-                            .coerceIn(1, totalBookPages)
-                    val displayChapterCount = max(chapterCount, prefixSums.size)
-                    "Rust · $globalPage/$totalBookPages · ch ${chapterIndex + 1}/$displayChapterCount"
-                } else {
-                    "Rust · ${pagerState.currentPage + 1}/$pageCount"
-                }
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 12.dp, bottom = 10.dp)
-                        .quietGlassBackground(
-                            color = effectivePalette.backgroundColor.copy(alpha = if (isDark) 0.72f else 0.80f),
-                            isDark = isDark,
-                            shape = badgeShape,
-                            enabled = glassEnabled,
-                            border =
-                                BorderStroke(
-                                    width = 0.5.dp,
-                                    color = effectivePalette.textColor.copy(alpha = if (isDark) 0.18f else 0.12f),
-                                ),
-                        ).padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = badgeText,
-                    color = effectivePalette.textColor.copy(alpha = 0.62f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
                 )
             }
         }

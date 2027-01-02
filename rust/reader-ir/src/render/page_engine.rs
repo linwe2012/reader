@@ -4068,7 +4068,7 @@ fn build_page_svg_with_media(
     );
     if bg_a >= 0.999 {
         let _ = write!(svg, r#"<rect x="0" y="0" width="{w}" height="{h}" fill="{bg_hex}"/>"#);
-    } else {
+    } else if bg_a > 0.001 {
         let _ = write!(
             svg,
             r#"<rect x="0" y="0" width="{w}" height="{h}" fill="{bg_hex}" fill-opacity="{bg_a:.3}"/>"#

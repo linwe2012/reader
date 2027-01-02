@@ -639,6 +639,10 @@ fun ReaderScreen(
     var rustChapterIndex by remember(state.rustRenderBookHandle, state.rustRenderChapterIndex) {
         mutableIntStateOf(state.rustRenderChapterIndex)
     }
+    var rustCurrentPageIndex by remember(state.rustRenderBookHandle) { mutableIntStateOf(0) }
+    var rustChapterPageCount by remember(state.rustRenderBookHandle) { mutableIntStateOf(0) }
+    var rustBookPagePrefixSums by remember(state.rustRenderBookHandle) { mutableStateOf<IntArray?>(null) }
+    var rustBookTotalPages by remember(state.rustRenderBookHandle) { mutableIntStateOf(0) }
     val rustNavigatorController = remember { RustRenderNavigatorController() }
 
     fun jumpToRustLocation(
@@ -2143,6 +2147,18 @@ fun ReaderScreen(
                                         null
                                     },
                                 navigator = rustNavigatorController,
+                                focusModeEnabled = state.focusModeEnabled,
+                                isTtsPlayerActive = isTtsPlayerActive,
+                                onBookPageCountsReady = { counts, total ->
+                                    val prefix = IntArray(counts.size)
+                                    var running = 0
+                                    for (i in counts.indices) {
+                                        prefix[i] = running
+                                        running += counts[i].coerceAtLeast(0)
+                                    }
+                                    rustBookPagePrefixSums = prefix
+                                    rustBookTotalPages = total
+                                },
                                 onToggleOverlay = callbacks.onToggleOverlay,
                                 onLinkTap = { href, isFootnote, text ->
                                     when {
@@ -2188,10 +2204,25 @@ fun ReaderScreen(
                                 },
                                 onPageChanged = { chIdx, pageIdx, pageCount ->
                                     rustChapterIndex = chIdx
+                                    rustCurrentPageIndex = pageIdx
+                                    rustChapterPageCount = pageCount
                                     val safeChapters = state.rustRenderChapterCount.coerceAtLeast(1)
                                     val safePages = pageCount.coerceAtLeast(1)
-                                    val chProg = (pageIdx.toDouble() / safePages.toDouble()).coerceIn(0.0, 1.0)
-                                    val totalProg = ((chIdx.toDouble() + chProg) / safeChapters.toDouble()).coerceIn(0.0, 1.0)
+                                    val chProg =
+                                        if (safePages > 1) {
+                                            (pageIdx.toDouble() / (safePages - 1).toDouble()).coerceIn(0.0, 1.0)
+                                        } else {
+                                            1.0
+                                        }
+                                    val prefixSums = rustBookPagePrefixSums
+                                    val totalBookPages = rustBookTotalPages
+                                    val totalProg =
+                                        if (prefixSums != null && totalBookPages > 1 && chIdx in prefixSums.indices) {
+                                            val globalIdx = (prefixSums[chIdx] + pageIdx).coerceIn(0, totalBookPages - 1)
+                                            (globalIdx.toDouble() / (totalBookPages - 1).toDouble()).coerceIn(0.0, 1.0)
+                                        } else {
+                                            ((chIdx.toDouble() + chProg) / safeChapters.toDouble()).coerceIn(0.0, 1.0)
+                                        }
                                     handleReaderLocatorChanged(
                                         LocatorData(
                                             href = "ir-ch:$chIdx",
@@ -2434,10 +2465,10 @@ fun ReaderScreen(
                 }
             }
 
-            // Subtle reading status bar at the bottom for EPUB/PDF when enabled in Navigation settings
+            // Unified bottom status bar for EPUB/PDF and Rust renderer (EPUB/TXT/MD) when enabled
             if (
                 !isNativeTextRender &&
-                openedPublication != null &&
+                (openedPublication != null || isRustRenderActive) &&
                 state.settings.showFooterBar &&
                 !state.focusModeEnabled &&
                 !isTtsPlayerActive &&
@@ -2448,15 +2479,15 @@ fun ReaderScreen(
                         state.settings.showFooterChapter ||
                         state.settings.showFooterProgress ||
                         state.settings.showFooterChapterProgress ||
+                        state.settings.showFooterPageNumber ||
+                        state.settings.showFooterChapterPageNumber ||
                         state.settings.showFooterBattery ||
                         state.settings.footerTimeFormat != com.linleon.reader.model.FooterTimeFormat.OFF
                 )
             ) {
-                val globalFraction = state.currentProgression.toFloat().coerceIn(0f, 1f)
+                val globalFraction = state.currentProgression.coerceIn(0.0, 1.0)
                 val chapterFraction =
-                    (state.currentLocator?.progression ?: state.currentProgression)
-                        .toFloat()
-                        .coerceIn(0f, 1f)
+                    (state.currentLocator?.progression ?: state.currentProgression).coerceIn(0.0, 1.0)
                 val showBar =
                     state.settings.showFooterProgressBar || state.settings.showFooterChapterProgressBar
                 val barFraction =
@@ -2465,94 +2496,58 @@ fun ReaderScreen(
                     state.settings.showFooterProgress || state.settings.showFooterChapterProgress
                 val percentFraction =
                     if (state.settings.showFooterChapterProgress) chapterFraction else globalFraction
-                val pct = (percentFraction * PERCENT_SCALE).roundToInt().coerceIn(0, 100)
+                val showAnyPageNumber =
+                    isRustRenderActive &&
+                        (state.settings.showFooterPageNumber || state.settings.showFooterChapterPageNumber)
+                val rustPageLabel =
+                    if (showAnyPageNumber) {
+                        val prefixSums = rustBookPagePrefixSums
+                        val totalPages = rustBookTotalPages
+                        when {
+                            state.settings.showFooterChapterPageNumber && rustChapterPageCount > 0 ->
+                                "${(rustCurrentPageIndex + 1).coerceIn(1, rustChapterPageCount)}/$rustChapterPageCount"
+                            prefixSums != null && totalPages > 0 && rustChapterIndex in prefixSums.indices -> {
+                                val globalPage = (prefixSums[rustChapterIndex] + rustCurrentPageIndex + 1).coerceIn(1, totalPages)
+                                "$globalPage/$totalPages"
+                            }
+                            rustChapterPageCount > 0 ->
+                                "${(rustCurrentPageIndex + 1).coerceIn(1, rustChapterPageCount)}/$rustChapterPageCount"
+                            else -> ""
+                        }
+                    } else {
+                        ""
+                    }
                 val batteryPercent = rememberBatteryPercent(state.settings.showFooterBattery)
                 val clockLabel = rememberFormattedClock(state.settings.footerTimeFormat)
-                val footerTint = palette.textColor.copy(alpha = 0.55f)
-                val showFooterRow =
-                    (state.settings.showFooterChapter && currentChapterTitle.isNotBlank()) ||
-                        showPercent ||
-                        batteryPercent != null ||
-                        clockLabel.isNotBlank()
-                Column(
+                val footerRight =
+                    buildReaderFooterMetricText(
+                        showProgress = showPercent,
+                        showPageNumber = showAnyPageNumber,
+                        progression = percentFraction,
+                        pageOrLineLabel = rustPageLabel,
+                        clockLabel = clockLabel,
+                    )
+                val footerNavModifier =
+                    if (!state.settings.hideReaderNavigationBar) {
+                        Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                    } else {
+                        Modifier
+                    }
+                ReaderFooterBar(
+                    chapterTitle = if (state.settings.showFooterChapter) currentChapterTitle else "",
+                    rightLabel = footerRight,
+                    batteryPercent = batteryPercent,
+                    textColor = palette.textColor,
+                    showProgressBar = showBar,
+                    showSeparator = state.settings.showFooterSeparator,
+                    progression = barFraction,
                     modifier =
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                            .then(footerNavModifier)
                             .padding(horizontal = state.settings.sanitizedHorizontalMarginDp.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (state.settings.showFooterSeparator) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(0.75.dp)
-                                    .background(palette.textColor.copy(alpha = 0.16f)),
-                        )
-                    }
-                    if (showBar) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(2.5.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.textColor.copy(alpha = 0.14f)),
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth(barFraction.coerceAtLeast(0.005f))
-                                        .height(2.5.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.textColor.copy(alpha = 0.45f)),
-                            )
-                        }
-                    }
-                    if (showFooterRow) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (state.settings.showFooterChapter) currentChapterTitle else "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = footerTint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                if (showPercent) {
-                                    Text(
-                                        text = "$pct%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = footerTint,
-                                    )
-                                }
-                                if (batteryPercent != null) {
-                                    BatteryLevelIcon(
-                                        percent = batteryPercent,
-                                        tint = footerTint,
-                                    )
-                                }
-                                if (clockLabel.isNotBlank()) {
-                                    Text(
-                                        text = clockLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = footerTint,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                )
             }
 
             // Live draggable & tap-to-assign tap-zone overlay drawn above the reading canvas
@@ -3120,7 +3115,9 @@ fun ReaderScreen(
                                 callbacks.onSetUseBookNarration(true)
                                 callbacks.onBookNarrationPlayPause()
                             },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            contentPadding =
+                                androidx.compose.foundation.layout
+                                    .PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         ) {
                             Text(
                                 text = stringResource(UiR.string.reader_book_narration_play),
@@ -3200,7 +3197,9 @@ fun ReaderScreen(
                                     callbacks.onSetUseBookNarration(false)
                                     callbacks.onTtsPlayPause()
                                 },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                contentPadding =
+                                    androidx.compose.foundation.layout
+                                        .PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             ) {
                                 Text(
                                     text = stringResource(UiR.string.reader_book_narration_switch_tts),
