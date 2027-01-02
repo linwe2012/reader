@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,6 +69,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Moon
 import com.composables.icons.lucide.MoveHorizontal
 import com.composables.icons.lucide.PanelTop
+import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Sun
 import com.linleon.reader.core.ui.components.QuietGroupCard
 import com.linleon.reader.core.ui.components.QuietHairlineDivider
@@ -103,6 +106,7 @@ internal fun EdgeDragCalloutCard(
     onSelectRight: (EdgeDragAction) -> Unit,
     onWidthChange: (Int) -> Unit,
     onTopGuardChange: (Int) -> Unit,
+    onResetEdgeDrags: () -> Unit,
 ) {
     var focused by remember {
         mutableStateOf(
@@ -124,18 +128,43 @@ internal fun EdgeDragCalloutCard(
         horizontalPadding = 14.dp,
         verticalPadding = 14.dp,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = stringResource(UiR.string.gesture_section_edge_drags),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = chrome.ink,
-            )
-            Text(
-                text = stringResource(UiR.string.gesture_edge_callout_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = chrome.inkMuted,
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(UiR.string.gesture_section_edge_drags),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = chrome.ink,
+                )
+                Text(
+                    text = stringResource(UiR.string.gesture_edge_callout_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = chrome.inkMuted,
+                )
+            }
+            if (!config.hasDefaultEdgeDrags()) {
+                TextButton(onClick = onResetEdgeDrags) {
+                    Icon(
+                        imageVector = Lucide.RotateCcw,
+                        contentDescription = null,
+                        tint = chrome.accent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(UiR.string.action_reset),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = chrome.accent,
+                    )
+                }
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -928,7 +957,7 @@ private fun MiniNotificationShade(
     }
 }
 
-private val TOP_GUARD_PRESETS_DP = listOf(0, 5, 10, 20, 32, 48)
+private val TOP_GUARD_PRESETS_DP = listOf(0, 1, 2, 5, 8, 10, 15, 20, 40, 80)
 
 @Composable
 private fun EdgeCalloutTopGuardDropdownPill(

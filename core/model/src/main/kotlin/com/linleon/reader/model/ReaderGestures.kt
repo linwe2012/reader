@@ -152,6 +152,22 @@ data class ReaderGestureConfig(
             bottomSplit = bottom,
         ).sanitized()
 
+    /** True when all edge-drag controls (left/right actions, strip width, and top guard) are at defaults. */
+    fun hasDefaultEdgeDrags(): Boolean =
+        leftEdgeDrag == EdgeDragAction.BRIGHTNESS &&
+            rightEdgeDrag == EdgeDragAction.NONE &&
+            edgeStripWidthDp == DEFAULT_EDGE_STRIP_DP &&
+            topEdgeGuardDp == DEFAULT_TOP_GUARD_DP
+
+    /** Resets only the edge-drag controls back to their default values. */
+    fun withResetEdgeDrags(): ReaderGestureConfig =
+        copy(
+            leftEdgeDrag = EdgeDragAction.BRIGHTNESS,
+            rightEdgeDrag = EdgeDragAction.NONE,
+            edgeStripWidthDp = DEFAULT_EDGE_STRIP_DP,
+            topEdgeGuardDp = DEFAULT_TOP_GUARD_DP,
+        )
+
     companion object {
         const val MIN_ZONE_SPAN = 0.12f
         const val MAX_FIRST_SPLIT = 0.76f
@@ -163,7 +179,7 @@ data class ReaderGestureConfig(
         const val MAX_EDGE_STRIP_DP = 40
         const val DEFAULT_EDGE_STRIP_DP = 24
         const val MIN_TOP_GUARD_DP = 0
-        const val MAX_TOP_GUARD_DP = 64
+        const val MAX_TOP_GUARD_DP = 80
         const val DEFAULT_TOP_GUARD_DP = 5
 
         val DEFAULT_IMAGE_OPEN_GESTURES: Set<ImageOpenGesture> =

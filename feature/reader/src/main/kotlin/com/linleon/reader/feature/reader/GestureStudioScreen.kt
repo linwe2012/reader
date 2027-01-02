@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -100,6 +101,17 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.linleon.reader.core.ui.R as UiR
+
+/** True when the effective gesture configuration for the given mode already matches defaults. */
+internal fun ReaderSettings.hasDefaultGestureConfig(isVertical: Boolean): Boolean {
+    val active =
+        if (isVertical) {
+            (verticalGestureConfig ?: gestureConfig).sanitized()
+        } else {
+            gestureConfig.sanitized()
+        }
+    return active == ReaderGestureConfig()
+}
 
 /** Resets either horizontal or vertical gesture configuration back to defaults. */
 internal fun ReaderSettings.withResetGestureDefaults(isVertical: Boolean): ReaderSettings {
@@ -157,12 +169,14 @@ fun GestureStudioScreen(
                     }
                 },
                 actions = {
-                    TextButton(
-                        onClick = {
-                            onUpdateSettings { it.withResetGestureDefaults(pagerState.currentPage == 1) }
-                        },
-                    ) {
-                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                    if (!settings.hasDefaultGestureConfig(pagerState.currentPage == 1)) {
+                        TextButton(
+                            onClick = {
+                                onUpdateSettings { it.withResetGestureDefaults(pagerState.currentPage == 1) }
+                            },
+                        ) {
+                            Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                        }
                     }
                 },
             )
@@ -240,103 +254,122 @@ internal fun GestureStudioContent(
             chrome = chrome,
             modifier = Modifier.padding(start = horizontalPadding, top = 8.dp, end = horizontalPadding),
         )
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = !isDraggingSplit,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalAlignment = Alignment.Top,
-        ) { page ->
-            val pageVertical = page == 1
-            val pageConfig =
-                if (pageVertical) {
-                    (settings.verticalGestureConfig ?: settings.gestureConfig).sanitized()
-                } else {
-                    settings.gestureConfig.sanitized()
-                }
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState(), enabled = !isDraggingSplit)
-                        .padding(horizontal = horizontalPadding, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                if (pageVertical && settings.verticalGestureConfig == null) {
-                    Text(
-                        text = stringResource(UiR.string.gesture_vertical_inherit_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = chrome.inkMuted,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-                PresetRow(
-                    selectedPreset = pageConfig.preset,
-                    chrome = chrome,
-                    onSelect = { preset -> updateConfigFor(pageVertical) { ReaderGestureConfig.forPreset(preset, it) } },
-                )
-
-                GesturePreviewCard(
-                    config = pageConfig,
-                    chrome = chrome,
-                    onTapCell = { cell -> activePicker = GesturePickerTarget.GridCell(cell) },
-                    onDraggingChange = { isDraggingSplit = it },
-                    onSplitsChanged = { l, r, t, b -> updateConfigFor(pageVertical) { it.withSplits(l, r, t, b) } },
-                )
-
-                if (!GestureResolver.hasMenuEscapeAction(pageConfig)) {
-                    NoMenuEscapeReminder(
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !isDraggingSplit,
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.Top,
+            ) { page ->
+                val pageVertical = page == 1
+                val pageConfig =
+                    if (pageVertical) {
+                        (settings.verticalGestureConfig ?: settings.gestureConfig).sanitized()
+                    } else {
+                        settings.gestureConfig.sanitized()
+                    }
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState(), enabled = !isDraggingSplit)
+                            .padding(horizontal = horizontalPadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (pageVertical && settings.verticalGestureConfig == null) {
+                        Text(
+                            text = stringResource(UiR.string.gesture_vertical_inherit_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = chrome.inkMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                    PresetRow(
+                        selectedPreset = pageConfig.preset,
                         chrome = chrome,
-                        onRestoreCenterMenu = {
-                            updateConfigFor(pageVertical) {
-                                it.withCellAction(TapGridCell.MIDDLE_CENTER, ReaderAction.TOGGLE_MENU)
+                        onSelect = { preset -> updateConfigFor(pageVertical) { ReaderGestureConfig.forPreset(preset, it) } },
+                    )
+
+                    GesturePreviewCard(
+                        config = pageConfig,
+                        chrome = chrome,
+                        onTapCell = { cell -> activePicker = GesturePickerTarget.GridCell(cell) },
+                        onDraggingChange = { isDraggingSplit = it },
+                        onSplitsChanged = { l, r, t, b -> updateConfigFor(pageVertical) { it.withSplits(l, r, t, b) } },
+                    )
+
+                    if (!GestureResolver.hasMenuEscapeAction(pageConfig)) {
+                        NoMenuEscapeReminder(
+                            chrome = chrome,
+                            onRestoreCenterMenu = {
+                                updateConfigFor(pageVertical) {
+                                    it.withCellAction(TapGridCell.MIDDLE_CENTER, ReaderAction.TOGGLE_MENU)
+                                }
+                            },
+                        )
+                    }
+
+                    EdgeDragCard(
+                        config = pageConfig,
+                        chrome = chrome,
+                        onSelectLeft = { edge -> updateConfigFor(pageVertical) { it.copy(leftEdgeDrag = edge) } },
+                        onSelectRight = { edge -> updateConfigFor(pageVertical) { it.copy(rightEdgeDrag = edge) } },
+                        onWidthChange = { widthDp -> updateConfigFor(pageVertical) { it.copy(edgeStripWidthDp = widthDp) } },
+                        onTopGuardChange = { guardDp -> updateConfigFor(pageVertical) { it.copy(topEdgeGuardDp = guardDp) } },
+                        onResetEdgeDrags = { updateConfigFor(pageVertical) { it.withResetEdgeDrags() } },
+                    )
+
+                    MultiTouchCard(
+                        config = pageConfig,
+                        chrome = chrome,
+                        onPickDoubleTap = { activePicker = GesturePickerTarget.DoubleTapCenter },
+                        onPickTwoFinger = { activePicker = GesturePickerTarget.TwoFingerTap },
+                        onPickTwoFingerDouble = { activePicker = GesturePickerTarget.TwoFingerDoubleTap },
+                    )
+
+                    ImageOpenGesturesCard(
+                        config = pageConfig,
+                        chrome = chrome,
+                        onToggleGesture = { gesture ->
+                            updateConfigFor(pageVertical) { current ->
+                                val next =
+                                    if (gesture in current.imageOpenGestures) {
+                                        current.imageOpenGestures - gesture
+                                    } else {
+                                        current.imageOpenGestures + gesture
+                                    }
+                                current.copy(imageOpenGestures = next)
                             }
                         },
                     )
+
+                    VolumeAndOptionsCard(
+                        config = pageConfig,
+                        chrome = chrome,
+                        onSelectVolume = { vol -> updateConfigFor(pageVertical) { it.copy(volumeKeyAction = vol) } },
+                        onToggleInvertVolume = { enabled -> updateConfigFor(pageVertical) { it.copy(invertVolumeKeys = enabled) } },
+                        onToggleMirrorRtl = { enabled -> updateConfigFor(pageVertical) { it.copy(mirrorInRtl = enabled) } },
+                    )
+
+                    Spacer(Modifier.height(16.dp))
                 }
-
-                EdgeDragCard(
-                    config = pageConfig,
-                    chrome = chrome,
-                    onSelectLeft = { edge -> updateConfigFor(pageVertical) { it.copy(leftEdgeDrag = edge) } },
-                    onSelectRight = { edge -> updateConfigFor(pageVertical) { it.copy(rightEdgeDrag = edge) } },
-                    onWidthChange = { widthDp -> updateConfigFor(pageVertical) { it.copy(edgeStripWidthDp = widthDp) } },
-                    onTopGuardChange = { guardDp -> updateConfigFor(pageVertical) { it.copy(topEdgeGuardDp = guardDp) } },
-                )
-
-                MultiTouchCard(
-                    config = pageConfig,
-                    chrome = chrome,
-                    onPickDoubleTap = { activePicker = GesturePickerTarget.DoubleTapCenter },
-                    onPickTwoFinger = { activePicker = GesturePickerTarget.TwoFingerTap },
-                    onPickTwoFingerDouble = { activePicker = GesturePickerTarget.TwoFingerDoubleTap },
-                )
-
-                ImageOpenGesturesCard(
-                    config = pageConfig,
-                    chrome = chrome,
-                    onToggleGesture = { gesture ->
-                        updateConfigFor(pageVertical) { current ->
-                            val next =
-                                if (gesture in current.imageOpenGestures) {
-                                    current.imageOpenGestures - gesture
-                                } else {
-                                    current.imageOpenGestures + gesture
-                                }
-                            current.copy(imageOpenGestures = next)
-                        }
-                    },
-                )
-
-                VolumeAndOptionsCard(
-                    config = pageConfig,
-                    chrome = chrome,
-                    onSelectVolume = { vol -> updateConfigFor(pageVertical) { it.copy(volumeKeyAction = vol) } },
-                    onToggleInvertVolume = { enabled -> updateConfigFor(pageVertical) { it.copy(invertVolumeKeys = enabled) } },
-                    onToggleMirrorRtl = { enabled -> updateConfigFor(pageVertical) { it.copy(mirrorInRtl = enabled) } },
-                )
-
-                Spacer(Modifier.height(16.dp))
             }
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors =
+                                    listOf(
+                                        Color.Black.copy(alpha = if (chrome.isDark) 0.14f else 0.06f),
+                                        Color.Transparent,
+                                    ),
+                            ),
+                        ),
+            )
         }
     }
 

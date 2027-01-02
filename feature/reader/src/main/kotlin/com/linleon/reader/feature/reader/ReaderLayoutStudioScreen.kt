@@ -129,10 +129,12 @@ fun ReaderLayoutStudioScreen(
                     }
                 },
                 actions = {
-                    TextButton(
-                        onClick = { onUpdateSettings { it.withResetReaderLayoutDefaults() } },
-                    ) {
-                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                    if (settings.withResetReaderLayoutDefaults() != settings) {
+                        TextButton(
+                            onClick = { onUpdateSettings { it.withResetReaderLayoutDefaults() } },
+                        ) {
+                            Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                        }
                     }
                 },
             )

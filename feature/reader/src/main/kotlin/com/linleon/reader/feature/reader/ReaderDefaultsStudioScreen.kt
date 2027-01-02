@@ -103,25 +103,40 @@ fun ReaderDefaultsStudioScreen(
                     }
                 },
                 actions = {
-                    TextButton(
-                        onClick = {
-                            onUpdateSettings { current ->
-                                current.copy(
-                                    fontFamily = "System Serif",
-                                    fontSizeScale = ReaderSettings.DEFAULT_FONT_SCALE,
-                                    lineHeight = ReaderSettings.DEFAULT_LINE_HEIGHT,
-                                    paragraphSpacingEm = ReaderSettings.DEFAULT_PARAGRAPH_SPACING,
-                                    letterSpacingEm = 0f,
-                                    horizontalMarginDp = ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP,
-                                    verticalMarginDp = ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP,
-                                    textAlignment = TextAlignment.JUSTIFIED,
-                                    comicReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
-                                    comicReadingDirectionRtl = true,
-                                )
-                            }
-                        },
-                    ) {
-                        Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                    val resetDefaults =
+                        settings.copy(
+                            fontFamily = "System Serif",
+                            fontSizeScale = ReaderSettings.DEFAULT_FONT_SCALE,
+                            lineHeight = ReaderSettings.DEFAULT_LINE_HEIGHT,
+                            paragraphSpacingEm = ReaderSettings.DEFAULT_PARAGRAPH_SPACING,
+                            letterSpacingEm = 0f,
+                            horizontalMarginDp = ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP,
+                            verticalMarginDp = ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP,
+                            textAlignment = TextAlignment.JUSTIFIED,
+                            comicReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
+                            comicReadingDirectionRtl = true,
+                        )
+                    if (resetDefaults != settings) {
+                        TextButton(
+                            onClick = {
+                                onUpdateSettings { current ->
+                                    current.copy(
+                                        fontFamily = "System Serif",
+                                        fontSizeScale = ReaderSettings.DEFAULT_FONT_SCALE,
+                                        lineHeight = ReaderSettings.DEFAULT_LINE_HEIGHT,
+                                        paragraphSpacingEm = ReaderSettings.DEFAULT_PARAGRAPH_SPACING,
+                                        letterSpacingEm = 0f,
+                                        horizontalMarginDp = ReaderSettings.DEFAULT_HORIZONTAL_MARGIN_DP,
+                                        verticalMarginDp = ReaderSettings.DEFAULT_VERTICAL_MARGIN_DP,
+                                        textAlignment = TextAlignment.JUSTIFIED,
+                                        comicReadingMode = ReadingMode.PAGINATED_HORIZONTAL,
+                                        comicReadingDirectionRtl = true,
+                                    )
+                                }
+                            },
+                        ) {
+                            Text(stringResource(UiR.string.action_reset), color = chrome.accent)
+                        }
                     }
                 },
             )

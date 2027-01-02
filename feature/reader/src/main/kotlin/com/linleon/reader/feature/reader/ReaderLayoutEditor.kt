@@ -230,21 +230,23 @@ internal fun ReaderLayoutEditorBody(
                     color = chrome.inkMuted,
                 )
             }
-            TextButton(
-                onClick = { onUpdateSettings { it.withResetReaderControlsDefaults() } },
-            ) {
-                Icon(
-                    imageVector = Lucide.RotateCcw,
-                    contentDescription = null,
-                    tint = chrome.accent,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = stringResource(UiR.string.action_reset),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = chrome.accent,
-                )
+            if (settings.withResetReaderControlsDefaults() != settings) {
+                TextButton(
+                    onClick = { onUpdateSettings { it.withResetReaderControlsDefaults() } },
+                ) {
+                    Icon(
+                        imageVector = Lucide.RotateCcw,
+                        contentDescription = null,
+                        tint = chrome.accent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(UiR.string.action_reset),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = chrome.accent,
+                    )
+                }
             }
         }
 

@@ -127,6 +127,7 @@ internal fun EdgeDragCard(
     onSelectRight: (EdgeDragAction) -> Unit,
     onWidthChange: (Int) -> Unit,
     onTopGuardChange: (Int) -> Unit,
+    onResetEdgeDrags: () -> Unit,
 ) {
     EdgeDragCalloutCard(
         config = config,
@@ -135,6 +136,7 @@ internal fun EdgeDragCard(
         onSelectRight = onSelectRight,
         onWidthChange = onWidthChange,
         onTopGuardChange = onTopGuardChange,
+        onResetEdgeDrags = onResetEdgeDrags,
     )
 }
 

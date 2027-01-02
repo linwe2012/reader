@@ -485,16 +485,18 @@ fun BookDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             BookDetailSectionLabel(stringResource(UiR.string.cover_light_section), chrome)
-                            TextButton(
-                                onClick = {
-                                    liveLightConfig = CoverLightConfig.DEFAULT
-                                    onUpdateLightConfig(CoverLightConfig.DEFAULT)
-                                },
-                            ) {
-                                Text(
-                                    text = stringResource(UiR.string.cover_light_reset),
-                                    color = chrome.accent,
-                                )
+                            if (liveLightConfig.sanitized() != CoverLightConfig.DEFAULT) {
+                                TextButton(
+                                    onClick = {
+                                        liveLightConfig = CoverLightConfig.DEFAULT
+                                        onUpdateLightConfig(CoverLightConfig.DEFAULT)
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(UiR.string.cover_light_reset),
+                                        color = chrome.accent,
+                                    )
+                                }
                             }
                         }
                         CoverLightSliderRow(

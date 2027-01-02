@@ -46,6 +46,18 @@ class ReaderGesturesTest {
         val negativeGuard = ReaderGestureConfig(topEdgeGuardDp = -4).sanitized()
         assertEquals(ReaderGestureConfig.MIN_TOP_GUARD_DP, negativeGuard.topEdgeGuardDp)
 
+        assertEquals(80, ReaderGestureConfig.MAX_TOP_GUARD_DP)
+        assertTrue(ReaderGestureConfig().hasDefaultEdgeDrags())
+        val customEdge =
+            ReaderGestureConfig(
+                leftEdgeDrag = EdgeDragAction.NONE,
+                rightEdgeDrag = EdgeDragAction.EXTRA_DIM,
+                edgeStripWidthDp = 32,
+                topEdgeGuardDp = 80,
+            )
+        assertTrue(!customEdge.hasDefaultEdgeDrags())
+        assertTrue(customEdge.withResetEdgeDrags().hasDefaultEdgeDrags())
+
         val (l, m, r) = GestureResolver.columnPercentages(ReaderGestureConfig())
         assertEquals(100, l + m + r)
     }

@@ -596,18 +596,26 @@ internal fun CustomizeReaderControlsDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
-                    onClick = {
-                        onUpdateSettings { current ->
-                            if (selectedTab == 0) {
-                                current.withResetReaderLayoutDefaults()
-                            } else {
-                                current.withResetGestureDefaults(gesturePagerState.currentPage == 1)
+                val canResetCurrentTab =
+                    if (selectedTab == 0) {
+                        settings.withResetReaderLayoutDefaults() != settings
+                    } else {
+                        !settings.hasDefaultGestureConfig(gesturePagerState.currentPage == 1)
+                    }
+                if (canResetCurrentTab) {
+                    TextButton(
+                        onClick = {
+                            onUpdateSettings { current ->
+                                if (selectedTab == 0) {
+                                    current.withResetReaderLayoutDefaults()
+                                } else {
+                                    current.withResetGestureDefaults(gesturePagerState.currentPage == 1)
+                                }
                             }
-                        }
-                    },
-                ) {
-                    Text(stringResource(UiR.string.reader_layout_reset_defaults), color = chrome.inkMuted)
+                        },
+                    ) {
+                        Text(stringResource(UiR.string.reader_layout_reset_defaults), color = chrome.inkMuted)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
