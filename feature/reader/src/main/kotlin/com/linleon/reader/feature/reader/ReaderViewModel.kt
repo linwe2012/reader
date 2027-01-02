@@ -995,7 +995,7 @@ class ReaderViewModel(
             val forcedCharset = _uiState.value.settings.txtCharsetOverrideFor(book.id.value)
             val indexedResult = openIndexedTxtBook(book, savedConfig, savedProgress, restoredLocator, forcedCharset)
             if (isStaleTextSource(book)) {
-                indexedResult?.getOrNull()?.first?.close()
+                indexedResult?.getOrNull()?.session?.close()
                 return replacementTextSource()
             }
             if (indexedResult != null) {

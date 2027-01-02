@@ -8917,7 +8917,7 @@ private fun transformTxtBlocks(
             is TextBlock.Paragraph -> {
                 val transformed =
                     com.linleon.reader.model.TxtTypographyTransformer.transformLine(
-                        line = block.text,
+                        text = block.text,
                         options = options.copy(firstLineIndentCjk = options.firstLineIndentCjk && isMostlyCjk),
                     )
                 val prev = output.lastOrNull()
