@@ -130,6 +130,23 @@ object RustRenderBridge {
     @JvmStatic
     external fun nativeDisposeLayout(layoutHandle: Long)
 
+    @JvmStatic
+    external fun nativeCountBookPages(
+        bookHandle: Long,
+        widthPx: Int,
+        heightPx: Int,
+        padLeftPx: Float,
+        padTopPx: Float,
+        padRightPx: Float,
+        padBottomPx: Float,
+        fontSizePx: Float,
+        lineHeightMult: Float,
+        paragraphGapPx: Float,
+        headingScale: Float,
+        firstLineIndentCjk: Boolean,
+        chapterPageBreak: Boolean,
+    ): IntArray?
+
     fun layoutChapter(
         bookHandle: Long,
         chapterIndex: Int,
@@ -311,5 +328,42 @@ object RustRenderBridge {
         runCatching {
             nativeDisposeLayout(layoutHandle)
         }
+    }
+
+    fun countBookPages(
+        bookHandle: Long,
+        widthPx: Int,
+        heightPx: Int,
+        padLeftPx: Float,
+        padTopPx: Float,
+        padRightPx: Float,
+        padBottomPx: Float,
+        fontSizePx: Float,
+        lineHeightMult: Float,
+        paragraphGapPx: Float,
+        headingScale: Float,
+        firstLineIndentCjk: Boolean,
+        chapterPageBreak: Boolean,
+    ): IntArray {
+        if (!isAvailable || bookHandle <= 0L || widthPx <= 0 || heightPx <= 0) {
+            return IntArray(0)
+        }
+        return runCatching {
+            nativeCountBookPages(
+                bookHandle = bookHandle,
+                widthPx = widthPx,
+                heightPx = heightPx,
+                padLeftPx = padLeftPx,
+                padTopPx = padTopPx,
+                padRightPx = padRightPx,
+                padBottomPx = padBottomPx,
+                fontSizePx = fontSizePx,
+                lineHeightMult = lineHeightMult,
+                paragraphGapPx = paragraphGapPx,
+                headingScale = headingScale,
+                firstLineIndentCjk = firstLineIndentCjk,
+                chapterPageBreak = chapterPageBreak,
+            )
+        }.getOrNull() ?: IntArray(0)
     }
 }

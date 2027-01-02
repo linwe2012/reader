@@ -1626,3 +1626,98 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridg
         map.remove(&layout_handle);
     }
 }
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeCountBookPages<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    book_handle: jlong,
+    width_px: jint,
+    height_px: jint,
+    pad_left_px: jfloat,
+    pad_top_px: jfloat,
+    pad_right_px: jfloat,
+    pad_bottom_px: jfloat,
+    font_size_px: jfloat,
+    line_height_mult: jfloat,
+    paragraph_gap_px: jfloat,
+    heading_scale: jfloat,
+    first_line_indent_cjk: jboolean,
+    chapter_page_break: jboolean,
+) -> JIntArray<'local> {
+    if width_px <= 0 || height_px <= 0 {
+        set_last_error(format!(
+            "Invalid viewport dimensions for Rust page count: {width_px}x{height_px}"
+        ));
+        return JIntArray::default();
+    }
+    let book_arc = match get_book(book_handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JIntArray::default();
+        }
+    };
+    let chapter_count = match book_arc.lock() {
+        Ok(entry) => entry.book.manifest().chapters.len(),
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return JIntArray::default();
+        }
+    };
+    if chapter_count == 0 {
+        return env.new_int_array(0).unwrap_or_default();
+    }
+
+    let config = PageViewportConfig {
+        width_px: width_px as u32,
+        height_px: height_px as u32,
+        pad_left_px: sanitize_f32(pad_left_px, 0.0, 0.0),
+        pad_top_px: sanitize_f32(pad_top_px, 0.0, 0.0),
+        pad_right_px: sanitize_f32(pad_right_px, 0.0, 0.0),
+        pad_bottom_px: sanitize_f32(pad_bottom_px, 0.0, 0.0),
+        font_size_px: sanitize_f32(font_size_px, 1.0, 32.0),
+        line_height_mult: sanitize_f32(line_height_mult, 0.5, 1.5),
+        paragraph_gap_px: sanitize_f32(paragraph_gap_px, 0.0, 12.0),
+        heading_scale: sanitize_f32(heading_scale, 0.5, 1.25),
+        bg_argb: 0xFFFFFFFF,
+        ink_argb: 0xFF000000,
+        accent_argb: 0xFF000000,
+        first_line_indent_cjk: first_line_indent_cjk == JNI_TRUE,
+        chapter_page_break: chapter_page_break == JNI_TRUE,
+        is_dark: false,
+    };
+
+    let mut counts = Vec::with_capacity(chapter_count);
+    for idx in 0..chapter_count {
+        let chapter = match book_arc.lock() {
+            Ok(mut entry) => entry.book.load_chapter(idx as u32),
+            Err(_) => {
+                set_last_error("Book lock poisoned");
+                return JIntArray::default();
+            }
+        };
+        let pages = match chapter {
+            Ok(ch) => reader_ir_core::render::page_engine::count_chapter_pages(&ch, config)
+                .min(i32::MAX as usize) as jint,
+            Err(_) => 0,
+        };
+        counts.push(pages);
+    }
+
+    let arr = match env.new_int_array(counts.len() as jint) {
+        Ok(a) => a,
+        Err(e) => {
+            set_last_error(format!("Failed allocating page counts array: {e}"));
+            return JIntArray::default();
+        }
+    };
+    if let Err(e) = env.set_int_array_region(&arr, 0, &counts) {
+        set_last_error(format!("Failed writing page counts array: {e}"));
+        return JIntArray::default();
+    }
+    arr
+}

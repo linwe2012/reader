@@ -14,6 +14,7 @@ use crate::{
     Block, ChapterIr, FontFamilyKind, Inline, InlineStyle, MathFormat, TextAlign, TextTransform,
 };
 
+use super::txt_typography::{self, TxtTypographyOptions};
 use super::{argb_to_hex_rgb, font_database};
 
 // ---------------------------------------------------------------------------
@@ -519,6 +520,74 @@ pub fn layout_chapter(chapter: &ChapterIr, config: PageViewportConfig) -> Chapte
     ChapterPageLayout { config: cfg, pages }
 }
 
+/// Paginates a chapter with optional TXT smart cleanup and inline footnote
+/// annotation. When `txt_opts` is `None`, this delegates directly to
+/// [`layout_chapter`].
+pub fn layout_chapter_with_txt(
+    chapter: &ChapterIr,
+    config: PageViewportConfig,
+    txt_opts: Option<TxtTypographyOptions>,
+) -> ChapterPageLayout {
+    let Some(opts) = txt_opts else {
+        return layout_chapter(chapter, config);
+    };
+    let mut cfg = normalize_config(config);
+    let transformed = txt_typography::transform_chapter_for_txt(chapter, opts);
+    if opts.first_line_indent_cjk {
+        // First-line indentation is applied selectively by `transform_line`
+        // (skipping headings, dividers, lists, and pure-English lines).
+        cfg.first_line_indent_cjk = false;
+    }
+    let mut builder = PageBuilder::new(cfg);
+    builder.txt_footnote_peek = opts.footnote_peek_enabled;
+
+    for (block_idx, block) in transformed.blocks.iter().enumerate() {
+        builder.layout_block(block_idx as u32, block);
+    }
+
+    let pages = builder.finish();
+    ChapterPageLayout { config: cfg, pages }
+}
+
+/// Counts exact pages for a single chapter using the same pagination math as
+/// [`layout_chapter`] without storing SVG strings, `GlyphBox`es, segments, or
+/// decorative vectors.
+///
+/// Guarantee: `count_chapter_pages(ch, cfg) == layout_chapter(ch, cfg).page_count()`.
+pub fn count_chapter_pages(chapter: &ChapterIr, config: PageViewportConfig) -> usize {
+    let cfg = normalize_config(config);
+    let mut counter = PageCounter::new(cfg);
+    counter.count_chapter(chapter)
+}
+
+/// Counts exact pages for every chapter in an [`crate::OpenedBook`], reusing
+/// scratch buffers across chapters and borrowing in-memory chapters without
+/// cloning when supported.
+#[cfg(any(
+    feature = "epub",
+    feature = "mobi",
+    feature = "markdown",
+    feature = "txt"
+))]
+pub fn count_book_pages(book: &mut crate::OpenedBook, config: PageViewportConfig) -> Vec<usize> {
+    let cfg = normalize_config(config);
+    let chapter_count = book.manifest().chapters.len();
+    let mut counts = Vec::with_capacity(chapter_count);
+    let mut counter = PageCounter::new(cfg);
+
+    for idx in 0..chapter_count {
+        let idx_u32 = idx as u32;
+        if let Some(ch) = book.chapter_ir_ref(idx_u32) {
+            counts.push(counter.count_chapter(ch));
+        } else if let Ok(ch) = book.load_chapter(idx_u32) {
+            counts.push(counter.count_chapter(&ch));
+        } else {
+            counts.push(1);
+        }
+    }
+    counts
+}
+
 // ---------------------------------------------------------------------------
 // Styled character stream & line wrapping
 // ---------------------------------------------------------------------------
@@ -551,6 +620,7 @@ struct PageBuilder {
     cur: LaidOutPage,
     cursor_y: f32,
     next_line_index: u32,
+    txt_footnote_peek: bool,
 }
 
 impl PageBuilder {
@@ -561,6 +631,7 @@ impl PageBuilder {
             cur: LaidOutPage::default(),
             cursor_y: cfg.pad_top_px,
             next_line_index: 0,
+            txt_footnote_peek: false,
         }
     }
 
@@ -665,7 +736,10 @@ impl PageBuilder {
                 let top_gap = block_margin_px(style.margin_top_em_x100, self.cfg.font_size_px);
                 self.add_gap(top_gap);
                 let base_style = self.body_style();
-                let chars = self.flatten_inlines(block_index, inlines, &base_style);
+                let mut chars = self.flatten_inlines(block_index, inlines, &base_style);
+                if self.txt_footnote_peek {
+                    apply_txt_inline_footnotes(&mut chars, self.cfg.accent_argb);
+                }
                 let first_indent = if self.cfg.first_line_indent_cjk
                     && chars
                         .iter()
@@ -703,7 +777,10 @@ impl PageBuilder {
                 let mut base_style = self.body_style();
                 base_style.italic = true;
                 base_style.color_argb = self.subtle_ink(0xCC);
-                let chars = self.flatten_inlines(block_index, inlines, &base_style);
+                let mut chars = self.flatten_inlines(block_index, inlines, &base_style);
+                if self.txt_footnote_peek {
+                    apply_txt_inline_footnotes(&mut chars, self.cfg.accent_argb);
+                }
                 let bar_color = if (self.cfg.accent_argb >> 24) == 0 {
                     self.cfg.accent_argb | 0xFF00_0000
                 } else {
@@ -737,7 +814,10 @@ impl PageBuilder {
                 let inner_w = (self.content_width() - total_indent).max(32.0);
 
                 let base_style = self.body_style();
-                let chars = self.flatten_inlines(block_index, inlines, &base_style);
+                let mut chars = self.flatten_inlines(block_index, inlines, &base_style);
+                if self.txt_footnote_peek {
+                    apply_txt_inline_footnotes(&mut chars, self.cfg.accent_argb);
+                }
                 let marker_text = if marker.trim().is_empty() {
                     "•".to_string()
                 } else {
@@ -1461,6 +1541,42 @@ impl PageBuilder {
     }
 }
 
+fn apply_txt_inline_footnotes(chars: &mut [StyledChar], accent_argb: u32) {
+    let mut run_start = 0usize;
+    while run_start < chars.len() {
+        while run_start < chars.len()
+            && (chars[run_start].is_synthetic || !chars[run_start].link_href.is_empty())
+        {
+            run_start += 1;
+        }
+        if run_start >= chars.len() {
+            break;
+        }
+        let mut run_end = run_start;
+        let mut run_text = String::new();
+        while run_end < chars.len()
+            && !chars[run_end].is_synthetic
+            && chars[run_end].link_href.is_empty()
+        {
+            run_text.push(chars[run_end].ch);
+            run_end += 1;
+        }
+        let notes = txt_typography::detect_inline_footnotes(&run_text);
+        for note in notes {
+            let abs_start = run_start + note.start_char;
+            let abs_end = (run_start + note.end_char).min(run_end);
+            for sc in &mut chars[abs_start..abs_end] {
+                sc.is_footnote = true;
+                sc.link_href = note.link_href.clone();
+                sc.style.is_link = true;
+                sc.style.underline = true;
+                sc.style.color_argb = accent_argb;
+            }
+        }
+        run_start = run_end;
+    }
+}
+
 fn block_margin_px(margin_em_x100: u16, font_size_px: f32) -> f32 {
     (margin_em_x100 as f32 / 100.0 * font_size_px).clamp(0.0, font_size_px * 4.0)
 }
@@ -1663,19 +1779,18 @@ fn is_kinsoku_no_end(ch: char) -> bool {
     )
 }
 
-fn estimate_char_width(ch: char, style: &RunStyle) -> f32 {
+fn estimate_char_width_fast(ch: char, font_size_px: f32, is_mono: bool, bold: bool) -> f32 {
     if ch == '\n' {
         return 0.0;
     }
-    let fs = style.font_size_px;
     if is_cjk_char(ch) {
-        return fs * 1.00;
+        return font_size_px * 1.00;
     }
-    if style.font_family == "monospace" {
+    if is_mono {
         return if ch == '\t' {
-            fs * 2.40
+            font_size_px * 2.40
         } else {
-            fs * 0.60
+            font_size_px * 0.60
         };
     }
     let factor = if ch == ' ' {
@@ -1701,8 +1816,767 @@ fn estimate_char_width(ch: char, style: &RunStyle) -> f32 {
     } else {
         0.62
     };
-    let bold_mult = if style.bold { 1.04 } else { 1.0 };
-    fs * factor * bold_mult
+    let bold_mult = if bold { 1.04 } else { 1.0 };
+    font_size_px * factor * bold_mult
+}
+
+fn estimate_char_width(ch: char, style: &RunStyle) -> f32 {
+    estimate_char_width_fast(
+        ch,
+        style.font_size_px,
+        style.font_family == "monospace",
+        style.bold,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Fast allocation-minimal page counter (exact parity with PageBuilder)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+struct CountStyle {
+    font_size_px: f32,
+    bold: bool,
+    is_mono: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CountChar {
+    ch: char,
+    font_size_px: f32,
+    width: f32,
+}
+
+fn apply_inline_style_count(base: CountStyle, style: &InlineStyle) -> CountStyle {
+    let bold = base.bold || style.has_flag(InlineStyle::BOLD);
+    let mut is_mono = base.is_mono;
+
+    let mut scale = if style.scale_x100 != 0 && style.scale_x100 != 100 {
+        (style.scale_x100 as f32 / 100.0).clamp(0.5, 2.5)
+    } else {
+        1.0
+    };
+    if style.has_flag(InlineStyle::CODE) {
+        is_mono = true;
+        if style.scale_x100 == 0 || style.scale_x100 == 100 {
+            scale *= 0.90;
+        }
+    }
+    if style.has_flag(InlineStyle::SMALL_CAPS) && (style.scale_x100 == 0 || style.scale_x100 == 100) {
+        scale *= 0.85;
+    }
+    if style.has_flag(InlineStyle::SUP) || style.has_flag(InlineStyle::SUB) {
+        scale *= 0.72;
+    }
+    let font_size_px = (base.font_size_px * scale).clamp(8.0, 128.0);
+
+    if !style.has_flag(InlineStyle::CODE) {
+        let has_name = style
+            .font_family_name
+            .chars()
+            .any(|c| c.is_alphanumeric() || c == '-' || c == '_');
+        if has_name {
+            is_mono = false;
+        } else if style.font_family_kind != FontFamilyKind::Inherit {
+            is_mono = style.font_family_kind == FontFamilyKind::Monospace;
+        }
+    }
+
+    CountStyle {
+        font_size_px,
+        bold,
+        is_mono,
+    }
+}
+
+fn push_count_text(out: &mut Vec<CountChar>, text: &str, cs: CountStyle, style: &InlineStyle) {
+    let transform = style.text_transform();
+    let small_caps = style.has_flag(InlineStyle::SMALL_CAPS);
+    let mut prev_sep = true;
+
+    for raw_ch in text.chars() {
+        let ch = if raw_ch == '\r' {
+            continue;
+        } else if small_caps || matches!(transform, TextTransform::Uppercase) {
+            raw_ch.to_uppercase().next().unwrap_or(raw_ch)
+        } else if matches!(transform, TextTransform::Lowercase) {
+            raw_ch.to_lowercase().next().unwrap_or(raw_ch)
+        } else if matches!(transform, TextTransform::Capitalize) && prev_sep {
+            raw_ch.to_uppercase().next().unwrap_or(raw_ch)
+        } else {
+            raw_ch
+        };
+        prev_sep = !ch.is_alphanumeric();
+
+        out.push(CountChar {
+            ch,
+            font_size_px: cs.font_size_px,
+            width: estimate_char_width_fast(ch, cs.font_size_px, cs.is_mono, cs.bold),
+        });
+    }
+}
+
+fn wrap_count_chars(
+    chars: &[CountChar],
+    area_width: f32,
+    first_line_indent: f32,
+    default_font_size: f32,
+    line_height_mult: f32,
+    cur_line: &mut Vec<CountChar>,
+    out_heights: &mut Vec<f32>,
+) {
+    cur_line.clear();
+    out_heights.clear();
+    let mut cur_width = 0.0f32;
+    let mut is_first_line = true;
+
+    let max_width_for = |first: bool| -> f32 {
+        let indent = if first { first_line_indent } else { 0.0 };
+        (area_width - indent).max(16.0)
+    };
+
+    let flush_line = |out: &mut Vec<f32>,
+                      line: &mut Vec<CountChar>,
+                      width: &mut f32,
+                      first: &mut bool| {
+        let max_fs = line
+            .iter()
+            .map(|c| c.font_size_px)
+            .fold(default_font_size, f32::max);
+        out.push(max_fs * line_height_mult);
+        line.clear();
+        *width = 0.0;
+        *first = false;
+    };
+
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i].ch == '\n' {
+            flush_line(out_heights, cur_line, &mut cur_width, &mut is_first_line);
+            i += 1;
+            continue;
+        }
+
+        let tok_start = i;
+        if is_cjk_char(chars[i].ch) || chars[i].ch == ' ' || chars[i].ch == '\t' {
+            i += 1;
+        } else {
+            i += 1;
+            while i < chars.len()
+                && chars[i].ch != '\n'
+                && chars[i].ch != ' '
+                && chars[i].ch != '\t'
+                && !is_cjk_char(chars[i].ch)
+            {
+                i += 1;
+            }
+        }
+        let token = &chars[tok_start..i];
+        let token_width: f32 = token.iter().map(|c| c.width).sum();
+        let avail = max_width_for(is_first_line);
+
+        if cur_line.is_empty() && !is_first_line && token.len() == 1 && token[0].ch == ' ' {
+            continue;
+        }
+
+        if cur_width + token_width <= avail {
+            cur_width += token_width;
+            cur_line.extend_from_slice(token);
+            continue;
+        }
+
+        if token.len() == 1 && is_kinsoku_no_start(token[0].ch) && !cur_line.is_empty() {
+            if cur_width + token_width <= avail * 1.15 {
+                cur_width += token_width;
+                cur_line.extend_from_slice(token);
+                flush_line(out_heights, cur_line, &mut cur_width, &mut is_first_line);
+                continue;
+            }
+            if cur_line.len() > 1 {
+                let pulled = cur_line.pop().unwrap();
+                cur_width = (cur_width - pulled.width).max(0.0);
+                flush_line(out_heights, cur_line, &mut cur_width, &mut is_first_line);
+                cur_width = pulled.width + token_width;
+                cur_line.push(pulled);
+                cur_line.extend_from_slice(token);
+                continue;
+            }
+        }
+
+        if !cur_line.is_empty() {
+            let mut carried: Option<CountChar> = None;
+            if cur_line.len() > 1 && is_kinsoku_no_end(cur_line.last().unwrap().ch) {
+                let popped = cur_line.pop().unwrap();
+                cur_width = (cur_width - popped.width).max(0.0);
+                carried = Some(popped);
+            }
+            while cur_line.last().map(|c| c.ch == ' ').unwrap_or(false) {
+                let sp = cur_line.pop().unwrap();
+                cur_width = (cur_width - sp.width).max(0.0);
+            }
+            flush_line(out_heights, cur_line, &mut cur_width, &mut is_first_line);
+
+            if let Some(c) = carried {
+                cur_width += c.width;
+                cur_line.push(c);
+            }
+            if token.len() == 1 && token[0].ch == ' ' {
+                continue;
+            }
+        }
+
+        let new_avail = max_width_for(is_first_line);
+        if cur_width + token_width <= new_avail {
+            cur_width += token_width;
+            cur_line.extend_from_slice(token);
+        } else {
+            for &cc in token {
+                let limit = max_width_for(is_first_line);
+                if !cur_line.is_empty() && cur_width + cc.width > limit {
+                    flush_line(out_heights, cur_line, &mut cur_width, &mut is_first_line);
+                }
+                cur_width += cc.width;
+                cur_line.push(cc);
+            }
+        }
+    }
+
+    if !cur_line.is_empty() {
+        flush_line(out_heights, cur_line, &mut cur_width, &mut is_first_line);
+    }
+}
+
+struct PageCounter {
+    cfg: PageViewportConfig,
+    page_count: usize,
+    cursor_y: f32,
+    has_content: bool,
+    char_buf: Vec<CountChar>,
+    cur_line_buf: Vec<CountChar>,
+    line_heights: Vec<f32>,
+}
+
+impl PageCounter {
+    fn new(cfg: PageViewportConfig) -> Self {
+        Self {
+            cfg,
+            page_count: 0,
+            cursor_y: cfg.pad_top_px,
+            has_content: false,
+            char_buf: Vec::new(),
+            cur_line_buf: Vec::new(),
+            line_heights: Vec::new(),
+        }
+    }
+
+    fn content_width(&self) -> f32 {
+        (self.cfg.width_px as f32 - self.cfg.pad_left_px - self.cfg.pad_right_px).max(32.0)
+    }
+
+    fn content_bottom(&self) -> f32 {
+        self.cfg.height_px as f32 - self.cfg.pad_bottom_px
+    }
+
+    fn new_page(&mut self) {
+        self.page_count += 1;
+        self.cursor_y = self.cfg.pad_top_px;
+        self.has_content = false;
+    }
+
+    fn ensure_space(&mut self, height: f32) {
+        if self.has_content && self.cursor_y + height > self.content_bottom() {
+            self.new_page();
+        }
+    }
+
+    fn add_gap(&mut self, gap: f32) {
+        if gap > 0.0 && self.has_content {
+            self.cursor_y += gap;
+        }
+    }
+
+    fn body_style(&self) -> CountStyle {
+        CountStyle {
+            font_size_px: self.cfg.font_size_px,
+            bold: false,
+            is_mono: false,
+        }
+    }
+
+    fn count_chapter(&mut self, chapter: &ChapterIr) -> usize {
+        self.page_count = 0;
+        self.cursor_y = self.cfg.pad_top_px;
+        self.has_content = false;
+        self.char_buf.clear();
+        self.cur_line_buf.clear();
+        self.line_heights.clear();
+
+        for block in &chapter.blocks {
+            self.count_block(block);
+        }
+
+        if self.has_content || self.page_count == 0 {
+            self.page_count += 1;
+        }
+        self.page_count
+    }
+
+    fn flatten_inlines(&mut self, inlines: &[Inline], base: CountStyle) {
+        self.char_buf.clear();
+        let plain = InlineStyle::default();
+
+        for inl in inlines {
+            match inl {
+                Inline::Text { text, style }
+                | Inline::Link { text, style, .. }
+                | Inline::InternalLink { text, style, .. } => {
+                    let cs = apply_inline_style_count(base, style);
+                    push_count_text(&mut self.char_buf, text, cs, style);
+                }
+                Inline::Ruby {
+                    base: ruby_base,
+                    annotation,
+                } => {
+                    push_count_text(&mut self.char_buf, ruby_base, base, &plain);
+                    if !annotation.is_empty() {
+                        let ann_style = CountStyle {
+                            font_size_px: (base.font_size_px * 0.65).max(8.0),
+                            bold: base.bold,
+                            is_mono: base.is_mono,
+                        };
+                        self.char_buf.push(CountChar {
+                            ch: '(',
+                            font_size_px: ann_style.font_size_px,
+                            width: estimate_char_width_fast(
+                                '(',
+                                ann_style.font_size_px,
+                                ann_style.is_mono,
+                                ann_style.bold,
+                            ),
+                        });
+                        for ch in annotation.chars() {
+                            self.char_buf.push(CountChar {
+                                ch,
+                                font_size_px: ann_style.font_size_px,
+                                width: estimate_char_width_fast(
+                                    ch,
+                                    ann_style.font_size_px,
+                                    ann_style.is_mono,
+                                    ann_style.bold,
+                                ),
+                            });
+                        }
+                        self.char_buf.push(CountChar {
+                            ch: ')',
+                            font_size_px: ann_style.font_size_px,
+                            width: estimate_char_width_fast(
+                                ')',
+                                ann_style.font_size_px,
+                                ann_style.is_mono,
+                                ann_style.bold,
+                            ),
+                        });
+                    }
+                }
+                Inline::InlineImage {
+                    resource_path: _,
+                    alt,
+                } => {
+                    let label = if alt.trim().is_empty() {
+                        "[img]"
+                    } else {
+                        alt.trim()
+                    };
+                    push_count_text(&mut self.char_buf, label, base, &plain);
+                }
+                Inline::LineBreak => {
+                    self.char_buf.push(CountChar {
+                        ch: '\n',
+                        font_size_px: base.font_size_px,
+                        width: 0.0,
+                    });
+                }
+                Inline::Math { source, format: _ } => {
+                    push_count_text(&mut self.char_buf, source, base, &plain);
+                }
+            }
+        }
+    }
+
+    fn emit_flow_lines(
+        &mut self,
+        area_width: f32,
+        first_line_indent: f32,
+        line_height_mult: f32,
+    ) {
+        if self.char_buf.is_empty() {
+            return;
+        }
+        wrap_count_chars(
+            &self.char_buf,
+            area_width,
+            first_line_indent,
+            self.cfg.font_size_px,
+            line_height_mult,
+            &mut self.cur_line_buf,
+            &mut self.line_heights,
+        );
+        for i in 0..self.line_heights.len() {
+            let lh = self.line_heights[i];
+            self.ensure_space(lh);
+            self.cursor_y += lh;
+            self.has_content = true;
+        }
+    }
+
+    fn count_placeholder_box(&mut self, label: &str, min_h: f32) {
+        let fs = (self.cfg.font_size_px * 0.88).max(8.0);
+        let pad_x = (fs * 0.65).max(6.0);
+        let pad_y = (fs * 0.55).max(6.0);
+        let inner_w = (self.content_width() - pad_x * 2.0).max(24.0);
+        self.char_buf.clear();
+        for ch in label.chars() {
+            self.char_buf.push(CountChar {
+                ch,
+                font_size_px: fs,
+                width: estimate_char_width_fast(ch, fs, false, false),
+            });
+        }
+        let line_mult = (self.cfg.line_height_mult * 0.90).max(1.2);
+        wrap_count_chars(
+            &self.char_buf,
+            inner_w,
+            0.0,
+            fs,
+            line_mult,
+            &mut self.cur_line_buf,
+            &mut self.line_heights,
+        );
+        let text_h: f32 = if self.line_heights.is_empty() {
+            fs * line_mult
+        } else {
+            self.line_heights.iter().sum()
+        };
+        let box_h = (text_h + pad_y * 2.0)
+            .max(min_h)
+            .min((self.content_bottom() - self.cfg.pad_top_px).max(32.0));
+
+        self.ensure_space(box_h);
+        self.cursor_y += box_h;
+        self.has_content = true;
+        self.add_gap(self.cfg.paragraph_gap_px);
+    }
+
+    fn count_block(&mut self, block: &Block) {
+        match block {
+            Block::Heading {
+                level,
+                id: _,
+                style,
+                inlines,
+            } => {
+                if self.cfg.chapter_page_break && self.has_content {
+                    self.new_page();
+                } else {
+                    self.add_gap(self.cfg.paragraph_gap_px * 1.15);
+                }
+                let factor = match level {
+                    1 => self.cfg.heading_scale * 1.25,
+                    2 => self.cfg.heading_scale * 1.08,
+                    3 => self.cfg.heading_scale * 0.96,
+                    4 => self.cfg.heading_scale * 0.88,
+                    _ => self.cfg.heading_scale * 0.82,
+                }
+                .max(1.0);
+                let base_fs = (self.cfg.font_size_px * factor).clamp(10.0, 128.0);
+                let base_style = CountStyle {
+                    font_size_px: base_fs,
+                    bold: true,
+                    is_mono: false,
+                };
+                self.flatten_inlines(inlines, base_style);
+                let line_mult = (self.cfg.line_height_mult * 0.92).max(1.15);
+                self.emit_flow_lines(self.content_width(), 0.0, line_mult);
+                let bottom_gap = block_margin_px(style.margin_bottom_em_x100, base_fs)
+                    .max(self.cfg.paragraph_gap_px * 0.75);
+                self.add_gap(bottom_gap);
+            }
+            Block::Paragraph {
+                id: _,
+                style,
+                inlines,
+            } => {
+                let top_gap = block_margin_px(style.margin_top_em_x100, self.cfg.font_size_px);
+                self.add_gap(top_gap);
+                let base_style = self.body_style();
+                self.flatten_inlines(inlines, base_style);
+                let first_indent = if self.cfg.first_line_indent_cjk
+                    && self
+                        .char_buf
+                        .iter()
+                        .find(|c| !c.ch.is_whitespace())
+                        .map(|c| is_cjk_char(c.ch))
+                        .unwrap_or(false)
+                {
+                    self.cfg.font_size_px * 2.0
+                } else {
+                    (style.indent_em_x100 as f32 / 100.0 * self.cfg.font_size_px)
+                        .clamp(0.0, self.content_width() * 0.35)
+                };
+                self.emit_flow_lines(self.content_width(), first_indent, self.cfg.line_height_mult);
+                let bottom_gap = block_margin_px(style.margin_bottom_em_x100, self.cfg.font_size_px)
+                    .max(self.cfg.paragraph_gap_px);
+                self.add_gap(bottom_gap);
+            }
+            Block::BlockQuote {
+                id: _,
+                style: _,
+                inlines,
+            } => {
+                let indent = (self.cfg.font_size_px * 0.95).min(self.content_width() * 0.25);
+                let inner_w = (self.content_width() - indent).max(32.0);
+                let base_style = self.body_style();
+                self.flatten_inlines(inlines, base_style);
+                self.emit_flow_lines(inner_w, 0.0, self.cfg.line_height_mult);
+                self.add_gap(self.cfg.paragraph_gap_px);
+            }
+            Block::ListItem {
+                id: _,
+                marker: _,
+                depth,
+                style: _,
+                inlines,
+            } => {
+                let depth_f = (*depth).min(6) as f32;
+                let marker_w = (self.cfg.font_size_px * 1.15).min(self.content_width() * 0.3);
+                let total_indent = ((depth_f + 1.0) * marker_w).min(self.content_width() * 0.45);
+                let inner_w = (self.content_width() - total_indent).max(32.0);
+                let base_style = self.body_style();
+                self.flatten_inlines(inlines, base_style);
+                self.emit_flow_lines(inner_w, 0.0, self.cfg.line_height_mult);
+                self.add_gap(self.cfg.paragraph_gap_px * 0.45);
+            }
+            Block::CodeBlock {
+                id: _,
+                language,
+                code,
+            } => {
+                let code_fs = (self.cfg.font_size_px * 0.85).max(8.0);
+                let pad = (code_fs * 0.55).max(6.0);
+                let inner_w = (self.content_width() - pad * 2.0).max(24.0);
+                let line_mult = (self.cfg.line_height_mult * 0.90).max(1.2);
+                self.char_buf.clear();
+                for ch in code.chars() {
+                    self.char_buf.push(CountChar {
+                        ch,
+                        font_size_px: code_fs,
+                        width: estimate_char_width_fast(ch, code_fs, true, false),
+                    });
+                }
+                wrap_count_chars(
+                    &self.char_buf,
+                    inner_w,
+                    0.0,
+                    code_fs,
+                    line_mult,
+                    &mut self.cur_line_buf,
+                    &mut self.line_heights,
+                );
+                if self.line_heights.is_empty() {
+                    self.line_heights.push(code_fs * line_mult);
+                }
+
+                let lang_header_h = if language.trim().is_empty() {
+                    0.0
+                } else {
+                    code_fs * 1.15
+                };
+
+                let mut idx = 0usize;
+                let mut first_slice = true;
+                let total_lines = self.line_heights.len();
+                while idx < total_lines {
+                    let top_pad = if first_slice {
+                        pad + lang_header_h
+                    } else {
+                        pad * 0.7
+                    };
+                    let first_h = top_pad + self.line_heights[idx];
+                    self.ensure_space(first_h + pad * 0.6);
+
+                    let start_y = self.cursor_y;
+                    let mut slice_end = idx;
+                    let mut cur_h = top_pad;
+                    while slice_end < total_lines {
+                        let lh = self.line_heights[slice_end];
+                        if slice_end > idx && cur_h + lh + pad > self.content_bottom() - start_y {
+                            break;
+                        }
+                        cur_h += lh;
+                        slice_end += 1;
+                    }
+                    let box_h = cur_h + pad;
+                    self.cursor_y = start_y + box_h;
+                    self.has_content = true;
+
+                    idx = slice_end;
+                    first_slice = false;
+                    if idx < total_lines {
+                        self.new_page();
+                    }
+                }
+                self.add_gap(self.cfg.paragraph_gap_px);
+            }
+            Block::ThematicBreak => {
+                let h = (self.cfg.font_size_px * 1.1).max(16.0);
+                self.ensure_space(h);
+                self.cursor_y += h;
+                self.has_content = true;
+                self.add_gap(self.cfg.paragraph_gap_px * 0.5);
+            }
+            Block::PageBreak => {
+                if self.has_content {
+                    self.new_page();
+                }
+            }
+            Block::Image {
+                id: _,
+                resource_path,
+                alt,
+                caption,
+                width_px,
+                height_px,
+            } => {
+                let label = if !caption.trim().is_empty() {
+                    format!("[Image] {}", caption.trim())
+                } else if !alt.trim().is_empty() {
+                    format!("[Image] {}", alt.trim())
+                } else if !resource_path.trim().is_empty() {
+                    format!("[Image] {}", resource_path.trim())
+                } else {
+                    "[Image]".to_string()
+                };
+                let min_box_h = if *width_px > 0 && *height_px > 0 {
+                    let ratio = (*height_px as f32 / *width_px as f32).clamp(0.2, 1.5);
+                    (self.content_width() * ratio).min(self.cfg.font_size_px * 4.5)
+                } else {
+                    self.cfg.font_size_px * 2.4
+                };
+                self.count_placeholder_box(&label, min_box_h);
+            }
+            Block::Svg {
+                id: _,
+                svg_xml: _,
+                width_px,
+                height_px,
+                alt,
+            } => {
+                let label = if !alt.trim().is_empty() {
+                    format!("[SVG] {}", alt.trim())
+                } else {
+                    "[SVG Graphic]".to_string()
+                };
+                let min_box_h = if *width_px > 0 && *height_px > 0 {
+                    let ratio = (*height_px as f32 / *width_px as f32).clamp(0.2, 1.2);
+                    (self.content_width() * ratio).min(self.cfg.font_size_px * 4.0)
+                } else {
+                    self.cfg.font_size_px * 2.2
+                };
+                self.count_placeholder_box(&label, min_box_h);
+            }
+            Block::Math {
+                id: _,
+                source,
+                format,
+                display: _,
+            } => {
+                let tag = match format {
+                    MathFormat::MathMl => "[MathML]",
+                    MathFormat::Latex => "[Math]",
+                };
+                let trimmed = source.trim();
+                let label = if trimmed.is_empty() {
+                    tag.to_string()
+                } else {
+                    format!("{tag} {trimmed}")
+                };
+                self.count_placeholder_box(&label, self.cfg.font_size_px * 2.0);
+            }
+            Block::Table { id: _, rows } => {
+                let cell_fs = (self.cfg.font_size_px * 0.88).max(8.0);
+                let pad_x = (cell_fs * 0.45).max(4.0);
+                let pad_y = (cell_fs * 0.35).max(4.0);
+                let inner_w = (self.content_width() - pad_x * 2.0).max(24.0);
+                let line_mult = (self.cfg.line_height_mult * 0.90).max(1.15);
+
+                for row in rows {
+                    self.char_buf.clear();
+                    let bold = row.is_header;
+                    for (ci, cell) in row.cells.iter().enumerate() {
+                        if ci > 0 {
+                            for sep in "  |  ".chars() {
+                                self.char_buf.push(CountChar {
+                                    ch: sep,
+                                    font_size_px: cell_fs,
+                                    width: estimate_char_width_fast(sep, cell_fs, false, bold),
+                                });
+                            }
+                        }
+                        let mut cell_text = String::new();
+                        for inl in &cell.inlines {
+                            inl.plain_text_into(&mut cell_text);
+                        }
+                        for ch in cell_text.chars() {
+                            self.char_buf.push(CountChar {
+                                ch,
+                                font_size_px: cell_fs,
+                                width: estimate_char_width_fast(ch, cell_fs, false, bold),
+                            });
+                        }
+                    }
+                    wrap_count_chars(
+                        &self.char_buf,
+                        inner_w,
+                        0.0,
+                        cell_fs,
+                        line_mult,
+                        &mut self.cur_line_buf,
+                        &mut self.line_heights,
+                    );
+                    let text_h: f32 = if self.line_heights.is_empty() {
+                        cell_fs * line_mult
+                    } else {
+                        self.line_heights.iter().sum()
+                    };
+                    let row_h = text_h + pad_y * 2.0;
+                    self.ensure_space(row_h);
+                    self.cursor_y += row_h;
+                    self.has_content = true;
+                }
+                self.add_gap(self.cfg.paragraph_gap_px);
+            }
+            Block::Footnote {
+                id: _,
+                label: _,
+                inlines,
+            } => {
+                let fn_fs = (self.cfg.font_size_px * 0.85).max(8.0);
+                let base_style = CountStyle {
+                    font_size_px: fn_fs,
+                    bold: false,
+                    is_mono: false,
+                };
+                self.flatten_inlines(inlines, base_style);
+                let marker_w = (fn_fs * 2.0).min(self.content_width() * 0.25);
+                self.emit_flow_lines(
+                    (self.content_width() - marker_w).max(32.0),
+                    0.0,
+                    self.cfg.line_height_mult,
+                );
+                self.add_gap(self.cfg.paragraph_gap_px * 0.5);
+            }
+        }
+    }
 }
 
 fn wrap_styled_chars(

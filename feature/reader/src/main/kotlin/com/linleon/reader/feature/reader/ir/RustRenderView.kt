@@ -117,6 +117,22 @@ private data class RustLayoutKey(
     val isDark: Boolean,
 )
 
+private data class RustBookPageCountKey(
+    val bookHandle: Long,
+    val widthPx: Int,
+    val heightPx: Int,
+    val padLeftPx: Float,
+    val padTopPx: Float,
+    val padRightPx: Float,
+    val padBottomPx: Float,
+    val fontSizePx: Float,
+    val lineHeightMult: Float,
+    val paragraphGapPx: Float,
+    val headingScale: Float,
+    val firstLineIndentCjk: Boolean,
+    val chapterPageBreak: Boolean,
+)
+
 private data class ActiveRustSelection(
     val pageIndex: Int,
     val result: RustSelectionResult,
@@ -142,6 +158,7 @@ fun RustRenderView(
     onCopySelection: (String) -> Unit = {},
     onDefineSelection: (String) -> Unit = {},
     onHighlightSelection: (blockIndex: Int, startChar: Int, endChar: Int, text: String) -> Unit = { _, _, _, _ -> },
+    onBookPageCountsReady: (chapterPageCounts: IntArray, totalPages: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val systemIsDark = isSystemInDarkTheme()
@@ -172,6 +189,7 @@ fun RustRenderView(
     val currentOnCopySelection by rememberUpdatedState(onCopySelection)
     val currentOnDefineSelection by rememberUpdatedState(onDefineSelection)
     val currentOnHighlightSelection by rememberUpdatedState(onHighlightSelection)
+    val currentOnBookPageCountsReady by rememberUpdatedState(onBookPageCountsReady)
 
     BoxWithConstraints(
         modifier =
@@ -237,13 +255,97 @@ fun RustRenderView(
                 )
             }
 
+        val bookPageCountKey =
+            remember(
+                bookHandle,
+                widthPx,
+                heightPx,
+                padLeftPx,
+                padTopPx,
+                padRightPx,
+                padBottomPx,
+                fontSizePx,
+                lineHeightMult,
+                paragraphGapPx,
+                headingScale,
+                settings.txtFirstLineIndentCjk,
+                settings.txtChapterPageBreak,
+            ) {
+                RustBookPageCountKey(
+                    bookHandle = bookHandle,
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    padLeftPx = padLeftPx,
+                    padTopPx = padTopPx,
+                    padRightPx = padRightPx,
+                    padBottomPx = padBottomPx,
+                    fontSizePx = fontSizePx,
+                    lineHeightMult = lineHeightMult,
+                    paragraphGapPx = paragraphGapPx,
+                    headingScale = headingScale,
+                    firstLineIndentCjk = settings.txtFirstLineIndentCjk,
+                    chapterPageBreak = settings.txtChapterPageBreak,
+                )
+            }
+
         var layoutHandle by remember { mutableLongStateOf(0L) }
         var pageCount by remember { mutableIntStateOf(0) }
         var layoutFailed by remember { mutableStateOf(false) }
+        var bookPagePrefixSums by remember { mutableStateOf<IntArray?>(null) }
+        var bookTotalPages by remember { mutableIntStateOf(0) }
+        var lastCountedKey by remember { mutableStateOf<RustBookPageCountKey?>(null) }
         val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
         val lruOrder = remember { ArrayDeque<Int>() }
         var renderedOverlays by remember { mutableStateOf<List<RustOverlaySpan>?>(null) }
         var activeSelection by remember { mutableStateOf<ActiveRustSelection?>(null) }
+
+        LaunchedEffect(bookPageCountKey) {
+            if (!RustRenderBridge.isAvailable || bookPageCountKey.bookHandle <= 0L) {
+                bookPagePrefixSums = null
+                bookTotalPages = 0
+                lastCountedKey = null
+                return@LaunchedEffect
+            }
+            if (lastCountedKey == bookPageCountKey && bookPagePrefixSums != null) {
+                return@LaunchedEffect
+            }
+            val counts =
+                withContext(Dispatchers.Default) {
+                    RustRenderBridge.countBookPages(
+                        bookHandle = bookPageCountKey.bookHandle,
+                        widthPx = bookPageCountKey.widthPx,
+                        heightPx = bookPageCountKey.heightPx,
+                        padLeftPx = bookPageCountKey.padLeftPx,
+                        padTopPx = bookPageCountKey.padTopPx,
+                        padRightPx = bookPageCountKey.padRightPx,
+                        padBottomPx = bookPageCountKey.padBottomPx,
+                        fontSizePx = bookPageCountKey.fontSizePx,
+                        lineHeightMult = bookPageCountKey.lineHeightMult,
+                        paragraphGapPx = bookPageCountKey.paragraphGapPx,
+                        headingScale = bookPageCountKey.headingScale,
+                        firstLineIndentCjk = bookPageCountKey.firstLineIndentCjk,
+                        chapterPageBreak = bookPageCountKey.chapterPageBreak,
+                    )
+                }
+            if (counts.isEmpty()) {
+                bookPagePrefixSums = null
+                bookTotalPages = 0
+                lastCountedKey = bookPageCountKey
+                return@LaunchedEffect
+            }
+            val prefixSums = IntArray(counts.size)
+            var runningTotal = 0
+            for (i in counts.indices) {
+                prefixSums[i] = runningTotal
+                runningTotal += counts[i].coerceAtLeast(0)
+            }
+            bookPagePrefixSums = prefixSums
+            bookTotalPages = runningTotal
+            lastCountedKey = bookPageCountKey
+            if (runningTotal > 0) {
+                currentOnBookPageCountsReady(counts, runningTotal)
+            }
+        }
 
         DisposableEffect(Unit) {
             onDispose {
@@ -680,6 +782,21 @@ fun RustRenderView(
         if (pageCount > 0 && layoutHandle > 0L) {
             val badgeShape = RoundedCornerShape(999.dp)
             val glassEnabled = LocalQuietGlassEnabled.current
+            val prefixSums = bookPagePrefixSums
+            val totalBookPages = bookTotalPages
+            val badgeText =
+                if (prefixSums != null &&
+                    totalBookPages > 0 &&
+                    chapterIndex in prefixSums.indices
+                ) {
+                    val globalPage =
+                        (prefixSums[chapterIndex] + pagerState.currentPage + 1)
+                            .coerceIn(1, totalBookPages)
+                    val displayChapterCount = max(chapterCount, prefixSums.size)
+                    "Rust · $globalPage/$totalBookPages · ch ${chapterIndex + 1}/$displayChapterCount"
+                } else {
+                    "Rust · ${pagerState.currentPage + 1}/$pageCount"
+                }
             Box(
                 modifier =
                     Modifier
@@ -698,7 +815,7 @@ fun RustRenderView(
                         ).padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
-                    text = "Rust · ${pagerState.currentPage + 1}/$pageCount",
+                    text = badgeText,
                     color = effectivePalette.textColor.copy(alpha = 0.62f),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
