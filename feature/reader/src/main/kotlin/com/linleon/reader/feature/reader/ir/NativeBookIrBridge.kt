@@ -85,6 +85,41 @@ object NativeBookIrBridge {
     ): String?
 
     @JvmStatic
+    external fun nativeStartSearchBinary(
+        handle: Long,
+        query: String,
+        mode: Int,
+        caseSensitive: Boolean,
+        wholeWord: Boolean,
+        scopeMask: Int,
+        includeFields: Int,
+        chapterStart: Int,
+        chapterEnd: Int,
+        batchSize: Int,
+        snippetRadius: Int,
+        charsPerPage: Int,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun nativeFetchNextSearchBatchBinary(
+        handle: Long,
+        searchId: Long,
+        batchSize: Int,
+    ): ByteArray?
+
+    @JvmStatic
+    external fun nativeCountSearchMatches(
+        handle: Long,
+        query: String,
+        mode: Int,
+        caseSensitive: Boolean,
+        wholeWord: Boolean,
+        scopeMask: Int,
+        chapterStart: Int,
+        chapterEnd: Int,
+    ): Int
+
+    @JvmStatic
     external fun nativeClearSearch(handle: Long)
 
     @JvmStatic

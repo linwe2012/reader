@@ -191,6 +191,7 @@ data class ReaderUiState(
     val searchMatches: List<TextSearchMatch> = emptyList(),
     val isSearching: Boolean = false,
     val searchHasMore: Boolean = false,
+    val searchExactTotal: Int? = null,
     val searchIsLoadingMore: Boolean = false,
     val searchRegexEnabled: Boolean = false,
     val searchCaseSensitive: Boolean = false,
@@ -210,6 +211,7 @@ data class ReaderUiState(
             searchMatches = emptyList(),
             isSearching = (searchRegexEnabled && query.trim().isNotEmpty()) || ReaderTextSearch.isQueryReady(query),
             searchHasMore = false,
+            searchExactTotal = null,
             searchIsLoadingMore = false,
             searchErrorMessage = null,
         )
@@ -3622,6 +3624,7 @@ class ReaderViewModel(
                                     searchMatches = emptyList(),
                                     isSearching = false,
                                     searchHasMore = false,
+                                    searchExactTotal = null,
                                     searchIsLoadingMore = false,
                                     searchErrorMessage = firstBatch.errorMessage,
                                 )
@@ -3654,6 +3657,7 @@ class ReaderViewModel(
                                 searchMatches = accumulated.toList(),
                                 isSearching = false,
                                 searchHasMore = hasMore,
+                                searchExactTotal = if (hasMore) null else accumulated.size,
                                 searchIsLoadingMore = false,
                                 searchErrorMessage = null,
                             )
@@ -3689,10 +3693,26 @@ class ReaderViewModel(
                                     searchMatches = accumulated.toList(),
                                     isSearching = false,
                                     searchHasMore = hasMore,
+                                    searchExactTotal = if (hasMore) cur.searchExactTotal else accumulated.size,
                                 )
                             }
                         }
                         batches++
+                    }
+                    if (isActive && hasMore) {
+                        val exactCount =
+                            withContext(Dispatchers.IO) {
+                                irSession.countSearchMatches(req)
+                            }
+                        if (isActive && exactCount != null) {
+                            _uiState.update { cur ->
+                                if (cur.searchQuery.trim() != needle) {
+                                    cur
+                                } else {
+                                    cur.copy(searchExactTotal = exactCount)
+                                }
+                            }
+                        }
                     }
                     return@launch
                 }
@@ -3954,6 +3974,11 @@ class ReaderViewModel(
     ): IrFootnotePreview? =
         withContext(Dispatchers.IO) {
             activeNativeIrSession?.resolveFootnotePreview(chapterIndex, anchorId)
+        }
+
+    suspend fun extractIrMedia(resourcePath: String): java.io.File? =
+        withContext(Dispatchers.IO) {
+            activeNativeIrSession?.extractMediaToCache(resourcePath)
         }
 
     fun toggleIrNativeMath() {

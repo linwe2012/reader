@@ -745,6 +745,319 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
     }
 }
 
+const RBSR_MAGIC: &[u8; 4] = b"RBSR";
+const RBSR_VERSION: u16 = 1;
+const RBSR_FLAG_COMPLETE: u16 = 1 << 0;
+const RBSR_FLAG_HAS_MORE: u16 = 1 << 1;
+
+fn write_rbsr_str(out: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    let len = bytes.len().min(u32::MAX as usize);
+    out.extend_from_slice(&(len as u32).to_le_bytes());
+    out.extend_from_slice(&bytes[..len]);
+}
+
+fn encode_search_batch_rbsr(
+    search_id: i64,
+    batch: &reader_ir_core::search::SearchBatchResult,
+    cached_chapters: usize,
+    fields: u32,
+) -> Vec<u8> {
+    let want_ch = (fields & search_fields::CHAPTER_TITLE) != 0;
+    let want_sec = (fields & search_fields::SECTION_HEADING) != 0;
+    let want_snip = (fields & search_fields::SNIPPET) != 0;
+    let want_kind = (fields & search_fields::BLOCK_KIND) != 0;
+    let want_page = (fields & search_fields::PAGE_ESTIMATE) != 0;
+
+    let mut flags = 0u16;
+    if batch.is_complete {
+        flags |= RBSR_FLAG_COMPLETE;
+    }
+    if batch.has_more {
+        flags |= RBSR_FLAG_HAS_MORE;
+    }
+
+    let mut out = Vec::with_capacity(48 + batch.hits.len() * 128);
+    out.extend_from_slice(RBSR_MAGIC);
+    out.extend_from_slice(&RBSR_VERSION.to_le_bytes());
+    out.extend_from_slice(&flags.to_le_bytes());
+    out.extend_from_slice(&search_id.to_le_bytes());
+    out.extend_from_slice(&(batch.total_found.min(u32::MAX as usize) as u32).to_le_bytes());
+    out.extend_from_slice(&batch.total_virtual_pages.to_le_bytes());
+    out.extend_from_slice(&batch.chapters_searched.to_le_bytes());
+    out.extend_from_slice(&(batch.load_ms.min(u32::MAX as u64) as u32).to_le_bytes());
+    out.extend_from_slice(&(batch.scan_ms.min(u32::MAX as u64) as u32).to_le_bytes());
+    out.extend_from_slice(&(cached_chapters.min(u32::MAX as usize) as u32).to_le_bytes());
+    out.extend_from_slice(&fields.to_le_bytes());
+    out.extend_from_slice(&(batch.hits.len().min(u32::MAX as usize) as u32).to_le_bytes());
+
+    for hit in &batch.hits {
+        out.extend_from_slice(&hit.chapter_index.to_le_bytes());
+        out.extend_from_slice(&hit.slot_index.to_le_bytes());
+        out.extend_from_slice(&hit.slot_count.to_le_bytes());
+        out.extend_from_slice(&hit.char_offset_utf16.to_le_bytes());
+        out.extend_from_slice(&hit.match_len_utf16.to_le_bytes());
+        if want_ch {
+            write_rbsr_str(&mut out, &hit.chapter_title);
+        }
+        if want_sec {
+            write_rbsr_str(&mut out, &hit.section_heading);
+        }
+        if want_snip {
+            write_rbsr_str(&mut out, &hit.snippet);
+            out.extend_from_slice(&hit.match_start_utf16.to_le_bytes());
+            out.extend_from_slice(&hit.match_end_utf16.to_le_bytes());
+        }
+        if want_kind {
+            write_rbsr_str(&mut out, hit.block_kind.as_str());
+        }
+        if want_page {
+            out.extend_from_slice(&hit.virtual_page.to_le_bytes());
+            out.extend_from_slice(&(hit.progression as f64).to_le_bytes());
+        }
+    }
+    out
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeStartSearchBinary<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    query: JString<'local>,
+    mode: jint,
+    case_sensitive: jboolean,
+    whole_word: jboolean,
+    scope_mask: jint,
+    include_fields: jint,
+    chapter_start: jint,
+    chapter_end: jint,
+    batch_size: jint,
+    snippet_radius: jint,
+    chars_per_page: jint,
+) -> JByteArray<'local> {
+    let query_str: String = match env.get_string(&query) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            set_last_error(format!("Invalid search query string: {e}"));
+            return JByteArray::default();
+        }
+    };
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let req = build_search_query(
+        query_str,
+        mode,
+        case_sensitive,
+        whole_word,
+        scope_mask,
+        include_fields,
+        chapter_start,
+        chapter_end,
+        0,
+        snippet_radius,
+        chars_per_page,
+    );
+    let fields = req.include_fields;
+    let batch_len = batch_size.max(1) as usize;
+
+    let result = match book_arc.lock() {
+        Ok(mut entry) => {
+            entry.active_search = None;
+            let BookEntry {
+                book,
+                search_index,
+                active_search,
+            } = &mut *entry;
+            match book.start_search_cursor(&req) {
+                Ok(Some(mut cursor)) => {
+                    let batch = cursor.next_batch(book, search_index, batch_len);
+                    let cached = search_index.cached_chapter_count();
+                    let search_id = NEXT_SEARCH_ID.fetch_add(1, Ordering::Relaxed);
+                    let returned_id = if batch.is_complete {
+                        0
+                    } else {
+                        *active_search = Some((search_id, cursor));
+                        search_id
+                    };
+                    Ok(encode_search_batch_rbsr(returned_id, &batch, cached, fields))
+                }
+                Ok(None) => {
+                    let empty = reader_ir_core::search::SearchBatchResult {
+                        hits: Vec::new(),
+                        total_found: 0,
+                        is_complete: true,
+                        has_more: false,
+                        total_virtual_pages: 0,
+                        chapters_searched: 0,
+                        load_ms: 0,
+                        scan_ms: 0,
+                    };
+                    Ok(encode_search_batch_rbsr(
+                        0,
+                        &empty,
+                        search_index.cached_chapter_count(),
+                        fields,
+                    ))
+                }
+                Err(e) => Err(e),
+            }
+        }
+        Err(_) => Err("Book lock poisoned".to_string()),
+    };
+
+    match result {
+        Ok(bytes) => env.byte_array_from_slice(&bytes).unwrap_or_default(),
+        Err(err) => {
+            set_last_error(&err);
+            JByteArray::default()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeFetchNextSearchBatchBinary<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    search_id: jlong,
+    batch_size: jint,
+) -> JByteArray<'local> {
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let batch_len = batch_size.max(1) as usize;
+    let result = match book_arc.lock() {
+        Ok(mut entry) => {
+            let BookEntry {
+                book,
+                search_index,
+                active_search,
+            } = &mut *entry;
+            let matches_id = active_search
+                .as_ref()
+                .map(|(id, _)| *id == search_id)
+                .unwrap_or(false);
+            if !matches_id {
+                let empty = reader_ir_core::search::SearchBatchResult {
+                    hits: Vec::new(),
+                    total_found: 0,
+                    is_complete: true,
+                    has_more: false,
+                    total_virtual_pages: 0,
+                    chapters_searched: 0,
+                    load_ms: 0,
+                    scan_ms: 0,
+                };
+                Ok(encode_search_batch_rbsr(
+                    0,
+                    &empty,
+                    search_index.cached_chapter_count(),
+                    0,
+                ))
+            } else if let Some((_, mut cursor)) = active_search.take() {
+                let fields = cursor.include_fields();
+                let batch = cursor.next_batch(book, search_index, batch_len);
+                let cached = search_index.cached_chapter_count();
+                let returned_id = if batch.is_complete { 0 } else { search_id };
+                if !batch.is_complete {
+                    *active_search = Some((search_id, cursor));
+                }
+                Ok(encode_search_batch_rbsr(returned_id, &batch, cached, fields))
+            } else {
+                let empty = reader_ir_core::search::SearchBatchResult {
+                    hits: Vec::new(),
+                    total_found: 0,
+                    is_complete: true,
+                    has_more: false,
+                    total_virtual_pages: 0,
+                    chapters_searched: 0,
+                    load_ms: 0,
+                    scan_ms: 0,
+                };
+                Ok(encode_search_batch_rbsr(
+                    0,
+                    &empty,
+                    search_index.cached_chapter_count(),
+                    0,
+                ))
+            }
+        }
+        Err(_) => Err("Book lock poisoned".to_string()),
+    };
+
+    match result {
+        Ok(bytes) => env.byte_array_from_slice(&bytes).unwrap_or_default(),
+        Err(err) => {
+            set_last_error(&err);
+            JByteArray::default()
+        }
+    }
+}
+
+/// Counts exact matching occurrences across the book with zero snippet/JSON allocation.
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeCountSearchMatches(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    query: JString,
+    mode: jint,
+    case_sensitive: jboolean,
+    whole_word: jboolean,
+    scope_mask: jint,
+    chapter_start: jint,
+    chapter_end: jint,
+) -> jint {
+    let query_str: String = match env.get_string(&query) {
+        Ok(s) => s.into(),
+        Err(_) => return -1,
+    };
+    let book_arc = match get_book(handle) {
+        Ok(b) => b,
+        Err(_) => return -1,
+    };
+    let req = build_search_query(
+        query_str,
+        mode,
+        case_sensitive,
+        whole_word,
+        scope_mask,
+        0, // location-only: zero snippet/title/heading allocation
+        chapter_start,
+        chapter_end,
+        1_000_000,
+        0,
+        SearchQuery::DEFAULT_CHARS_PER_PAGE as jint,
+    );
+    let count = match book_arc.lock() {
+        Ok(mut entry) => {
+            let BookEntry {
+                book, search_index, ..
+            } = &mut *entry;
+            match book.search_with_index(&req, search_index) {
+                Ok(res) => res.hits.len().min(i32::MAX as usize) as jint,
+                Err(_) => -1,
+            }
+        }
+        Err(_) => -1,
+    };
+    count
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBridge_nativeLoadSearchIndex(
     mut env: JNIEnv,

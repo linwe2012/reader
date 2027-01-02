@@ -732,6 +732,53 @@ class NativeBookIrSession private constructor(
             return IrSearchBatchResponse(errorMessage = "Native IR search unavailable")
         }
         val tStart = ColdLaunchPerf.nowMs()
+        val binaryBytes =
+            synchronized(this) {
+                if (closed || handle == 0L) {
+                    null
+                } else {
+                    runCatching {
+                        NativeBookIrBridge.nativeStartSearchBinary(
+                            handle = handle,
+                            query = trimmed,
+                            mode = query.mode.code,
+                            caseSensitive = query.caseSensitive,
+                            wholeWord = query.wholeWord,
+                            scopeMask = query.scopeMask,
+                            includeFields = query.includeFields,
+                            chapterStart = query.chapterStart ?: -1,
+                            chapterEnd = query.chapterEnd ?: -1,
+                            batchSize = batchSize,
+                            snippetRadius = query.snippetRadius,
+                            charsPerPage = query.charsPerPage,
+                        )
+                    }.getOrNull()
+                }
+            }
+        val nativeMs = ColdLaunchPerf.nowMs() - tStart
+        val tParse = ColdLaunchPerf.nowMs()
+        val binaryResponse =
+            binaryBytes?.let {
+                parseNativeSearchBatchRbsr(
+                    bytes = it,
+                    chapterStartLine = ::chapterStartLine,
+                    chapterEndLineExclusive = ::chapterEndLineExclusive,
+                    totalVirtualLines = totalVirtualLines,
+                )
+            }
+        if (binaryResponse != null) {
+            val parseMs = ColdLaunchPerf.nowMs() - tParse
+            runCatching {
+                ColdLaunchPerf.mark(
+                    "ir_search_start",
+                    "qLen=${trimmed.length} fmt=rbsr nativeMs=$nativeMs loadMs=${binaryResponse.loadMs} " +
+                        "scanMs=${binaryResponse.scanMs} parseMs=$parseMs bytes=${binaryBytes.size} " +
+                        "hits=${binaryResponse.hits.size} ch=${binaryResponse.chaptersSearched} " +
+                        "cached=${binaryResponse.cachedChapters} hasMore=${binaryResponse.hasMore} done=${binaryResponse.isComplete}",
+                )
+            }
+            return binaryResponse
+        }
         val json =
             synchronized(this) {
                 if (closed || handle == 0L) {
@@ -753,8 +800,6 @@ class NativeBookIrSession private constructor(
                     )
                 }
             } ?: return IrSearchBatchResponse()
-        val nativeMs = ColdLaunchPerf.nowMs() - tStart
-        val tParse = ColdLaunchPerf.nowMs()
         val response =
             parseNativeSearchBatchResponse(
                 json = json,
@@ -766,13 +811,37 @@ class NativeBookIrSession private constructor(
         runCatching {
             ColdLaunchPerf.mark(
                 "ir_search_start",
-                "qLen=${trimmed.length} nativeMs=$nativeMs loadMs=${response.loadMs} scanMs=${response.scanMs} " +
+                "qLen=${trimmed.length} fmt=json nativeMs=$nativeMs loadMs=${response.loadMs} scanMs=${response.scanMs} " +
                     "parseMs=$parseMs jsonBytes=${json.length} hits=${response.hits.size} " +
                     "ch=${response.chaptersSearched} cached=${response.cachedChapters} " +
                     "hasMore=${response.hasMore} done=${response.isComplete}",
             )
         }
         return response
+    }
+
+    /** Counts exact total matches across the book in Rust with zero snippet/JSON allocation. */
+    fun countSearchMatches(query: IrSearchQuery): Int? {
+        val trimmed = query.query.trim()
+        if (trimmed.isEmpty() || closed || handle == 0L || !NativeBookIrBridge.isAvailable) return null
+        return synchronized(this) {
+            if (closed || handle == 0L) {
+                null
+            } else {
+                runCatching {
+                    NativeBookIrBridge.nativeCountSearchMatches(
+                        handle = handle,
+                        query = trimmed,
+                        mode = query.mode.code,
+                        caseSensitive = query.caseSensitive,
+                        wholeWord = query.wholeWord,
+                        scopeMask = query.scopeMask,
+                        chapterStart = query.chapterStart ?: -1,
+                        chapterEnd = query.chapterEnd ?: -1,
+                    )
+                }.getOrNull()?.takeIf { it >= 0 }
+            }
+        }
     }
 
     /** Fetches the next [batchSize] hits from an active Rust search cursor. */
@@ -784,6 +853,44 @@ class NativeBookIrSession private constructor(
             return IrSearchBatchResponse()
         }
         val tStart = ColdLaunchPerf.nowMs()
+        val binaryBytes =
+            synchronized(this) {
+                if (closed || handle == 0L) {
+                    null
+                } else {
+                    runCatching {
+                        NativeBookIrBridge.nativeFetchNextSearchBatchBinary(
+                            handle = handle,
+                            searchId = searchId,
+                            batchSize = batchSize,
+                        )
+                    }.getOrNull()
+                }
+            }
+        val nativeMs = ColdLaunchPerf.nowMs() - tStart
+        val tParse = ColdLaunchPerf.nowMs()
+        val binaryResponse =
+            binaryBytes?.let {
+                parseNativeSearchBatchRbsr(
+                    bytes = it,
+                    chapterStartLine = ::chapterStartLine,
+                    chapterEndLineExclusive = ::chapterEndLineExclusive,
+                    totalVirtualLines = totalVirtualLines,
+                )
+            }
+        if (binaryResponse != null) {
+            val parseMs = ColdLaunchPerf.nowMs() - tParse
+            runCatching {
+                ColdLaunchPerf.mark(
+                    "ir_search_batch",
+                    "fmt=rbsr nativeMs=$nativeMs loadMs=${binaryResponse.loadMs} scanMs=${binaryResponse.scanMs} " +
+                        "parseMs=$parseMs bytes=${binaryBytes.size} hits=${binaryResponse.hits.size} " +
+                        "ch=${binaryResponse.chaptersSearched} cached=${binaryResponse.cachedChapters} " +
+                        "hasMore=${binaryResponse.hasMore} done=${binaryResponse.isComplete}",
+                )
+            }
+            return binaryResponse
+        }
         val json =
             synchronized(this) {
                 if (closed || handle == 0L) {
@@ -796,8 +903,6 @@ class NativeBookIrSession private constructor(
                     )
                 }
             } ?: return IrSearchBatchResponse()
-        val nativeMs = ColdLaunchPerf.nowMs() - tStart
-        val tParse = ColdLaunchPerf.nowMs()
         val response =
             parseNativeSearchBatchResponse(
                 json = json,
@@ -809,7 +914,7 @@ class NativeBookIrSession private constructor(
         runCatching {
             ColdLaunchPerf.mark(
                 "ir_search_batch",
-                "nativeMs=$nativeMs loadMs=${response.loadMs} scanMs=${response.scanMs} " +
+                "fmt=json nativeMs=$nativeMs loadMs=${response.loadMs} scanMs=${response.scanMs} " +
                     "parseMs=$parseMs jsonBytes=${json.length} hits=${response.hits.size} " +
                     "ch=${response.chaptersSearched} cached=${response.cachedChapters} " +
                     "hasMore=${response.hasMore} done=${response.isComplete}",

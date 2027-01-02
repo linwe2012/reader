@@ -2562,6 +2562,7 @@ fun ReaderScreen(
                     searchMatches = state.searchMatches,
                     isSearching = state.isSearching,
                     searchHasMore = state.searchHasMore,
+                    searchExactTotal = state.searchExactTotal,
                     searchIsLoadingMore = state.searchIsLoadingMore,
                     searchRegexEnabled = state.searchRegexEnabled,
                     searchCaseSensitive = state.searchCaseSensitive,
@@ -2978,7 +2979,9 @@ fun ReaderScreen(
             ) {
                 if (state.searchMatches.isNotEmpty()) {
                     val clampedIdx = activeSearchIdx.coerceIn(0, state.searchMatches.lastIndex)
-                    val countSuffix = if (state.searchHasMore) "+" else ""
+                    val displayTotal =
+                        state.searchExactTotal?.toString()
+                            ?: "${state.searchMatches.size}${if (state.searchHasMore) "+" else ""}"
                     QuietGlassSurface(
                         chrome = chrome,
                         shape = CircleShape,
@@ -2998,7 +3001,7 @@ fun ReaderScreen(
                             modifier = Modifier.padding(start = 12.dp, end = 4.dp),
                         ) {
                             Text(
-                                text = "${clampedIdx + 1}/${state.searchMatches.size}$countSuffix",
+                                text = "${clampedIdx + 1}/$displayTotal",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = chrome.inkMuted,
@@ -3910,6 +3913,7 @@ private fun QuietReaderTopOverlayBar(
     searchMatches: List<TextSearchMatch> = emptyList(),
     isSearching: Boolean = false,
     searchHasMore: Boolean = false,
+    searchExactTotal: Int? = null,
     searchIsLoadingMore: Boolean = false,
     searchRegexEnabled: Boolean = false,
     searchCaseSensitive: Boolean = false,
@@ -4016,9 +4020,11 @@ private fun QuietReaderTopOverlayBar(
                     }
                     if (searchMatches.isNotEmpty()) {
                         val clampedIdx = activeSearchIdx.coerceIn(0, searchMatches.lastIndex)
-                        val countSuffix = if (searchHasMore) "+" else ""
+                        val displayTotal =
+                            searchExactTotal?.toString()
+                                ?: "${searchMatches.size}${if (searchHasMore) "+" else ""}"
                         Text(
-                            text = "${clampedIdx + 1}/${searchMatches.size}$countSuffix",
+                            text = "${clampedIdx + 1}/$displayTotal",
                             style = MaterialTheme.typography.labelSmall,
                             color = chrome.inkMuted,
                             modifier = Modifier.padding(horizontal = 4.dp),

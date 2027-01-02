@@ -306,3 +306,114 @@ internal fun parseNativeSearchBatchResponse(
         IrSearchBatchResponse(errorMessage = err.message ?: "Failed to parse search batch response")
     }
 }
+
+private const val RBSR_FLAG_COMPLETE = 1 shl 0
+private const val RBSR_FLAG_HAS_MORE = 1 shl 1
+
+/**
+ * Decodes a binary `RBSR` v1 search batch directly from little-endian bytes,
+ * avoiding JSON escaping and `JSONObject` allocation churn on heavy queries.
+ */
+internal fun parseNativeSearchBatchRbsr(
+    bytes: ByteArray,
+    chapterStartLine: (Int) -> Int,
+    chapterEndLineExclusive: (Int) -> Int,
+    totalVirtualLines: Int,
+): IrSearchBatchResponse? {
+    if (bytes.size < 48) return null
+    if (bytes[0] != 'R'.code.toByte() ||
+        bytes[1] != 'B'.code.toByte() ||
+        bytes[2] != 'S'.code.toByte() ||
+        bytes[3] != 'R'.code.toByte()
+    ) {
+        return null
+    }
+    return runCatching {
+        val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        buf.position(4)
+        val version = buf.short.toInt() and 0xFFFF
+        if (version != 1) return@runCatching null
+        val flags = buf.short.toInt() and 0xFFFF
+        val isComplete = (flags and RBSR_FLAG_COMPLETE) != 0
+        val hasMore = (flags and RBSR_FLAG_HAS_MORE) != 0
+        val searchId = buf.long
+        val totalFound = buf.int
+        val totalVirtualPages = buf.int
+        val chaptersSearched = buf.int
+        val loadMs = buf.int.toLong() and 0xFFFF_FFFFL
+        val scanMs = buf.int.toLong() and 0xFFFF_FFFFL
+        val cachedChapters = buf.int
+        val fields = buf.int
+        val hitCount = buf.int.coerceAtLeast(0)
+
+        val wantCh = (fields and IrSearchFields.CHAPTER_TITLE) != 0
+        val wantSec = (fields and IrSearchFields.SECTION_HEADING) != 0
+        val wantSnip = (fields and IrSearchFields.SNIPPET) != 0
+        val wantKind = (fields and IrSearchFields.BLOCK_KIND) != 0
+        val wantPage = (fields and IrSearchFields.PAGE_ESTIMATE) != 0
+
+        fun readStr(): String {
+            if (buf.remaining() < 4) return ""
+            val len = buf.int
+            if (len <= 0 || len > buf.remaining()) return ""
+            val arr = ByteArray(len)
+            buf.get(arr)
+            return String(arr, Charsets.UTF_8)
+        }
+
+        val hits = ArrayList<IrSearchHit>(hitCount.coerceAtMost(65_536))
+        val safeTotal = totalVirtualLines.coerceAtLeast(1)
+        repeat(hitCount) {
+            if (buf.remaining() < 20) return@repeat
+            val ch = buf.int
+            val slot = buf.int
+            val slots = buf.int.coerceAtLeast(1)
+            val off = buf.int
+            val len = buf.int
+            val chTitle = if (wantCh) readStr() else ""
+            val sec = if (wantSec) readStr() else ""
+            val snip = if (wantSnip) readStr() else ""
+            val mStart = if (wantSnip && buf.remaining() >= 4) buf.int else -1
+            val mEnd = if (wantSnip && buf.remaining() >= 4) buf.int else -1
+            val kind = if (wantKind) readStr() else ""
+            val virtualPage = if (wantPage && buf.remaining() >= 4) buf.int else 0
+            val rawProg = if (wantPage && buf.remaining() >= 8) buf.double else -1.0
+
+            val chStart = chapterStartLine(ch)
+            val chEnd = chapterEndLineExclusive(ch)
+            val chSpan = (chEnd - chStart).coerceAtLeast(1)
+            val lineIdx = (chStart + ((slot.toLong() * chSpan) / slots).toInt()).coerceIn(chStart, (chEnd - 1).coerceAtLeast(chStart))
+            val prog = if (rawProg >= 0.0) rawProg.coerceIn(0.0, 1.0) else (lineIdx.toDouble() / safeTotal).coerceIn(0.0, 1.0)
+
+            hits +=
+                IrSearchHit(
+                    chapterIndex = ch,
+                    slotIndex = slot,
+                    slotCount = slots,
+                    lineIndex = lineIdx,
+                    progression = prog,
+                    charOffsetInLine = off,
+                    matchLength = len,
+                    chapterTitle = chTitle,
+                    sectionHeading = sec,
+                    snippet = snip,
+                    matchStartInSnippet = mStart,
+                    matchEndInSnippet = mEnd,
+                    blockKind = kind,
+                    virtualPage = virtualPage,
+                )
+        }
+        IrSearchBatchResponse(
+            searchId = searchId,
+            hits = hits,
+            totalFound = totalFound,
+            isComplete = isComplete,
+            hasMore = hasMore,
+            totalVirtualPages = totalVirtualPages,
+            chaptersSearched = chaptersSearched,
+            loadMs = loadMs,
+            scanMs = scanMs,
+            cachedChapters = cachedChapters,
+        )
+    }.getOrNull()
+}
