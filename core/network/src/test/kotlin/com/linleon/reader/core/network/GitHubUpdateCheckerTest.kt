@@ -216,4 +216,45 @@ class GitHubUpdateCheckerTest {
                 server.close()
             }
         }
+
+    @Test
+    fun ignoresStandaloneDictionaryDataReleases() =
+        runTest {
+            val server = MockWebServer()
+            server.start()
+            try {
+                val payload =
+                    """
+                    [
+                      {
+                        "tag_name": "dict-medical",
+                        "name": "Medical & Prescriptions Dictionary (MeSH + openFDA)",
+                        "prerelease": false,
+                        "draft": false,
+                        "assets": [
+                          {"name": "medical_prescriptions_dictionary.jsonl.gz", "browser_download_url": "https://example.com/arm64.apk", "size": 8000000}
+                        ]
+                      },
+                      {
+                        "tag_name": "v0.2.288-beta",
+                        "name": "Reader v0.2.288-beta",
+                        "prerelease": true,
+                        "draft": false,
+                        "assets": []
+                      }
+                    ]
+                    """.trimIndent()
+                server.enqueue(MockResponse(code = 200, body = payload))
+
+                val checker = GitHubUpdateChecker(releasesApiUrl = server.url("/releases").toString())
+                val parsed = checker.parseReleases(payload)
+                assertEquals(1, parsed.size)
+                assertEquals("v0.2.288-beta", parsed.first().tagName)
+
+                val update = checker.checkForUpdate("0.2.288-beta", includePrereleases = true).getOrThrow()
+                assertNull(update)
+            } finally {
+                server.close()
+            }
+        }
 }

@@ -63,7 +63,7 @@ class GitHubUpdateChecker(
             val obj = array.optJSONObject(i) ?: continue
             if (obj.optBoolean("draft", false)) continue
             val tagName = obj.optString("tag_name").trim()
-            if (tagName.isEmpty()) continue
+            if (tagName.isEmpty() || tagName.startsWith(DICTIONARY_RELEASE_TAG_PREFIX, ignoreCase = true)) continue
             val assets = parseAssets(obj.optJSONArray("assets"))
             items +=
                 AppUpdateInfo(
@@ -99,6 +99,7 @@ class GitHubUpdateChecker(
 
     companion object {
         const val DEFAULT_RELEASES_API_URL = "https://api.github.com/repos/linwe2012/reader/releases?per_page=10"
+        private const val DICTIONARY_RELEASE_TAG_PREFIX = "dict-"
         private const val TIMEOUT_SECONDS = 15L
 
         private fun defaultClient(): OkHttpClient =

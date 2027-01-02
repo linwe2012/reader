@@ -1,0 +1,64 @@
+name: Medical Dictionary Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Dedicated GitHub Release tag for the Medical & Prescriptions dictionary"
+        required: true
+        default: "dict-medical"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    name: Build & Publish Medical Dictionary
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run dictionary builder self-test
+        run: python3 scripts/build_medical_dictionary.py --self-test
+
+      - name: Build Medical & Prescriptions dictionary (MeSH + openFDA)
+        run: |
+          mkdir -p dist
+          python3 scripts/build_medical_dictionary.py             --output dist/medical_prescriptions_dictionary.jsonl.gz
+          ls -lh dist/medical_prescriptions_dictionary.jsonl.gz
+
+      - name: Publish to dedicated dictionary release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          ASSET="dist/medical_prescriptions_dictionary.jsonl.gz"
+          SIZE_LABEL=$(du -h "$ASSET" | cut -f1)
+          ENTRY_COUNT=$(gzip -dc "$ASSET" | wc -l | tr -d ' ')
+          BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
+          NOTES=$(cat <<EOF
+          Offline **Medical & Prescriptions** dictionary asset for Reader.
+
+          - **Sources**: NLM Medical Subject Headings (MeSH, public domain) + openFDA Drug Labeling (public domain)
+          - **Entries**: ${ENTRY_COUNT} merged medical concepts & prescription medications (with brand/synonym aliases)
+          - **Asset size**: ${SIZE_LABEL}
+          - **Built**: ${BUILD_DATE}
+
+          > This is a standalone data release (`${RELEASE_TAG}`) managed separately from Reader app releases.
+          EOF
+          )
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$ASSET" --clobber
+            gh release edit "$RELEASE_TAG"               --title "Medical & Prescriptions Dictionary (MeSH + openFDA)"               --notes "$NOTES"               --latest=false
+          else
+            gh release create "$RELEASE_TAG" "$ASSET"               --title "Medical & Prescriptions Dictionary (MeSH + openFDA)"               --notes "$NOTES"               --latest=false
+          fi

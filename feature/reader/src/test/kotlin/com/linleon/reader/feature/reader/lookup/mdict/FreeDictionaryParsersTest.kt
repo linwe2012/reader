@@ -30,6 +30,8 @@ class FreeDictionaryParsersTest {
         val langs = FreeDictionaryCatalog.availableLanguages
         assertTrue(langs.containsAll(listOf("en", "zh", "ja", "ko", "es", "fr", "de")))
         assertEquals(items.size, FreeDictionaryCatalog.filterByLanguage(null).size)
+        val enItems = FreeDictionaryCatalog.filterByLanguage("en")
+        assertTrue(enItems.any { it.id == "catalog_medical_prescriptions" })
         val zhItems = FreeDictionaryCatalog.filterByLanguage("zh")
         assertTrue(zhItems.any { it.id == "catalog_cc_cedict" })
         assertTrue(zhItems.any { it.id == "catalog_cc_canto" })

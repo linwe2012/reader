@@ -36,6 +36,9 @@ enum class CatalogSourceFormat {
 
     /** ECDICT UTF-8 CSV (`word,phonetic,definition,translation,...`). */
     ECDICT_CSV,
+
+    /** Reader curated gzipped JSON Lines (`{"word","pos","reading","definition","aliases"}`). */
+    READER_JSONL_GZ,
 }
 
 /** A curated, freely redistributable open-license dictionary available for in-app download. */
@@ -74,6 +77,11 @@ object FreeDictionaryCatalog {
     private const val JMDICT_TAG = "3.6.2+20261221203755"
     private const val JMDICT_BASE =
         "https://github.com/scriptin/jmdict-simplified/releases/download/3.6.2%2B20261221203755"
+    private const val READER_GITHUB_HOST = "github.com/linwe2012/reader"
+    private const val MEDICAL_DICT_RELEASE_TAG = "dict-medical"
+    private const val MEDICAL_DICT_ASSET_NAME = "medical_prescriptions_dictionary.jsonl.gz"
+    private const val MEDICAL_DICT_DOWNLOAD_URL =
+        "https://$READER_GITHUB_HOST/releases/download/$MEDICAL_DICT_RELEASE_TAG/$MEDICAL_DICT_ASSET_NAME"
 
     val items: List<CatalogDictionaryItem> =
         listOf(
@@ -101,6 +109,18 @@ object FreeDictionaryCatalog {
                 license = "CC BY 4.0 · Global WordNet",
                 downloadUrl = "https://en-word.net/static/english-wordnet-2026-plus.zip",
                 sourceFormat = CatalogSourceFormat.WORDNET_WNDB_ZIP,
+            ),
+            CatalogDictionaryItem(
+                id = "catalog_medical_prescriptions",
+                title = "Medical & Prescriptions (MeSH + FDA)", // i18n-ignore
+                subtitle = "Offline diseases, anatomy, clinical terms, and FDA prescription drugs with brand aliases", // i18n-ignore
+                languagePair = "EN → EN",
+                sourceLanguageCode = "en",
+                approximateSizeLabel = "~6–10 MB",
+                approximateEntriesLabel = "35k+ terms & Rx",
+                license = "Public Domain · NLM MeSH + openFDA",
+                downloadUrl = MEDICAL_DICT_DOWNLOAD_URL,
+                sourceFormat = CatalogSourceFormat.READER_JSONL_GZ,
             ),
             CatalogDictionaryItem(
                 id = "catalog_ecdict_full",
@@ -797,6 +817,95 @@ object FreeDictionaryCatalog {
             }
         }
         reader.endObject()
+    }
+
+    /**
+     * Streams a Reader curated `.jsonl.gz` archive (`{"word","pos","reading","definition","aliases"}`)
+     * line-by-line into [emit] with minimal memory, indexing both headwords and aliases.
+     */
+    fun parseReaderJsonlGz(
+        input: InputStream,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        GZIPInputStream(input).use { gz ->
+            BufferedReader(InputStreamReader(gz, Charsets.UTF_8)).use { reader ->
+                var line = reader.readLine()
+                while (line != null) {
+                    if (line.isNotBlank()) {
+                        runCatching { parseReaderJsonlLine(line, emit) }
+                    }
+                    line = reader.readLine()
+                }
+            }
+        }
+    }
+
+    internal fun parseReaderJsonlLine(
+        line: String,
+        emit: (CatalogImportEntry) -> Unit,
+    ) {
+        var word = ""
+        var pos = ""
+        var reading = ""
+        var definition = ""
+        val aliases = mutableListOf<String>()
+
+        JsonReader(StringReader(line)).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                when (reader.nextName()) {
+                    "word" -> word = nextStringOrEmpty(reader)
+                    "pos" -> pos = nextStringOrEmpty(reader)
+                    "reading" -> reading = nextStringOrEmpty(reader)
+                    "definition" -> definition = nextStringOrEmpty(reader)
+                    "aliases" -> {
+                        if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                            reader.beginArray()
+                            while (reader.hasNext()) {
+                                val alias = nextStringOrEmpty(reader).trim()
+                                if (alias.isNotEmpty()) aliases.add(alias)
+                            }
+                            reader.endArray()
+                        } else {
+                            reader.skipValue()
+                        }
+                    }
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+        }
+
+        val cleanWord = word.trim()
+        val cleanDef = definition.trim()
+        if (cleanWord.isEmpty() || cleanDef.isEmpty()) return
+
+        val cleanReading = reading.trim()
+        val cleanPos = pos.trim()
+        val seenKeys = LinkedHashSet<String>()
+        seenKeys.add(cleanWord.lowercase())
+        emit(
+            CatalogImportEntry(
+                lookupKey = cleanWord,
+                headword = cleanWord,
+                reading = cleanReading,
+                partOfSpeech = cleanPos,
+                definition = cleanDef,
+            ),
+        )
+        for (alias in aliases) {
+            if (seenKeys.add(alias.lowercase())) {
+                emit(
+                    CatalogImportEntry(
+                        lookupKey = alias,
+                        headword = cleanWord,
+                        reading = cleanReading,
+                        partOfSpeech = cleanPos,
+                        definition = cleanDef,
+                    ),
+                )
+            }
+        }
     }
 
     /** Streams a Kaikki / Wiktextract `.jsonl.gz` archive line-by-line into [emit] with minimal memory. */
