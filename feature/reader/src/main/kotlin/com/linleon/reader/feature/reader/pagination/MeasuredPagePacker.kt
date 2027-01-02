@@ -49,6 +49,7 @@ data class MeasuredBlockInput(
     val orphanLines: Int = DEFAULT_ORPHAN_WIDOW_LINES,
     val widowLines: Int = DEFAULT_ORPHAN_WIDOW_LINES,
     val allowSplit: Boolean = (kind == MeasuredBlockKind.PROSE || kind == MeasuredBlockKind.TABLE || kind == MeasuredBlockKind.CODE),
+    val tailExtraPx: Float = 0f,
 ) {
     /** Total intrinsic height of an indivisible block (figure + caption + gap). */
     val totalIndivisibleHeightPx: Float
@@ -101,6 +102,33 @@ data class PackedPage(
  * - Figures keep with captions when feasible and emit an `OVERSIZED_ITEM` fallback on empty pages.
  */
 object MeasuredPagePacker {
+    /**
+     * Returns the longest contiguous line prefix starting at [startLine] whose height plus
+     * [tailExtraPx] (e.g. font descender/line-height tail below the last line bottom) fits within
+     * [availableHeightPx].
+     */
+    fun fittingLineCount(
+        lines: List<MeasuredLineBox>,
+        startLine: Int,
+        availableHeightPx: Float,
+        tailExtraPx: Float = 0f,
+    ): Int {
+        if (availableHeightPx <= 0f || startLine >= lines.size) return 0
+        val safeStart = startLine.coerceAtLeast(0)
+        val safeTail = tailExtraPx.coerceAtLeast(0f)
+        val sliceOriginTop = if (safeStart == 0) 0f else lines[safeStart].topPx
+        var fitCount = 0
+        while (safeStart + fitCount < lines.size) {
+            val lineBottom = lines[safeStart + fitCount].bottomPx - sliceOriginTop
+            if (lineBottom + safeTail <= availableHeightPx) {
+                fitCount += 1
+            } else {
+                break
+            }
+        }
+        return fitCount
+    }
+
     fun pack(
         blocks: List<MeasuredBlockInput>,
         availableHeightPx: Float,
@@ -208,18 +236,11 @@ object MeasuredPagePacker {
                         gap + if (isFirstSlice) block.spacingBeforePx.coerceAtLeast(0f) else 0f
                     }
                 val remaining = maxH - usedH - topSpace
-                val sliceOriginTop = lines[lineIdx].topPx
+                val sliceOriginTop = if (lineIdx == 0) 0f else lines[lineIdx].topPx
+                val tailExtra = block.tailExtraPx.coerceAtLeast(0f)
 
-                // Find longest legal prefix of lines whose bottom fits within `remaining`.
-                var fitCount = 0
-                while (lineIdx + fitCount < lines.size) {
-                    val lineBottom = lines[lineIdx + fitCount].bottomPx - sliceOriginTop
-                    if (lineBottom <= remaining) {
-                        fitCount += 1
-                    } else {
-                        break
-                    }
-                }
+                // Find longest legal prefix of lines whose bottom + tailExtra fits within `remaining`.
+                var fitCount = fittingLineCount(lines, lineIdx, remaining, tailExtra)
 
                 if (fitCount == 0) {
                     if (curFragments.isNotEmpty()) {
@@ -256,7 +277,7 @@ object MeasuredPagePacker {
 
                 val endIdx = lineIdx + fitCount
                 val lastLine = lines[endIdx - 1]
-                val sliceH = (lastLine.bottomPx - sliceOriginTop).coerceAtLeast(0f)
+                val sliceH = (lastLine.bottomPx - sliceOriginTop).coerceAtLeast(0f) + tailExtra
                 val y = usedH + topSpace
                 curFragments +=
                     PackedPageFragment(

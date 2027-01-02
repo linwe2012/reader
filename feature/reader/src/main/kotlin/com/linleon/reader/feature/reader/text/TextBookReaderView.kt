@@ -104,6 +104,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -114,6 +116,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -135,6 +138,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -184,6 +188,8 @@ import com.linleon.reader.feature.reader.ReaderLiveGuideGeometry
 import com.linleon.reader.feature.reader.TextInlineAnnotation
 import com.linleon.reader.feature.reader.computeEdgeDragDelta
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
+import com.linleon.reader.feature.reader.pagination.MeasuredLineBox
+import com.linleon.reader.feature.reader.pagination.MeasuredPagePacker
 import com.linleon.reader.feature.reader.pageturn.LocalOnPageMediaLoaded
 import com.linleon.reader.feature.reader.pageturn.PagePaperStyleConfig
 import com.linleon.reader.feature.reader.pageturn.PageTurnController
@@ -313,6 +319,423 @@ internal fun textPageContentHeightPx(
     return (contentHeightPx - lineTolerancePx).coerceAtLeast(120f)
 }
 
+/**
+ * Exact vertical text budget matching the foreground paged sheet (`contentHeightPx - 6.dp`),
+ * reconstructed identically in background pagination from [usableHeightPx].
+ */
+internal fun exactTextPageMaxHeightPx(
+    usableHeightPx: Float,
+    lineHeightPx: Float,
+    density: Float,
+    footerVisible: Boolean,
+): Float {
+    val lineTolerancePx = if (footerVisible) lineHeightPx.coerceAtLeast(16f) else 0f
+    val contentHeightPx = usableHeightPx + lineTolerancePx
+    return (contentHeightPx - 6f * density).coerceAtLeast(120f)
+}
+
+/** Pre-measured Compose layout slice for a single rendered block fragment on a paged sheet. */
+internal data class BlockLineSlice(
+    val layout: TextLayoutResult,
+    val startLine: Int,
+    val endLineExclusive: Int,
+    val displayText: String,
+    val sliceHeightPx: Float,
+    val topOffsetPx: Float,
+    val tailExtraPx: Float,
+    val hasMoreLines: Boolean,
+    val sourceStartChar: Int = 0,
+    val sourceEndChar: Int = 0,
+    val measuredWidthPx: Int = 0,
+    val isCodeLayout: Boolean = false,
+)
+
+/** Full-block Compose measurement paired with source<->display offset mapping. */
+internal data class MeasuredBlockLayout(
+    val layout: TextLayoutResult,
+    val displayText: String,
+    val sourceText: String,
+    val sourceToDisplay: IntArray,
+    val displayToSource: IntArray,
+    val tailExtraPx: Float,
+    val measuredWidthPx: Int,
+    val verticalPadPx: Float = 0f,
+    val isCodeLayout: Boolean = false,
+) {
+    fun displayToSourceOffset(displayOffset: Int): Int {
+        if (displayToSource.isEmpty()) return displayOffset.coerceIn(0, sourceText.length)
+        val clamped = displayOffset.coerceIn(0, displayToSource.lastIndex)
+        return displayToSource[clamped].coerceIn(0, sourceText.length)
+    }
+
+    fun sourceToDisplayOffset(sourceOffset: Int): Int {
+        if (sourceToDisplay.isEmpty()) return sourceOffset.coerceIn(0, displayText.length)
+        val clamped = sourceOffset.coerceIn(0, sourceToDisplay.lastIndex)
+        return sourceToDisplay[clamped].coerceIn(0, displayText.length)
+    }
+}
+
+/** Offset-tracked display text transformation (text replacement rules + Chinese script conversion). */
+internal data class DisplayTextMapping(
+    val displayText: String,
+    val sourceToDisplay: IntArray,
+    val displayToSource: IntArray,
+    val remappedSpans: List<IrTextSpan>,
+)
+
+internal fun layoutTailExtraPx(layout: TextLayoutResult): Float =
+    if (layout.lineCount <= 0) {
+        0f
+    } else {
+        (layout.size.height.toFloat() - layout.getLineBottom(layout.lineCount - 1)).coerceAtLeast(0f)
+    }
+
+internal fun computeLineRangeHeightPx(
+    layout: TextLayoutResult,
+    startLine: Int,
+    endLineExclusive: Int,
+    tailExtraPx: Float,
+): Float {
+    if (layout.lineCount <= 0 || endLineExclusive <= startLine) return 0f
+    val s = startLine.coerceIn(0, layout.lineCount - 1)
+    val e = (endLineExclusive - 1).coerceIn(s, layout.lineCount - 1)
+    val top = if (s == 0) 0f else layout.getLineTop(s)
+    val bottom = layout.getLineBottom(e)
+    return (bottom - top).coerceAtLeast(0f) + tailExtraPx.coerceAtLeast(0f)
+}
+
+internal fun fittingLineCountFrom(
+    layout: TextLayoutResult,
+    startLine: Int,
+    availHeightPx: Float,
+    tailExtraPx: Float,
+): Int {
+    if (availHeightPx <= 0f || layout.lineCount <= 0 || startLine >= layout.lineCount) return 0
+    val lineBoxes =
+        List(layout.lineCount) { idx ->
+            MeasuredLineBox(
+                startChar = layout.getLineStart(idx),
+                endChar = layout.getLineEnd(idx, visibleEnd = false),
+                topPx = layout.getLineTop(idx),
+                baselinePx = layout.getLineBaseline(idx),
+                bottomPx = layout.getLineBottom(idx),
+            )
+        }
+    return MeasuredPagePacker.fittingLineCount(
+        lines = lineBoxes,
+        startLine = startLine,
+        availableHeightPx = availHeightPx,
+        tailExtraPx = tailExtraPx,
+    )
+}
+
+/** Spans assigned to a table cell (`1x1` default when source model omits span metadata). */
+internal data class TableCellSpan(
+    val colSpan: Int = 1,
+    val rowSpan: Int = 1,
+)
+
+/** A cell placed into the resolved 2D HTML/CSS table grid. */
+internal data class TablePlacedCell(
+    val sourceRow: Int,
+    val sourceCol: Int,
+    val gridRow: Int,
+    val gridCol: Int,
+    val colSpan: Int,
+    val rowSpan: Int,
+    val cell: TextTableCell,
+    val isHeader: Boolean,
+)
+
+/** Resolved 2D table grid supporting `colspan` and `rowspan` placement without overlapping cells. */
+internal data class TableGridLayout(
+    val rowCount: Int,
+    val columnCount: Int,
+    val cells: List<TablePlacedCell>,
+) {
+    val hasSpans: Boolean = cells.any { it.colSpan > 1 || it.rowSpan > 1 }
+}
+
+internal fun buildTableGridLayout(
+    rows: List<List<TextTableCell>>,
+    isHeaderAt: (sourceRow: Int, cell: TextTableCell) -> Boolean,
+    spanOf: (sourceRow: Int, sourceCol: Int, cell: TextTableCell) -> TableCellSpan = { _, _, _ -> TableCellSpan() },
+): TableGridLayout {
+    if (rows.isEmpty()) return TableGridLayout(0, 0, emptyList())
+    val occupied = mutableListOf<MutableSet<Int>>()
+    val placed = ArrayList<TablePlacedCell>()
+    var maxCol = 0
+    var maxRow = rows.size
+
+    fun ensureRow(rowIdx: Int): MutableSet<Int> {
+        while (occupied.size <= rowIdx) {
+            occupied += mutableSetOf()
+        }
+        return occupied[rowIdx]
+    }
+
+    for (sourceRow in rows.indices) {
+        val row = rows[sourceRow]
+        var gridCol = 0
+        for (sourceCol in row.indices) {
+            val cell = row[sourceCol]
+            while (gridCol in ensureRow(sourceRow)) {
+                gridCol += 1
+            }
+            val rawSpan = spanOf(sourceRow, sourceCol, cell)
+            val colSpan = rawSpan.colSpan.coerceAtLeast(1)
+            val rowSpan = rawSpan.rowSpan.coerceAtLeast(1)
+            for (r in sourceRow until sourceRow + rowSpan) {
+                val occ = ensureRow(r)
+                for (c in gridCol until gridCol + colSpan) {
+                    occ += c
+                }
+            }
+            placed +=
+                TablePlacedCell(
+                    sourceRow = sourceRow,
+                    sourceCol = sourceCol,
+                    gridRow = sourceRow,
+                    gridCol = gridCol,
+                    colSpan = colSpan,
+                    rowSpan = rowSpan,
+                    cell = cell,
+                    isHeader = isHeaderAt(sourceRow, cell),
+                )
+            gridCol += colSpan
+            if (gridCol > maxCol) maxCol = gridCol
+            if (sourceRow + rowSpan > maxRow) maxRow = sourceRow + rowSpan
+        }
+    }
+    return TableGridLayout(
+        rowCount = maxRow,
+        columnCount = maxCol,
+        cells = placed,
+    )
+}
+
+/** Distributes natural widths for single-column cells first, then any deficit of `colspan > 1` cells. */
+internal fun resolveTableColumnWidthsFromNatural(
+    grid: TableGridLayout,
+    naturalCellWidthPx: (TablePlacedCell) -> Int,
+    density: Float,
+    minColDp: Float = 56f,
+    maxColDp: Float = 220f,
+    cellPadHorizontalDp: Float = 24f,
+): List<Float> {
+    if (grid.columnCount <= 0) return emptyList()
+    val safeDensity = density.coerceAtLeast(1f)
+    val widthsDp = FloatArray(grid.columnCount) { minColDp }
+    // Pass 1: single-column cells set column widths directly.
+    for (placed in grid.cells) {
+        if (placed.colSpan != 1) continue
+        val naturalDp = (naturalCellWidthPx(placed) / safeDensity + cellPadHorizontalDp).coerceIn(minColDp, maxColDp)
+        if (naturalDp > widthsDp[placed.gridCol]) {
+            widthsDp[placed.gridCol] = naturalDp
+        }
+    }
+    // Pass 2: multi-column cells distribute any deficit evenly across spanned columns.
+    for (placed in grid.cells) {
+        if (placed.colSpan <= 1) continue
+        val endCol = (placed.gridCol + placed.colSpan).coerceAtMost(grid.columnCount)
+        val spanCount = (endCol - placed.gridCol).coerceAtLeast(1)
+        val naturalDp = (naturalCellWidthPx(placed) / safeDensity + cellPadHorizontalDp).coerceAtLeast(minColDp)
+        var currentSum = 0f
+        for (c in placed.gridCol until endCol) {
+            currentSum += widthsDp[c]
+        }
+        val deficit = naturalDp - currentSum
+        if (deficit > 0f) {
+            val extra = deficit / spanCount
+            for (c in placed.gridCol until endCol) {
+                widthsDp[c] = (widthsDp[c] + extra).coerceAtMost(maxColDp)
+            }
+        }
+    }
+    return widthsDp.toList()
+}
+
+/** Extracts leading contiguous header rows suitable for repeating on continuation pages of a split table. */
+internal fun extractLeadingHeaderRows(block: TextBlock.Table): List<List<TextTableCell>> {
+    if (block.rows.size <= 1) return emptyList()
+    val rich =
+        if (block.richRows.size == block.rows.size) {
+            block.richRows
+        } else {
+            block.rows.map { row -> row.map { TextTableCell(text = it) } }
+        }
+    val maxHeaderRows = minOf(3, rich.size - 1)
+    var count = 0
+    while (count < maxHeaderRows) {
+        val row = rich[count]
+        if (row.isEmpty()) break
+        val allHeader = row.all { isTableCellHeader(block, count, rich.size, it) }
+        if (!allHeader) break
+        count += 1
+    }
+    return if (count > 0) {
+        rich.subList(0, count).map { row -> row.map { it.copy(isHeader = true) } }
+    } else {
+        emptyList()
+    }
+}
+
+private fun applySingleReplacementRuleTracked(
+    text: String,
+    rule: TextReplacementRule,
+): Triple<String, IntArray, IntArray> {
+    val srcLen = text.length
+    val matches: List<IntRange> =
+        if (rule.isRegex) {
+            val options = if (rule.ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet()
+            val regex = runCatching { Regex(rule.pattern, options) }.getOrNull() ?: return Triple(text, IntArray(0), IntArray(0))
+            regex.findAll(text).map { it.range }.toList()
+        } else {
+            val out = ArrayList<IntRange>()
+            var from = 0
+            while (from <= srcLen - rule.pattern.length) {
+                val found = text.indexOf(rule.pattern, startIndex = from, ignoreCase = rule.ignoreCase)
+                if (found < 0) break
+                val end = found + rule.pattern.length - 1
+                out += found..end
+                from = found + rule.pattern.length.coerceAtLeast(1)
+            }
+            out
+        }
+    if (matches.isEmpty()) return Triple(text, IntArray(0), IntArray(0))
+    val sb = StringBuilder(srcLen)
+    val srcToDst = IntArray(srcLen + 1)
+    val dstToSrcList = ArrayList<Int>(srcLen + 1)
+    var cursor = 0
+    val compiledRegex =
+        if (rule.isRegex) {
+            val options = if (rule.ignoreCase) setOf(RegexOption.IGNORE_CASE) else emptySet()
+            runCatching { Regex(rule.pattern, options) }.getOrNull()
+        } else {
+            null
+        }
+    for (range in matches) {
+        val mStart = range.first.coerceIn(cursor, srcLen)
+        val mEndExcl = (range.last + 1).coerceIn(mStart, srcLen)
+        // Copy unchanged gap.
+        for (i in cursor until mStart) {
+            srcToDst[i] = sb.length
+            dstToSrcList += i
+            sb.append(text[i])
+        }
+        val matched = text.substring(mStart, mEndExcl)
+        val replaced =
+            if (compiledRegex != null) {
+                runCatching { compiledRegex.replace(matched, rule.replacement) }
+                    .getOrElse {
+                        runCatching {
+                            compiledRegex.replace(matched, Regex.escapeReplacement(rule.replacement))
+                        }.getOrDefault(matched)
+                    }
+            } else {
+                rule.replacement
+            }
+        val dstStart = sb.length
+        val origSpan = (mEndExcl - mStart).coerceAtLeast(1)
+        val repLen = replaced.length
+        for (i in mStart until mEndExcl) {
+            val rel = i - mStart
+            srcToDst[i] = dstStart + ((rel.toLong() * repLen) / origSpan).toInt()
+        }
+        for (j in 0 until repLen) {
+            dstToSrcList += mStart + ((j.toLong() * origSpan) / repLen.coerceAtLeast(1)).toInt()
+        }
+        sb.append(replaced)
+        cursor = mEndExcl
+    }
+    for (i in cursor until srcLen) {
+        srcToDst[i] = sb.length
+        dstToSrcList += i
+        sb.append(text[i])
+    }
+    srcToDst[srcLen] = sb.length
+    dstToSrcList += srcLen
+    return Triple(sb.toString(), srcToDst, dstToSrcList.toIntArray())
+}
+
+internal fun buildDisplayTextMapping(
+    sourceText: String,
+    spans: List<IrTextSpan>,
+    textReplacementRules: List<TextReplacementRule>,
+    chineseScriptMode: ChineseScriptMode,
+): DisplayTextMapping {
+    if (sourceText.isEmpty() || (textReplacementRules.isEmpty() && chineseScriptMode == ChineseScriptMode.ORIGINAL)) {
+        return DisplayTextMapping(
+            displayText = sourceText,
+            sourceToDisplay = IntArray(0),
+            displayToSource = IntArray(0),
+            remappedSpans = spans,
+        )
+    }
+    var current = sourceText
+    var s2d = IntArray(0)
+    var d2s = IntArray(0)
+
+    fun composeMaps(
+        stepS2D: IntArray,
+        stepD2S: IntArray,
+    ) {
+        if (stepS2D.isEmpty() || stepD2S.isEmpty()) return
+        if (s2d.isEmpty()) {
+            s2d = stepS2D
+            d2s = stepD2S
+        } else {
+            val nextS2D = IntArray(s2d.size) { i -> stepS2D[s2d[i].coerceIn(0, stepS2D.lastIndex)] }
+            val nextD2S = IntArray(stepD2S.size) { j -> d2s[stepD2S[j].coerceIn(0, d2s.lastIndex)] }
+            s2d = nextS2D
+            d2s = nextD2S
+        }
+    }
+
+    for (rule in textReplacementRules) {
+        if (!rule.enabled || rule.pattern.isEmpty() || current.isEmpty()) continue
+        val (next, stepS2D, stepD2S) = applySingleReplacementRuleTracked(current, rule)
+        if (stepS2D.isNotEmpty()) {
+            composeMaps(stepS2D, stepD2S)
+        }
+        current = next
+    }
+    if (chineseScriptMode != ChineseScriptMode.ORIGINAL && current.isNotEmpty()) {
+        val converted = ChineseScriptConverter.convert(current, chineseScriptMode)
+        if (converted.length != current.length) {
+            val oldLen = current.length
+            val newLen = converted.length
+            val stepS2D =
+                IntArray(oldLen + 1) { i ->
+                    if (i == oldLen) newLen else ((i.toLong() * newLen) / oldLen.coerceAtLeast(1)).toInt()
+                }
+            val stepD2S =
+                IntArray(newLen + 1) { j ->
+                    if (j == newLen) oldLen else ((j.toLong() * oldLen) / newLen.coerceAtLeast(1)).toInt()
+                }
+            composeMaps(stepS2D, stepD2S)
+        }
+        current = converted
+    }
+    val remappedSpans =
+        if (spans.isEmpty() || s2d.isEmpty()) {
+            spans
+        } else {
+            val maxSrc = s2d.lastIndex
+            spans.mapNotNull { span ->
+                val ns = s2d[span.start.coerceIn(0, maxSrc)].coerceIn(0, current.length)
+                val ne = s2d[span.end.coerceIn(0, maxSrc)].coerceIn(ns, current.length)
+                if (ne > ns) span.copy(start = ns, end = ne) else null
+            }
+        }
+    return DisplayTextMapping(
+        displayText = current,
+        sourceToDisplay = s2d,
+        displayToSource = d2s,
+        remappedSpans = remappedSpans,
+    )
+}
+
 /** Inclusive start and exclusive end of the text shown on one paginated page. */
 data class TextPageRange(
     val startLine: Int,
@@ -333,6 +756,8 @@ internal data class RenderedPage(
     val firstLineIndex: Int,
     val charOffsetInLine: Int,
     val progression: Double,
+    val blockSlices: Map<Int, BlockLineSlice> = emptyMap(),
+    val repeatedTableHeaders: Map<Int, List<List<TextTableCell>>> = emptyMap(),
 )
 
 private data class ContinuousListSnapshot(
@@ -1597,6 +2022,8 @@ fun TextBookReaderView(
 
                     val bgFontFamilyResolver = LocalFontFamilyResolver.current
                     val bgLayoutDirection = LocalLayoutDirection.current
+                    val fgAccentColor = remember(palette.textColor) { palette.textColor.copy(alpha = 0.72f) }
+                    val fgCodeBg = remember(palette.textColor) { palette.textColor.copy(alpha = 0.08f) }
                     val paragraphMeasurer =
                         remember(
                             bgFontFamilyResolver,
@@ -1613,6 +2040,11 @@ fun TextBookReaderView(
                             irEmbeddedFonts,
                             settings.chineseScriptMode,
                             textReplacementRules,
+                            palette.textColor,
+                            fgAccentColor,
+                            fgCodeBg,
+                            publisherColorConfig,
+                            settings.wrapCodeBlocks,
                         ) {
                             ParagraphTextMeasurer(
                                 textMeasurer =
@@ -1633,11 +2065,22 @@ fun TextBookReaderView(
                                 embeddedFonts = irEmbeddedFonts,
                                 chineseScriptMode = settings.chineseScriptMode,
                                 textReplacementRules = textReplacementRules,
+                                textColor = palette.textColor,
+                                accentColor = fgAccentColor,
+                                codeBg = fgCodeBg,
                                 densityFactor = density.density,
+                                publisherColorConfig = publisherColorConfig,
+                                wrapCodeBlocks = settings.wrapCodeBlocks,
                             )
                         }
 
-                    val exactMaxHeightPx = (contentHeightPx - with(density) { 6.dp.toPx() }).coerceAtLeast(120f)
+                    val exactMaxHeightPx =
+                        exactTextPageMaxHeightPx(
+                            usableHeightPx = pageContentHeightPx,
+                            lineHeightPx = measuredLineHeightPx,
+                            density = density.density,
+                            footerVisible = settings.showFooterBar && !focusModeEnabled && !isTtsPlayerActive,
+                        )
 
                     LaunchedEffect(effectiveBlocks, metrics, paragraphMeasurer, exactMaxHeightPx) {
                         val wasInitialLayout = !pageLayoutReady
@@ -2178,6 +2621,8 @@ fun TextBookReaderView(
                                                     usableHeightPx = pageContentHeightPx,
                                                     density = density.density,
                                                 ).dp,
+                                            blockSlice = page.blockSlices[block.index],
+                                            repeatedTableHeaderRows = page.repeatedTableHeaders[block.index].orEmpty(),
                                         )
                                     }
                                 }
@@ -4240,6 +4685,8 @@ internal fun ListContinuationBlockView(
     headingSizeScale: Float,
     isUsingNativeIrEngine: Boolean,
     pagedMediaHeightPx: Float? = null,
+    blockSlice: BlockLineSlice? = null,
+    repeatedTableHeaderRows: List<List<TextTableCell>> = emptyList(),
 ) {
     SingleBlockView(
         block = block,
@@ -4253,6 +4700,8 @@ internal fun ListContinuationBlockView(
         headingSizeScale = headingSizeScale,
         isUsingNativeIrEngine = isUsingNativeIrEngine,
         pagedMediaHeightPx = pagedMediaHeightPx,
+        blockSlice = blockSlice,
+        repeatedTableHeaderRows = repeatedTableHeaderRows,
     )
 }
 
@@ -4297,6 +4746,9 @@ private fun SingleBlockView(
     inlinePinchController: InlineImagePinchController? = null,
     maxImageHeightDp: Dp = MAX_IMAGE_HEIGHT_DP.dp,
     pagedMediaHeightPx: Float? = null,
+    blockSlice: BlockLineSlice? = null,
+    repeatedTableHeaderRows: List<List<TextTableCell>> = emptyList(),
+    tableCellSpans: Map<Pair<Int, Int>, TableCellSpan> = emptyMap(),
 ) {
     val trackHitTarget = hitTargetKey.isNotEmpty() && blockHitTargets != null
     val hasLinks =
@@ -4305,6 +4757,7 @@ private fun SingleBlockView(
     val trackLinkTarget = linkHitTargetKey.isNotEmpty() && linkHitTargets != null && hasLinks
     val trackAnyTarget = trackHitTarget || trackLinkTarget
     if (
+        blockSlice == null &&
         block is TextBlock.Paragraph &&
         block.typography == null &&
         block.layoutGroup == null &&
@@ -4349,6 +4802,7 @@ private fun SingleBlockView(
                         originInRoot = measurementRef.origin,
                         layoutResult = layout,
                         annotated = measurementRef.annotated,
+                        lineRange = measurementRef.lineRange,
                     )
                 latestOnLayoutMeasured?.invoke()
             }
@@ -4370,6 +4824,7 @@ private fun SingleBlockView(
                         originInRoot = measurementRef.origin,
                         layoutResult = layout,
                         annotated = measurementRef.annotated,
+                        lineRange = measurementRef.lineRange,
                     )
             }
             onDispose {
@@ -4383,11 +4838,13 @@ private fun SingleBlockView(
         layout: TextLayoutResult? = measurementRef.layout,
         origin: Offset = measurementRef.origin,
         annotated: AnnotatedString? = measurementRef.annotated,
+        lineRange: IntRange? = null,
     ) {
         measurementRef.plainText = plainText
         if (layout != null) measurementRef.layout = layout
         measurementRef.origin = origin
         if (annotated != null) measurementRef.annotated = annotated
+        measurementRef.lineRange = lineRange
         val resolvedLayout = layout ?: measurementRef.layout
         if (resolvedLayout != null) {
             val target =
@@ -4397,6 +4854,7 @@ private fun SingleBlockView(
                     originInRoot = origin,
                     layoutResult = resolvedLayout,
                     annotated = measurementRef.annotated,
+                    lineRange = lineRange,
                 )
             if (trackHitTarget) {
                 blockHitTargets[hitTargetKey] = target
@@ -4496,6 +4954,7 @@ private fun SingleBlockView(
                         bodyStyle = bodyStyle,
                         baseFontSizeSp = baseFontSizeSp,
                         wrapCodeBlocks = wrapCodeBlocks,
+                        blockSlice = blockSlice?.takeIf { it.isCodeLayout },
                         modifier =
                             Modifier.fillMaxWidth().then(
                                 typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles),
@@ -4536,45 +4995,81 @@ private fun SingleBlockView(
                         irEmbeddedFonts,
                     )
                 val effectiveTextColor = if (isCaption) accentColor else textColor
-                RichInlineText(
-                    text = block.text,
-                    spans = block.spans,
-                    style = resolvedStyle,
-                    textColor = effectiveTextColor,
-                    accentColor = accentColor,
-                    codeBg = codeBg,
-                    baseFontSizeSp = if (resolvedStyle.fontSize.isSp) resolvedStyle.fontSize.value else baseFontSizeSp,
-                    allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
-                    chineseScriptMode = chineseScriptMode,
-                    textReplacementRules = textReplacementRules,
-                    lineIndex = block.lineIndex,
-                    annotations = annotations,
-                    highlightBgColor = highlightBgColor,
-                    activeTtsSentence = activeTtsSentence,
-                    activeTtsWordStart = activeTtsWordStart,
-                    activeTtsWordEnd = activeTtsWordEnd,
-                    ttsHighlightBgColor = ttsHighlightBgColor,
-                    irMathRenderer = irMathRenderer,
-                    irImageLoader = irImageLoader,
-                    respectPublisherStyles = respectPublisherStyles,
-                    irEmbeddedFonts = irEmbeddedFonts,
-                    continuesOnNextPage = block.continuesOnNextPage,
-                    continuationPreview = block.continuationPreview,
-                    maxDisplayLines = block.maxDisplayLines,
-                    trackHitTarget = trackAnyTarget,
-                    onHitTargetUpdate = { plain, layout, origin, annotated ->
-                        updateHitTarget(
-                            plain,
-                            layout = layout,
-                            origin = origin ?: measurementRef.origin,
-                            annotated = annotated,
-                        )
-                    },
-                    modifier =
-                        Modifier.fillMaxWidth().then(
-                            typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles),
-                        ),
-                )
+                val hasUnderlineAnnotation =
+                    annotations.any { it.kind == AnnotationKind.UNDERLINE || it.kind == AnnotationKind.HIGHLIGHT_UNDERLINE }
+                val canUseParagraphSlice =
+                    blockSlice != null &&
+                        !blockSlice.isCodeLayout &&
+                        !hasUnderlineAnnotation &&
+                        !(format == BookFormat.MARKDOWN && !isUsingNativeIrEngine) &&
+                        !hasInlineMediaSpans(block.spans, irMathRenderer, irImageLoader)
+                if (canUseParagraphSlice && blockSlice != null) {
+                    SlicedTextLayoutView(
+                        slice = blockSlice,
+                        textColor = effectiveTextColor,
+                        lineIndex = block.lineIndex,
+                        annotations = annotations,
+                        highlightBgColor = highlightBgColor,
+                        activeTtsSentence = activeTtsSentence,
+                        activeTtsWordStart = activeTtsWordStart,
+                        activeTtsWordEnd = activeTtsWordEnd,
+                        ttsHighlightBgColor = ttsHighlightBgColor,
+                        trackHitTarget = trackAnyTarget,
+                        onHitTargetUpdate = { plain, layout, origin, annotated, lineRange ->
+                            updateHitTarget(
+                                plain,
+                                layout = layout,
+                                origin = origin ?: measurementRef.origin,
+                                annotated = annotated,
+                                lineRange = lineRange,
+                            )
+                        },
+                        modifier =
+                            Modifier.fillMaxWidth().then(
+                                typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles),
+                            ),
+                    )
+                } else {
+                    RichInlineText(
+                        text = block.text,
+                        spans = block.spans,
+                        style = resolvedStyle,
+                        textColor = effectiveTextColor,
+                        accentColor = accentColor,
+                        codeBg = codeBg,
+                        baseFontSizeSp = if (resolvedStyle.fontSize.isSp) resolvedStyle.fontSize.value else baseFontSizeSp,
+                        allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
+                        chineseScriptMode = chineseScriptMode,
+                        textReplacementRules = textReplacementRules,
+                        lineIndex = block.lineIndex,
+                        annotations = annotations,
+                        highlightBgColor = highlightBgColor,
+                        activeTtsSentence = activeTtsSentence,
+                        activeTtsWordStart = activeTtsWordStart,
+                        activeTtsWordEnd = activeTtsWordEnd,
+                        ttsHighlightBgColor = ttsHighlightBgColor,
+                        irMathRenderer = irMathRenderer,
+                        irImageLoader = irImageLoader,
+                        respectPublisherStyles = respectPublisherStyles,
+                        irEmbeddedFonts = irEmbeddedFonts,
+                        continuesOnNextPage = block.continuesOnNextPage,
+                        continuationPreview = block.continuationPreview,
+                        maxDisplayLines = block.maxDisplayLines,
+                        trackHitTarget = trackAnyTarget,
+                        onHitTargetUpdate = { plain, layout, origin, annotated ->
+                            updateHitTarget(
+                                plain,
+                                layout = layout,
+                                origin = origin ?: measurementRef.origin,
+                                annotated = annotated,
+                            )
+                        },
+                        modifier =
+                            Modifier.fillMaxWidth().then(
+                                typographyMarginModifier(block.typography, baseFontSizeSp, respectPublisherStyles),
+                            ),
+                    )
+                }
             }
             is TextBlock.ListItem -> {
                 val resolvedListStyle =
@@ -4599,40 +5094,73 @@ private fun SingleBlockView(
                         style = resolvedListStyle,
                         modifier = if (block.isContinuation) Modifier.clearAndSetSemantics {} else Modifier,
                     )
-                    RichInlineText(
-                        text = block.text,
-                        spans = block.spans,
-                        style = resolvedListStyle,
-                        textColor = textColor,
-                        accentColor = accentColor,
-                        codeBg = codeBg,
-                        baseFontSizeSp = if (resolvedListStyle.fontSize.isSp) resolvedListStyle.fontSize.value else baseFontSizeSp,
-                        allowMarkdownFallback = !isUsingNativeIrEngine,
-                        chineseScriptMode = chineseScriptMode,
-                        textReplacementRules = textReplacementRules,
-                        lineIndex = block.lineIndex,
-                        annotations = annotations,
-                        highlightBgColor = highlightBgColor,
-                        activeTtsSentence = activeTtsSentence,
-                        ttsHighlightBgColor = ttsHighlightBgColor,
-                        irMathRenderer = irMathRenderer,
-                        irImageLoader = irImageLoader,
-                        respectPublisherStyles = respectPublisherStyles,
-                        irEmbeddedFonts = irEmbeddedFonts,
-                        continuesOnNextPage = block.continuesOnNextPage,
-                        continuationPreview = block.continuationPreview,
-                        maxDisplayLines = block.maxDisplayLines,
-                        trackHitTarget = trackAnyTarget,
-                        onHitTargetUpdate = { plain, layout, origin, annotated ->
-                            updateHitTarget(
-                                plain,
-                                layout = layout,
-                                origin = origin ?: measurementRef.origin,
-                                annotated = annotated,
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    val hasUnderlineAnnotation =
+                        annotations.any { it.kind == AnnotationKind.UNDERLINE || it.kind == AnnotationKind.HIGHLIGHT_UNDERLINE }
+                    val canUseListSlice =
+                        blockSlice != null &&
+                            !blockSlice.isCodeLayout &&
+                            !hasUnderlineAnnotation &&
+                            isUsingNativeIrEngine &&
+                            !hasInlineMediaSpans(block.spans, irMathRenderer, irImageLoader)
+                    if (canUseListSlice && blockSlice != null) {
+                        SlicedTextLayoutView(
+                            slice = blockSlice,
+                            textColor = textColor,
+                            lineIndex = block.lineIndex,
+                            annotations = annotations,
+                            highlightBgColor = highlightBgColor,
+                            activeTtsSentence = activeTtsSentence,
+                            activeTtsWordStart = activeTtsWordStart,
+                            activeTtsWordEnd = activeTtsWordEnd,
+                            ttsHighlightBgColor = ttsHighlightBgColor,
+                            trackHitTarget = trackAnyTarget,
+                            onHitTargetUpdate = { plain, layout, origin, annotated, lineRange ->
+                                updateHitTarget(
+                                    plain,
+                                    layout = layout,
+                                    origin = origin ?: measurementRef.origin,
+                                    annotated = annotated,
+                                    lineRange = lineRange,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        RichInlineText(
+                            text = block.text,
+                            spans = block.spans,
+                            style = resolvedListStyle,
+                            textColor = textColor,
+                            accentColor = accentColor,
+                            codeBg = codeBg,
+                            baseFontSizeSp = if (resolvedListStyle.fontSize.isSp) resolvedListStyle.fontSize.value else baseFontSizeSp,
+                            allowMarkdownFallback = !isUsingNativeIrEngine,
+                            chineseScriptMode = chineseScriptMode,
+                            textReplacementRules = textReplacementRules,
+                            lineIndex = block.lineIndex,
+                            annotations = annotations,
+                            highlightBgColor = highlightBgColor,
+                            activeTtsSentence = activeTtsSentence,
+                            ttsHighlightBgColor = ttsHighlightBgColor,
+                            irMathRenderer = irMathRenderer,
+                            irImageLoader = irImageLoader,
+                            respectPublisherStyles = respectPublisherStyles,
+                            irEmbeddedFonts = irEmbeddedFonts,
+                            continuesOnNextPage = block.continuesOnNextPage,
+                            continuationPreview = block.continuationPreview,
+                            maxDisplayLines = block.maxDisplayLines,
+                            trackHitTarget = trackAnyTarget,
+                            onHitTargetUpdate = { plain, layout, origin, annotated ->
+                                updateHitTarget(
+                                    plain,
+                                    layout = layout,
+                                    origin = origin ?: measurementRef.origin,
+                                    annotated = annotated,
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
             is TextBlock.CodeBlock -> {
@@ -4643,6 +5171,7 @@ private fun SingleBlockView(
                     bodyStyle = bodyStyle,
                     baseFontSizeSp = baseFontSizeSp,
                     wrapCodeBlocks = wrapCodeBlocks,
+                    blockSlice = blockSlice?.takeIf { it.isCodeLayout },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -5003,7 +5532,7 @@ private fun SingleBlockView(
                 }
             }
             is TextBlock.Table -> {
-                val richRows =
+                val bodyRichRows =
                     remember(block.rows, block.richRows) {
                         if (block.richRows.isNotEmpty()) {
                             block.richRows
@@ -5011,7 +5540,34 @@ private fun SingleBlockView(
                             block.rows.map { row -> row.map { cell -> TextTableCell(text = cell) } }
                         }
                     }
-                val columnCount = remember(richRows) { richRows.maxOfOrNull { it.size } ?: 0 }
+                val repeatedCount = repeatedTableHeaderRows.size
+                val richRows =
+                    remember(repeatedTableHeaderRows, bodyRichRows) {
+                        if (repeatedTableHeaderRows.isEmpty()) bodyRichRows else repeatedTableHeaderRows + bodyRichRows
+                    }
+                val grid =
+                    remember(richRows, block.hasExplicitHeader, repeatedCount, tableCellSpans) {
+                        buildTableGridLayout(
+                            rows = richRows,
+                            isHeaderAt = { sourceRow, cell ->
+                                if (sourceRow < repeatedCount) {
+                                    true
+                                } else {
+                                    isTableCellHeader(block, sourceRow - repeatedCount, bodyRichRows.size, cell)
+                                }
+                            },
+                            spanOf = { sourceRow, sourceCol, _ ->
+                                val key =
+                                    if (sourceRow < repeatedCount) {
+                                        (-1 - sourceRow) to sourceCol
+                                    } else {
+                                        (sourceRow - repeatedCount) to sourceCol
+                                    }
+                                tableCellSpans[key] ?: TableCellSpan()
+                            },
+                        )
+                    }
+                val columnCount = grid.columnCount
                 if (columnCount > 0) {
                     val scrollState = rememberScrollState()
                     val textMeasurer = rememberTextMeasurer()
@@ -5034,46 +5590,41 @@ private fun SingleBlockView(
                         val availableWidthDp = maxWidth
                         val (colWidthsDp, totalTableWidthDp) =
                             remember(
-                                richRows,
-                                columnCount,
+                                grid,
                                 cellStyle,
                                 headerStyle,
                                 availableWidthDp,
                                 chineseScriptMode,
                                 textReplacementRules,
                                 density,
-                                block.hasExplicitHeader,
                             ) {
-                                val cellPadHorizontalDp = 20.dp
-                                val minColDp = 56.dp
-                                val maxColDp = 220.dp
                                 val measured =
-                                    List(columnCount) { colIdx ->
-                                        var maxPx = 0
-                                        for (rowIdx in richRows.indices) {
-                                            val cell = richRows[rowIdx].getOrNull(colIdx) ?: continue
+                                    resolveTableColumnWidthsFromNatural(
+                                        grid = grid,
+                                        naturalCellWidthPx = { placed ->
                                             val replaced =
                                                 com.linleon.reader.model.TextReplacementEngine.apply(
-                                                    cell.text,
+                                                    placed.cell.text,
                                                     textReplacementRules,
                                                 )
                                             val converted = ChineseScriptConverter.convert(replaced, chineseScriptMode)
-                                            if (converted.isEmpty()) continue
-                                            val isHeader = isTableCellHeader(block, rowIdx, richRows.size, cell)
-                                            val layout =
-                                                textMeasurer.measure(
-                                                    text = converted,
-                                                    style = if (isHeader) headerStyle else cellStyle,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            if (layout.size.width > maxPx) {
-                                                maxPx = layout.size.width
+                                            if (converted.isEmpty()) {
+                                                0
+                                            } else {
+                                                textMeasurer
+                                                    .measure(
+                                                        text = converted,
+                                                        style = if (placed.isHeader) headerStyle else cellStyle,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    ).size.width
                                             }
-                                        }
-                                        val naturalDp = with(density) { maxPx.toDp() } + cellPadHorizontalDp + 4.dp
-                                        naturalDp.coerceIn(minColDp, maxColDp)
-                                    }
+                                        },
+                                        density = density.density,
+                                        minColDp = 56f,
+                                        maxColDp = 220f,
+                                        cellPadHorizontalDp = 24f,
+                                    ).map { it.dp }
                                 val naturalTotalValue = measured.sumOf { it.value.toDouble() }.toFloat()
                                 val availValue = availableWidthDp.value
                                 if (naturalTotalValue > 0f && naturalTotalValue < availValue) {
@@ -5085,6 +5636,7 @@ private fun SingleBlockView(
                                 }
                             }
                         val tableShape = RoundedCornerShape(6.dp)
+                        val dividerColor = accentColor.copy(alpha = 0.18f)
                         Column(
                             modifier =
                                 Modifier
@@ -5093,20 +5645,115 @@ private fun SingleBlockView(
                                     .border(1.dp, accentColor.copy(alpha = 0.25f), tableShape)
                                     .horizontalScroll(scrollState),
                         ) {
-                            Column(modifier = Modifier.width(totalTableWidthDp)) {
-                                richRows.forEachIndexed { rowIdx, row ->
-                                    val rowAllHeaders =
-                                        row.isNotEmpty() && row.all { isTableCellHeader(block, rowIdx, richRows.size, it) }
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .then(if (rowAllHeaders) Modifier.background(codeBg) else Modifier),
-                                        verticalAlignment = Alignment.Top,
+                            if (grid.hasSpans) {
+                                val colWidthsPx =
+                                    remember(colWidthsDp, density) {
+                                        colWidthsDp.map { with(density) { it.toPx() }.roundToInt().coerceAtLeast(1) }
+                                    }
+                                val rowHeightsPx =
+                                    remember(
+                                        grid,
+                                        colWidthsPx,
+                                        cellStyle,
+                                        headerStyle,
+                                        chineseScriptMode,
+                                        textReplacementRules,
+                                        density,
                                     ) {
-                                        for (colIdx in 0 until columnCount) {
-                                            val cell = row.getOrNull(colIdx) ?: TextTableCell("")
-                                            val cellIsHeader = isTableCellHeader(block, rowIdx, richRows.size, cell)
+                                        val padH = with(density) { 20.dp.toPx() }
+                                        val padV = with(density) { 14.dp.toPx() }
+                                        val hPx = FloatArray(grid.rowCount) { padV }
+                                        // Pass 1: single-row cells determine baseline row heights.
+                                        for (placed in grid.cells) {
+                                            val clampedRowSpan = placed.rowSpan.coerceAtMost((grid.rowCount - placed.gridRow).coerceAtLeast(1))
+                                            if (clampedRowSpan != 1) continue
+                                            val endCol = (placed.gridCol + placed.colSpan).coerceAtMost(colWidthsPx.size)
+                                            val spanW = (placed.gridCol until endCol).sumOf { colWidthsPx[it] }
+                                            val innerW = (spanW - padH).roundToInt().coerceAtLeast(1)
+                                            val replaced =
+                                                com.linleon.reader.model.TextReplacementEngine.apply(
+                                                    placed.cell.text,
+                                                    textReplacementRules,
+                                                )
+                                            val converted = ChineseScriptConverter.convert(replaced, chineseScriptMode)
+                                            val cellAlign =
+                                                when (placed.cell.align) {
+                                                    IrTextAlign.CENTER -> TextAlign.Center
+                                                    IrTextAlign.END -> TextAlign.End
+                                                    else -> TextAlign.Start
+                                                }
+                                            val style = (if (placed.isHeader) headerStyle else cellStyle).copy(textAlign = cellAlign)
+                                            val textH =
+                                                textMeasurer
+                                                    .measure(
+                                                        text = converted,
+                                                        style = style,
+                                                        constraints = Constraints(maxWidth = innerW),
+                                                        softWrap = true,
+                                                    ).size.height
+                                                    .toFloat()
+                                            val totalCellH = textH + padV
+                                            if (totalCellH > hPx[placed.gridRow]) {
+                                                hPx[placed.gridRow] = totalCellH
+                                            }
+                                        }
+                                        // Pass 2: multi-row cells distribute height deficit evenly across spanned rows.
+                                        for (placed in grid.cells) {
+                                            val clampedRowSpan = placed.rowSpan.coerceAtMost((grid.rowCount - placed.gridRow).coerceAtLeast(1))
+                                            if (clampedRowSpan <= 1) continue
+                                            val endCol = (placed.gridCol + placed.colSpan).coerceAtMost(colWidthsPx.size)
+                                            val spanW = (placed.gridCol until endCol).sumOf { colWidthsPx[it] }
+                                            val innerW = (spanW - padH).roundToInt().coerceAtLeast(1)
+                                            val replaced =
+                                                com.linleon.reader.model.TextReplacementEngine.apply(
+                                                    placed.cell.text,
+                                                    textReplacementRules,
+                                                )
+                                            val converted = ChineseScriptConverter.convert(replaced, chineseScriptMode)
+                                            val cellAlign =
+                                                when (placed.cell.align) {
+                                                    IrTextAlign.CENTER -> TextAlign.Center
+                                                    IrTextAlign.END -> TextAlign.End
+                                                    else -> TextAlign.Start
+                                                }
+                                            val style = (if (placed.isHeader) headerStyle else cellStyle).copy(textAlign = cellAlign)
+                                            val textH =
+                                                textMeasurer
+                                                    .measure(
+                                                        text = converted,
+                                                        style = style,
+                                                        constraints = Constraints(maxWidth = innerW),
+                                                        softWrap = true,
+                                                    ).size.height
+                                                    .toFloat()
+                                            val totalCellH = textH + padV
+                                            var currentSum = 0f
+                                            for (r in placed.gridRow until placed.gridRow + clampedRowSpan) {
+                                                currentSum += hPx[r]
+                                            }
+                                            val deficit = totalCellH - currentSum
+                                            if (deficit > 0f) {
+                                                val extra = deficit / clampedRowSpan
+                                                for (r in placed.gridRow until placed.gridRow + clampedRowSpan) {
+                                                    hPx[r] += extra
+                                                }
+                                            }
+                                        }
+                                        hPx.map { ceil(it).toInt().coerceAtLeast(1) }
+                                    }
+                                val colOffsetsPx =
+                                    remember(colWidthsPx) {
+                                        colWidthsPx.runningFold(0) { acc, w -> acc + w }
+                                    }
+                                val rowOffsetsPx =
+                                    remember(rowHeightsPx) {
+                                        rowHeightsPx.runningFold(0) { acc, h -> acc + h }
+                                    }
+                                Layout(
+                                    modifier = Modifier.width(totalTableWidthDp),
+                                    content = {
+                                        for (placed in grid.cells) {
+                                            val cell = placed.cell
                                             val cellAlign =
                                                 when (cell.align) {
                                                     IrTextAlign.CENTER -> TextAlign.Center
@@ -5114,14 +5761,14 @@ private fun SingleBlockView(
                                                     IrTextAlign.START, IrTextAlign.JUSTIFY, IrTextAlign.INHERIT -> TextAlign.Start
                                                 }
                                             val resolvedCellStyle =
-                                                (if (cellIsHeader) headerStyle else cellStyle).copy(textAlign = cellAlign)
+                                                (if (placed.isHeader) headerStyle else cellStyle).copy(textAlign = cellAlign)
                                             val cellHasLinks =
                                                 cell.spans.any {
                                                     !it.linkHref.isNullOrBlank() || (it.internalChapterIndex ?: -1) >= 0
                                                 }
                                             val cellLinkKey =
                                                 if (trackLinkTarget && cellHasLinks) {
-                                                    "${linkHitTargetKey}_r${rowIdx}_c$colIdx"
+                                                    "${linkHitTargetKey}_r${placed.sourceRow}_c${placed.sourceCol}"
                                                 } else {
                                                     ""
                                                 }
@@ -5131,12 +5778,32 @@ private fun SingleBlockView(
                                                     onDispose { linkHitTargets.remove(cellLinkKey) }
                                                 }
                                             }
+                                            val clampedRowSpan = placed.rowSpan.coerceAtMost((grid.rowCount - placed.gridRow).coerceAtLeast(1))
+                                            val showBottomBorder = placed.gridRow + clampedRowSpan < grid.rowCount
+                                            val showEndBorder = placed.gridCol + placed.colSpan < grid.columnCount
                                             Box(
                                                 modifier =
                                                     Modifier
-                                                        .width(colWidthsDp[colIdx])
-                                                        .then(if (cellIsHeader && !rowAllHeaders) Modifier.background(codeBg) else Modifier)
-                                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                        .then(if (placed.isHeader) Modifier.background(codeBg) else Modifier)
+                                                        .drawBehind {
+                                                            val stroke = 1.dp.toPx()
+                                                            if (showBottomBorder) {
+                                                                drawLine(
+                                                                    color = dividerColor,
+                                                                    start = Offset(0f, size.height - stroke / 2f),
+                                                                    end = Offset(size.width, size.height - stroke / 2f),
+                                                                    strokeWidth = stroke,
+                                                                )
+                                                            }
+                                                            if (showEndBorder) {
+                                                                drawLine(
+                                                                    color = dividerColor,
+                                                                    start = Offset(size.width - stroke / 2f, 0f),
+                                                                    end = Offset(size.width - stroke / 2f, size.height),
+                                                                    strokeWidth = stroke,
+                                                                )
+                                                            }
+                                                        }.padding(horizontal = 10.dp, vertical = 7.dp),
                                             ) {
                                                 RichInlineText(
                                                     text = cell.text,
@@ -5185,12 +5852,136 @@ private fun SingleBlockView(
                                                 )
                                             }
                                         }
+                                    },
+                                ) { measurables, _ ->
+                                    val placeables =
+                                        measurables.mapIndexed { idx, measurable ->
+                                            val placed = grid.cells[idx]
+                                            val endCol = (placed.gridCol + placed.colSpan).coerceAtMost(colWidthsPx.size)
+                                            val endRow = (placed.gridRow + placed.rowSpan).coerceAtMost(rowHeightsPx.size)
+                                            val w = (colOffsetsPx[endCol] - colOffsetsPx[placed.gridCol]).coerceAtLeast(1)
+                                            val h = (rowOffsetsPx[endRow] - rowOffsetsPx[placed.gridRow]).coerceAtLeast(1)
+                                            measurable.measure(Constraints.fixed(w, h))
+                                        }
+                                    val totalW = colOffsetsPx.lastOrNull()?.coerceAtLeast(1) ?: 1
+                                    val totalH = rowOffsetsPx.lastOrNull()?.coerceAtLeast(1) ?: 1
+                                    layout(totalW, totalH) {
+                                        placeables.forEachIndexed { idx, placeable ->
+                                            val placed = grid.cells[idx]
+                                            placeable.placeRelative(
+                                                x = colOffsetsPx[placed.gridCol],
+                                                y = rowOffsetsPx[placed.gridRow],
+                                            )
+                                        }
                                     }
-                                    if (rowIdx < richRows.lastIndex) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            color = accentColor.copy(alpha = 0.18f),
-                                        )
+                                }
+                            } else {
+                                Column(modifier = Modifier.width(totalTableWidthDp)) {
+                                    richRows.forEachIndexed { rowIdx, row ->
+                                        val isRepeatedHeader = rowIdx < repeatedCount
+                                        val rowAllHeaders =
+                                            isRepeatedHeader ||
+                                                (
+                                                    row.isNotEmpty() &&
+                                                        row.all { isTableCellHeader(block, rowIdx - repeatedCount, bodyRichRows.size, it) }
+                                                )
+                                        Row(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .then(if (rowAllHeaders) Modifier.background(codeBg) else Modifier),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            for (colIdx in 0 until columnCount) {
+                                                val cell = row.getOrNull(colIdx) ?: TextTableCell("")
+                                                val cellIsHeader =
+                                                    isRepeatedHeader ||
+                                                        isTableCellHeader(block, rowIdx - repeatedCount, bodyRichRows.size, cell)
+                                                val cellAlign =
+                                                    when (cell.align) {
+                                                        IrTextAlign.CENTER -> TextAlign.Center
+                                                        IrTextAlign.END -> TextAlign.End
+                                                        IrTextAlign.START, IrTextAlign.JUSTIFY, IrTextAlign.INHERIT -> TextAlign.Start
+                                                    }
+                                                val resolvedCellStyle =
+                                                    (if (cellIsHeader) headerStyle else cellStyle).copy(textAlign = cellAlign)
+                                                val cellHasLinks =
+                                                    cell.spans.any {
+                                                        !it.linkHref.isNullOrBlank() || (it.internalChapterIndex ?: -1) >= 0
+                                                    }
+                                                val cellLinkKey =
+                                                    if (trackLinkTarget && cellHasLinks) {
+                                                        "${linkHitTargetKey}_r${rowIdx}_c$colIdx"
+                                                    } else {
+                                                        ""
+                                                    }
+                                                val cellMeasRef = remember(cellLinkKey) { BlockMeasurementRef() }
+                                                if (cellLinkKey.isNotEmpty() && linkHitTargets != null) {
+                                                    DisposableEffect(cellLinkKey) {
+                                                        onDispose { linkHitTargets.remove(cellLinkKey) }
+                                                    }
+                                                }
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .width(colWidthsDp[colIdx])
+                                                            .then(if (cellIsHeader && !rowAllHeaders) Modifier.background(codeBg) else Modifier)
+                                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                ) {
+                                                    RichInlineText(
+                                                        text = cell.text,
+                                                        spans = cell.spans,
+                                                        style = resolvedCellStyle,
+                                                        textColor = textColor,
+                                                        accentColor = accentColor,
+                                                        codeBg = codeBg,
+                                                        baseFontSizeSp = cellFontSizeSp,
+                                                        allowMarkdownFallback = format == BookFormat.MARKDOWN && !isUsingNativeIrEngine,
+                                                        chineseScriptMode = chineseScriptMode,
+                                                        textReplacementRules = textReplacementRules,
+                                                        lineIndex = block.lineIndex,
+                                                        annotations = emptyList(),
+                                                        highlightBgColor = highlightBgColor,
+                                                        activeTtsSentence = null,
+                                                        ttsHighlightBgColor = ttsHighlightBgColor,
+                                                        irMathRenderer = irMathRenderer,
+                                                        irImageLoader = irImageLoader,
+                                                        respectPublisherStyles = respectPublisherStyles,
+                                                        irEmbeddedFonts = irEmbeddedFonts,
+                                                        trackHitTarget = cellLinkKey.isNotEmpty() && linkHitTargets != null,
+                                                        onHitTargetUpdate =
+                                                            if (cellLinkKey.isNotEmpty() && linkHitTargets != null) {
+                                                                { plain, layout, origin, annotated ->
+                                                                    cellMeasRef.plainText = plain
+                                                                    cellMeasRef.annotated = annotated
+                                                                    if (layout != null) cellMeasRef.layout = layout
+                                                                    if (origin != null) cellMeasRef.origin = origin
+                                                                    val resolvedLayout = cellMeasRef.layout
+                                                                    if (resolvedLayout != null) {
+                                                                        linkHitTargets[cellLinkKey] =
+                                                                            BlockTextHitTarget(
+                                                                                lineIndex = block.lineIndex,
+                                                                                text = plain,
+                                                                                originInRoot = cellMeasRef.origin,
+                                                                                layoutResult = resolvedLayout,
+                                                                                annotated = annotated,
+                                                                            )
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                null
+                                                            },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (rowIdx < richRows.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                color = dividerColor,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -5950,6 +6741,7 @@ private fun CodeBlockSurface(
     baseFontSizeSp: Float,
     wrapCodeBlocks: Boolean,
     modifier: Modifier = Modifier,
+    blockSlice: BlockLineSlice? = null,
 ) {
     Surface(
         color = codeBg,
@@ -5962,19 +6754,34 @@ private fun CodeBlockSurface(
             } else {
                 Modifier.horizontalScroll(rememberScrollState()).padding(10.dp)
             }
-        Text(
-            text = code,
-            color = textColor,
-            softWrap = wrapCodeBlocks,
-            style =
-                bodyStyle.copy(
-                    color = textColor,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = (baseFontSizeSp * 0.86f).sp,
-                    textAlign = TextAlign.Start,
-                ),
-            modifier = textModifier,
-        )
+        if (blockSlice != null && blockSlice.isCodeLayout) {
+            SlicedTextLayoutView(
+                slice = blockSlice,
+                textColor = textColor,
+                lineIndex = 0,
+                annotations = emptyList(),
+                highlightBgColor = Color.Transparent,
+                activeTtsSentence = null,
+                ttsHighlightBgColor = Color.Transparent,
+                trackHitTarget = false,
+                onHitTargetUpdate = null,
+                modifier = textModifier,
+            )
+        } else {
+            Text(
+                text = code,
+                color = textColor,
+                softWrap = wrapCodeBlocks,
+                style =
+                    bodyStyle.copy(
+                        color = textColor,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = (baseFontSizeSp * 0.86f).sp,
+                        textAlign = TextAlign.Start,
+                    ),
+                modifier = textModifier,
+            )
+        }
     }
 }
 
@@ -6181,8 +6988,17 @@ internal suspend fun paginateChapterForIndex(
     blocks: List<TextBlock>,
     metrics: PageMetrics,
     onProgress: ((blocksDone: Int, blocksTotal: Int, pagesSoFar: Int) -> Unit)? = null,
+    paragraphMeasurer: ParagraphTextMeasurer? = null,
+    maxHeightPx: Float = metrics.usableHeightPx,
 ): com.linleon.reader.model.ChapterPageSummary {
-    val pages = paginateBlocksForViewport(blocks, metrics, onProgress = onProgress)
+    val pages =
+        paginateBlocksForViewport(
+            blocks = blocks,
+            metrics = metrics,
+            onProgress = onProgress,
+            paragraphMeasurer = paragraphMeasurer,
+            maxHeightPx = maxHeightPx,
+        )
     var prevLineIdx = 0
     var prevCharOffset = 0
     val starts =
@@ -6240,27 +7056,19 @@ internal class ParagraphTextMeasurer(
     private val accentColor: Color = Color.Unspecified,
     private val codeBg: Color = Color.Unspecified,
     private val densityFactor: Float = 1f,
+    private val publisherColorConfig: ReaderPublisherColorConfig = ReaderPublisherColorConfig(),
+    private val wrapCodeBlocks: Boolean = false,
 ) {
-    /** Measures [block]'s [text] slice using the exact same style and width as `SingleBlockView`. */
-    fun measureParagraph(
+    private fun resolvedBlockFontSizeSp(style: TextStyle): Float =
+        if (style.fontSize.isSp) style.fontSize.value else baseFontSizeSp
+
+    private fun resolvedBlockIsBold(style: TextStyle): Boolean =
+        (style.fontWeight?.weight ?: FontWeight.Normal.weight) >= FontWeight.Bold.weight
+
+    private fun resolveParagraphStyle(
         block: TextBlock.Paragraph,
-        text: String,
-        spans: List<IrTextSpan>,
         isFirstSlice: Boolean,
-        continuationPreview: String = "",
-        maxLines: Int = Int.MAX_VALUE,
-        widthReductionPx: Int = 0,
-    ): TextLayoutResult? {
-        if (text.isEmpty() || contentWidthPx <= 0) return null
-        // When user text-replacement rules change string lengths, fall back safely so char cuts stay in-bounds.
-        if (textReplacementRules.isNotEmpty()) return null
-        val displayText =
-            if (chineseScriptMode != ChineseScriptMode.ORIGINAL) {
-                ChineseScriptConverter.convert(text, chineseScriptMode)
-            } else {
-                text
-            }
-        if (displayText.length != text.length) return null
+    ): TextStyle {
         val effectiveTypo = if (isFirstSlice) block.typography else withoutFirstLineIndent(block)
         val paragraphAlign =
             if (!respectPublisherStyles) {
@@ -6286,36 +7094,214 @@ internal class ParagraphTextMeasurer(
             } else {
                 bodyStyle.copy(color = textColor, textAlign = paragraphAlign)
             }
-        val resolvedStyle =
+        return applyTypographyToTextStyle(
+            captionAwareBase,
+            effectiveTypo,
+            baseFontSizeSp,
+            respectPublisherStyles,
+            embeddedFonts,
+        )
+    }
+
+    private fun buildStyledAnnotated(
+        displayText: String,
+        spans: List<IrTextSpan>,
+        resolvedStyle: TextStyle,
+    ): AnnotatedString =
+        if (spans.isNotEmpty()) {
+            applyIrSpans(
+                text = displayText,
+                spans = spans,
+                accentColor = accentColor,
+                codeBg = codeBg,
+                respectPublisherStyles = respectPublisherStyles,
+                irEmbeddedFonts = embeddedFonts,
+                publisherColorConfig = publisherColorConfig,
+                blockFontSizeSp = resolvedBlockFontSizeSp(resolvedStyle),
+                blockIsBold = resolvedBlockIsBold(resolvedStyle),
+            )
+        } else {
+            AnnotatedString(displayText)
+        }
+
+    /** Measures a full paragraph ONCE for unified line-range pagination and rendering. */
+    fun measureParagraphLayout(block: TextBlock.Paragraph): MeasuredBlockLayout? {
+        if (block.text.isEmpty() || contentWidthPx <= 0) return null
+        if (isStandaloneCodeParagraph(block)) {
+            val codeText = block.text.trim('\n', '\r')
+            val leadingTrim = block.text.indexOfFirst { it != '\n' && it != '\r' }.coerceAtLeast(0)
+            val s2d =
+                if (leadingTrim == 0 && codeText.length == block.text.length) {
+                    IntArray(0)
+                } else {
+                    IntArray(block.text.length + 1) { (it - leadingTrim).coerceIn(0, codeText.length) }
+                }
+            val d2s =
+                if (s2d.isEmpty()) {
+                    IntArray(0)
+                } else {
+                    IntArray(codeText.length + 1) { (it + leadingTrim).coerceIn(0, block.text.length) }
+                }
+            return measureCodeTextLayout(
+                code = codeText,
+                layoutGroup = block.layoutGroup,
+                density = densityFactor,
+                sourceText = block.text,
+                sourceToDisplay = s2d,
+                displayToSource = d2s,
+            )
+        }
+        val mapping = buildDisplayTextMapping(block.text, block.spans, textReplacementRules, chineseScriptMode)
+        if (mapping.displayText.isEmpty()) return null
+        val resolvedStyle = resolveParagraphStyle(block, isFirstSlice = true)
+        val widthPx = resolveBlockWidthPx(block.layoutGroup).coerceAtLeast(1)
+        val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, resolvedStyle)
+        val layout =
+            runCatching {
+                textMeasurer.measure(
+                    text = annotated,
+                    style = resolvedStyle,
+                    constraints = Constraints(maxWidth = widthPx),
+                    softWrap = true,
+                    overflow = TextOverflow.Clip,
+                )
+            }.getOrNull() ?: return null
+        return MeasuredBlockLayout(
+            layout = layout,
+            displayText = mapping.displayText,
+            sourceText = block.text,
+            sourceToDisplay = mapping.sourceToDisplay,
+            displayToSource = mapping.displayToSource,
+            tailExtraPx = layoutTailExtraPx(layout),
+            measuredWidthPx = widthPx,
+        )
+    }
+
+    /** Measures a full list item ONCE (matching marker width subtraction in `SingleBlockView`). */
+    fun measureListItemLayout(
+        block: TextBlock.ListItem,
+        metrics: PageMetrics,
+    ): MeasuredBlockLayout? {
+        if (block.text.isEmpty() || contentWidthPx <= 0) return null
+        val mapping = buildDisplayTextMapping(block.text, block.spans, textReplacementRules, chineseScriptMode)
+        if (mapping.displayText.isEmpty()) return null
+        val style =
             applyTypographyToTextStyle(
-                captionAwareBase,
-                effectiveTypo,
+                bodyStyle.copy(color = textColor),
+                block.typography,
                 baseFontSizeSp,
                 respectPublisherStyles,
                 embeddedFonts,
             )
+        val markerWidth =
+            runCatching {
+                textMeasurer.measure(text = AnnotatedString(block.marker), style = style, softWrap = false).size.width
+            }.getOrNull() ?: return null
+        // Matches SingleBlockView Row padding(start = 10.dp) + spacedBy(8.dp) + marker width.
+        val widthReductionPx = markerWidth + (18f * metrics.density).roundToInt()
         val widthPx = (resolveBlockWidthPx(block.layoutGroup) - widthReductionPx).coerceAtLeast(1)
-        val baseAnnotated =
-            if (spans.isNotEmpty()) {
-                applyIrSpans(
-                    text = displayText,
-                    spans = spans,
-                    accentColor = accentColor,
-                    codeBg = codeBg,
-                    respectPublisherStyles = respectPublisherStyles,
-                    irEmbeddedFonts = embeddedFonts,
+        val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
+        val layout =
+            runCatching {
+                textMeasurer.measure(
+                    text = annotated,
+                    style = style,
+                    constraints = Constraints(maxWidth = widthPx),
+                    softWrap = true,
+                    overflow = TextOverflow.Clip,
                 )
+            }.getOrNull() ?: return null
+        return MeasuredBlockLayout(
+            layout = layout,
+            displayText = mapping.displayText,
+            sourceText = block.text,
+            sourceToDisplay = mapping.sourceToDisplay,
+            displayToSource = mapping.displayToSource,
+            tailExtraPx = layoutTailExtraPx(layout),
+            measuredWidthPx = widthPx,
+        )
+    }
+
+    /** Measures a full code block ONCE with exact monospace style, wrapping, and `10.dp` vertical padding. */
+    fun measureCodeBlockLayout(
+        block: TextBlock.CodeBlock,
+        metrics: PageMetrics,
+    ): MeasuredBlockLayout? =
+        measureCodeTextLayout(
+            code = block.code,
+            layoutGroup = block.layoutGroup,
+            density = metrics.density,
+            sourceText = block.code,
+        )
+
+    private fun measureCodeTextLayout(
+        code: String,
+        layoutGroup: TextBlockGroupInfo?,
+        density: Float,
+        sourceText: String,
+        sourceToDisplay: IntArray = IntArray(0),
+        displayToSource: IntArray = IntArray(0),
+    ): MeasuredBlockLayout? {
+        if (code.isEmpty() || contentWidthPx <= 0) return null
+        val safeDensity = density.coerceAtLeast(1f)
+        val verticalPadPx = 20f * safeDensity
+        val innerWidthPx = (resolveBlockWidthPx(layoutGroup) - (20f * safeDensity).roundToInt()).coerceAtLeast(1)
+        val codeStyle =
+            bodyStyle.copy(
+                color = textColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = (baseFontSizeSp * 0.86f).sp,
+                textAlign = TextAlign.Start,
+            )
+        val constraints =
+            if (wrapCodeBlocks) {
+                Constraints(maxWidth = innerWidthPx)
             } else {
-                AnnotatedString(displayText)
+                Constraints()
             }
+        val layout =
+            runCatching {
+                textMeasurer.measure(
+                    text = AnnotatedString(code),
+                    style = codeStyle,
+                    constraints = constraints,
+                    softWrap = wrapCodeBlocks,
+                    overflow = TextOverflow.Clip,
+                )
+            }.getOrNull() ?: return null
+        return MeasuredBlockLayout(
+            layout = layout,
+            displayText = code,
+            sourceText = sourceText,
+            sourceToDisplay = sourceToDisplay,
+            displayToSource = displayToSource,
+            tailExtraPx = layoutTailExtraPx(layout),
+            measuredWidthPx = innerWidthPx,
+            verticalPadPx = verticalPadPx,
+            isCodeLayout = true,
+        )
+    }
+
+    /** Measures [block]'s [text] slice using the exact same style and width as `SingleBlockView`. */
+    fun measureParagraph(
+        block: TextBlock.Paragraph,
+        text: String,
+        spans: List<IrTextSpan>,
+        isFirstSlice: Boolean,
+        continuationPreview: String = "",
+        maxLines: Int = Int.MAX_VALUE,
+        widthReductionPx: Int = 0,
+    ): TextLayoutResult? {
+        if (text.isEmpty() || contentWidthPx <= 0) return null
+        val mapping = buildDisplayTextMapping(text, spans, textReplacementRules, chineseScriptMode)
+        if (mapping.displayText.isEmpty()) return null
+        val resolvedStyle = resolveParagraphStyle(block, isFirstSlice)
+        val widthPx = (resolveBlockWidthPx(block.layoutGroup) - widthReductionPx).coerceAtLeast(1)
+        val baseAnnotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, resolvedStyle)
         val annotated =
             if (continuationPreview.isNotEmpty() && maxLines in 1 until Int.MAX_VALUE) {
                 val displayContinuation =
-                    if (chineseScriptMode != ChineseScriptMode.ORIGINAL) {
-                        ChineseScriptConverter.convert(continuationPreview, chineseScriptMode)
-                    } else {
-                        continuationPreview
-                    }
+                    buildDisplayTextMapping(continuationPreview, emptyList(), textReplacementRules, chineseScriptMode).displayText
                 appendTransparentContinuation(baseAnnotated, displayContinuation)
             } else {
                 baseAnnotated
@@ -6381,44 +7367,65 @@ internal class ParagraphTextMeasurer(
         end: Int,
         metrics: PageMetrics,
         cache: TableMeasureCache,
+        repeatedHeaderRows: List<List<TextTableCell>> = emptyList(),
+        tableCellSpans: Map<Pair<Int, Int>, TableCellSpan> = emptyMap(),
     ): Float? {
         if (contentWidthPx <= 0) return null
         val rows = block.rows.subList(start, end)
-        val rich =
+        val bodyRich =
             if (block.richRows.size == block.rows.size) {
                 block.richRows.subList(start, end)
             } else {
                 rows.map { row -> row.map { TextTableCell(text = it) } }
             }
-        val columns = rich.maxOfOrNull { it.size } ?: return 0f
-        if (columns == 0) return 0f
+        val repeatedCount = repeatedHeaderRows.size
+        val rich = if (repeatedHeaderRows.isEmpty()) bodyRich else repeatedHeaderRows + bodyRich
+        val grid =
+            buildTableGridLayout(
+                rows = rich,
+                isHeaderAt = { sourceRow, cell ->
+                    if (sourceRow < repeatedCount) {
+                        true
+                    } else {
+                        isTableCellHeader(block, start + (sourceRow - repeatedCount), block.rows.size, cell)
+                    }
+                },
+                spanOf = { sourceRow, sourceCol, _ ->
+                    val key =
+                        if (sourceRow < repeatedCount) {
+                            (-1 - sourceRow) to sourceCol
+                        } else {
+                            (start + (sourceRow - repeatedCount)) to sourceCol
+                        }
+                    tableCellSpans[key] ?: TableCellSpan()
+                },
+            )
+        if (grid.columnCount == 0 || grid.rowCount == 0) return 0f
         val density = metrics.density.coerceAtLeast(1f)
         val font = baseFontSizeSp * 0.88f
         val base = bodyStyle.copy(color = textColor, fontSize = font.sp, lineHeight = (font * 1.38f).sp, textAlign = TextAlign.Start)
         val header = base.copy(fontWeight = FontWeight.SemiBold)
         return runCatching {
-            val widths =
-                List(columns) { col ->
-                    var natural = 0
-                    for (row in rich.indices) {
-                        val cell = rich[row].getOrNull(col) ?: continue
+            val widthsDp =
+                resolveTableColumnWidthsFromNatural(
+                    grid = grid,
+                    naturalCellWidthPx = { placed ->
                         val display =
-                            ChineseScriptConverter.convert(
-                                com.linleon.reader.model.TextReplacementEngine
-                                    .apply(cell.text, textReplacementRules),
-                                chineseScriptMode,
-                            )
-                        if (display.isEmpty()) continue
-                        val isHeader = isTableCellHeader(block, start + row, block.rows.size, cell)
-                        val style = if (isHeader) header else base
-                        val width =
-                            cache.naturalWidths.getOrPut(cell to isHeader) {
+                            buildDisplayTextMapping(placed.cell.text, emptyList(), textReplacementRules, chineseScriptMode).displayText
+                        if (display.isEmpty()) {
+                            0
+                        } else {
+                            val style = if (placed.isHeader) header else base
+                            cache.naturalWidths.getOrPut(placed.cell to placed.isHeader) {
                                 textMeasurer.measure(display, style = style, maxLines = 1, softWrap = false).size.width
                             }
-                        natural = maxOf(natural, width)
-                    }
-                    (natural / density + 24f).coerceIn(56f, 220f)
-                }
+                        }
+                    },
+                    density = density,
+                    minColDp = 56f,
+                    maxColDp = 220f,
+                    cellPadHorizontalDp = 24f,
+                )
             val tableWidthPx =
                 resolvePublisherGroupContentWidthPx(
                     block.layoutGroup,
@@ -6427,55 +7434,71 @@ internal class ParagraphTextMeasurer(
                     baseFontSizeSp,
                     respectPublisherStyles,
                 )
-            val scale = (tableWidthPx / density / widths.sum()).coerceAtLeast(1f)
-            var height = 0f
-            for (row in rich.indices) {
-                var rowHeight = 0f
-                for (col in 0 until columns) {
-                    val cell = rich[row].getOrNull(col) ?: TextTableCell(text = "")
-                    val headerCell = isTableCellHeader(block, start + row, block.rows.size, cell)
-                    val align =
-                        when (cell.align) {
-                            IrTextAlign.CENTER -> TextAlign.Center
-                            IrTextAlign.END -> TextAlign.End
-                            else -> TextAlign.Start
-                        }
-                    val style = (if (headerCell) header else base).copy(textAlign = align)
-                    val display =
-                        ChineseScriptConverter.convert(
-                            com.linleon.reader.model.TextReplacementEngine
-                                .apply(cell.text, textReplacementRules),
-                            chineseScriptMode,
-                        )
-                    val annotated = applyIrSpans(display, cell.spans, accentColor, codeBg, respectPublisherStyles, embeddedFonts)
-                    val width = ((widths[col] * scale - 20f) * density).toInt().coerceAtLeast(1)
-                    val cellHeight =
-                        cache.heights.getOrPut(Triple(cell, headerCell, width)) {
-                            textMeasurer
-                                .measure(
-                                    annotated,
-                                    style = style,
-                                    constraints = Constraints(maxWidth = width),
-                                    softWrap = true,
-                                ).size.height
-                                .toFloat()
-                        }
-                    rowHeight = maxOf(rowHeight, cellHeight)
+            val scale = (tableWidthPx / density / widthsDp.sum().coerceAtLeast(1f)).coerceAtLeast(1f)
+            val colWidthsPx = widthsDp.map { (it * scale * density).roundToInt().coerceAtLeast(1) }
+            val padH = (20f * density).roundToInt()
+            val padV = 14f * density
+            val rowHeights = FloatArray(grid.rowCount) { padV }
+
+            fun measurePlacedCellHeight(placed: TablePlacedCell): Float {
+                val endCol = (placed.gridCol + placed.colSpan).coerceAtMost(colWidthsPx.size)
+                val spanWidthPx = (placed.gridCol until endCol).sumOf { colWidthsPx[it] }
+                val innerW = (spanWidthPx - padH).coerceAtLeast(1)
+                val align =
+                    when (placed.cell.align) {
+                        IrTextAlign.CENTER -> TextAlign.Center
+                        IrTextAlign.END -> TextAlign.End
+                        else -> TextAlign.Start
+                    }
+                val style = (if (placed.isHeader) header else base).copy(textAlign = align)
+                val mapping = buildDisplayTextMapping(placed.cell.text, placed.cell.spans, textReplacementRules, chineseScriptMode)
+                val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
+                return cache.heights.getOrPut(Triple(placed.cell, placed.isHeader, innerW)) {
+                    textMeasurer
+                        .measure(
+                            annotated,
+                            style = style,
+                            constraints = Constraints(maxWidth = innerW),
+                            softWrap = true,
+                        ).size.height
+                        .toFloat()
                 }
-                height += rowHeight + 14f * density
             }
-            height + 2f * density
+            for (placed in grid.cells) {
+                val clampedRowSpan = placed.rowSpan.coerceAtMost((grid.rowCount - placed.gridRow).coerceAtLeast(1))
+                if (clampedRowSpan != 1) continue
+                val totalH = measurePlacedCellHeight(placed) + padV
+                if (totalH > rowHeights[placed.gridRow]) rowHeights[placed.gridRow] = totalH
+            }
+            for (placed in grid.cells) {
+                val clampedRowSpan = placed.rowSpan.coerceAtMost((grid.rowCount - placed.gridRow).coerceAtLeast(1))
+                if (clampedRowSpan <= 1) continue
+                val totalH = measurePlacedCellHeight(placed) + padV
+                var currentSum = 0f
+                for (r in placed.gridRow until placed.gridRow + clampedRowSpan) {
+                    currentSum += rowHeights[r]
+                }
+                val deficit = totalH - currentSum
+                if (deficit > 0f) {
+                    val extra = deficit / clampedRowSpan
+                    for (r in placed.gridRow until placed.gridRow + clampedRowSpan) {
+                        rowHeights[r] += extra
+                    }
+                }
+            }
+            rowHeights.sum() + 2f * density
         }.getOrNull()
     }
 
-    /** Measures height in pixels for non-paragraph text blocks (`Heading`, `ListItem`, `BlockQuote`). */
+    /** Measures height in pixels for non-paragraph text blocks (`Heading`, `ListItem`, `BlockQuote`, `CodeBlock`). */
     fun measureOtherTextBlockHeightPx(
         block: TextBlock,
         metrics: PageMetrics,
     ): Float? {
-        if (contentWidthPx <= 0 || textReplacementRules.isNotEmpty()) return null
+        if (contentWidthPx <= 0) return null
         return when (block) {
             is TextBlock.Heading -> {
+                val mapping = buildDisplayTextMapping(block.text, block.spans, textReplacementRules, chineseScriptMode)
                 val scale = headingScaleForLevel(block.level, headingSizeScale)
                 val baseHeadingStyle =
                     bodyStyle.copy(
@@ -6493,19 +7516,7 @@ internal class ParagraphTextMeasurer(
                         embeddedFonts,
                     )
                 val widthPx = resolveBlockWidthPx(block.layoutGroup)
-                val annotated =
-                    if (block.spans.isNotEmpty()) {
-                        applyIrSpans(
-                            text = block.text,
-                            spans = block.spans,
-                            accentColor = accentColor,
-                            codeBg = codeBg,
-                            respectPublisherStyles = respectPublisherStyles,
-                            irEmbeddedFonts = embeddedFonts,
-                        )
-                    } else {
-                        AnnotatedString(block.text)
-                    }
+                val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
                 val measured =
                     runCatching {
                         textMeasurer.measure(
@@ -6520,6 +7531,7 @@ internal class ParagraphTextMeasurer(
                 textH + extraVertical + metrics.lineHeightPx * (chapterTitleTopMarginLines + chapterTitleBottomMarginLines)
             }
             is TextBlock.ListItem -> {
+                val mapping = buildDisplayTextMapping(block.text, block.spans, textReplacementRules, chineseScriptMode)
                 val style =
                     applyTypographyToTextStyle(
                         bodyStyle.copy(color = textColor),
@@ -6529,19 +7541,7 @@ internal class ParagraphTextMeasurer(
                         embeddedFonts,
                     )
                 val innerW = (resolveBlockWidthPx(block.layoutGroup) - (24f * metrics.density).toInt()).coerceAtLeast(1)
-                val annotated =
-                    if (block.spans.isNotEmpty()) {
-                        applyIrSpans(
-                            text = block.text,
-                            spans = block.spans,
-                            accentColor = accentColor,
-                            codeBg = codeBg,
-                            respectPublisherStyles = respectPublisherStyles,
-                            irEmbeddedFonts = embeddedFonts,
-                        )
-                    } else {
-                        AnnotatedString(block.text)
-                    }
+                val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
                 val measured =
                     runCatching {
                         textMeasurer.measure(
@@ -6555,6 +7555,7 @@ internal class ParagraphTextMeasurer(
                 textH + extraBlockVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
             }
             is TextBlock.BlockQuote -> {
+                val mapping = buildDisplayTextMapping(block.text, block.spans, textReplacementRules, chineseScriptMode)
                 val style =
                     applyTypographyToTextStyle(
                         bodyStyle.copy(fontStyle = FontStyle.Italic, color = accentColor),
@@ -6564,19 +7565,7 @@ internal class ParagraphTextMeasurer(
                         embeddedFonts,
                     )
                 val innerW = (resolveBlockWidthPx(block.layoutGroup) - (18f * metrics.density).toInt()).coerceAtLeast(1)
-                val annotated =
-                    if (block.spans.isNotEmpty()) {
-                        applyIrSpans(
-                            text = block.text,
-                            spans = block.spans,
-                            accentColor = accentColor,
-                            codeBg = codeBg,
-                            respectPublisherStyles = respectPublisherStyles,
-                            irEmbeddedFonts = embeddedFonts,
-                        )
-                    } else {
-                        AnnotatedString(block.text)
-                    }
+                val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
                 val measured =
                     runCatching {
                         textMeasurer.measure(
@@ -6588,6 +7577,12 @@ internal class ParagraphTextMeasurer(
                     }.getOrNull() ?: return null
                 val textH = measuredLayoutHeightPx(measured)
                 textH + extraBlockVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
+            }
+            is TextBlock.CodeBlock -> {
+                val measured = measureCodeBlockLayout(block, metrics) ?: return null
+                measuredLayoutHeightPx(measured.layout) +
+                    measured.verticalPadPx +
+                    extraBlockVerticalPaddingPx(null, block.layoutGroup, metrics)
             }
             else -> null
         }
@@ -6680,6 +7675,8 @@ internal suspend fun paginateBlocksForViewport(
     if (blocks.isEmpty()) return listOf(RenderedPage(emptyList(), 0, 0, 0.0))
     val pages = mutableListOf<RenderedPage>()
     val current = mutableListOf<TextBlock>()
+    val currentBlockSlices = mutableMapOf<Int, BlockLineSlice>()
+    val currentRepeatedTableHeaders = mutableMapOf<Int, List<List<TextTableCell>>>()
     var currentStartCharOffset = 0
     var usedHeight = 0f
     val maxHeight = maxHeightPx
@@ -6690,8 +7687,19 @@ internal suspend fun paginateBlocksForViewport(
     fun flushPage() {
         if (current.isNotEmpty()) {
             val first = current.first()
-            pages += RenderedPage(current.toList(), first.lineIndex, currentStartCharOffset, first.progression)
+            pages +=
+                RenderedPage(
+                    blocks = current.toList(),
+                    firstLineIndex = first.lineIndex,
+                    charOffsetInLine = currentStartCharOffset,
+                    progression = first.progression,
+                    blockSlices = if (currentBlockSlices.isEmpty()) emptyMap() else currentBlockSlices.toMap(),
+                    repeatedTableHeaders =
+                        if (currentRepeatedTableHeaders.isEmpty()) emptyMap() else currentRepeatedTableHeaders.toMap(),
+                )
             current.clear()
+            currentBlockSlices.clear()
+            currentRepeatedTableHeaders.clear()
             currentStartCharOffset = 0
             usedHeight = 0f
         }
@@ -6751,145 +7759,64 @@ internal suspend fun paginateBlocksForViewport(
             val (topExtraPx, bottomExtraPx) = splitExtraVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
             val paragraphIndentUnits = firstLineIndentUnits(block, metrics)
             val blockGroup = block.layoutGroup
-            var remaining = block.text
-            var consumedChars = 0
-            var subIdx = 0
-            while (remaining.isNotEmpty()) {
-                val isFirstSlice = subIdx == 0
-                val topExtraHere = if (isFirstSlice) topExtraPx else 0f
-                val indentHere = if (isFirstSlice) paragraphIndentUnits else 0.0
-                val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
-                val availHeight = maxHeight - usedHeight - gapHere - topExtraHere
-                val sliceSpans =
-                    if (isFirstSlice && remaining.length == block.text.length) {
-                        block.spans
-                    } else {
-                        rebaseIrSpans(block.spans, consumedChars, consumedChars + remaining.length)
+            val fullMeasured = paragraphMeasurer?.measureParagraphLayout(block)
+            if (fullMeasured != null && fullMeasured.layout.lineCount > 0) {
+                val layout = fullMeasured.layout
+                val totalLines = layout.lineCount
+                val tailExtra = fullMeasured.tailExtraPx
+                val verticalPad = fullMeasured.verticalPadPx
+                var startLine = 0
+                var subIdx = 0
+                while (startLine < totalLines) {
+                    coroutineContext.ensureActive()
+                    val isFirstSlice = startLine == 0
+                    val topExtraHere = if (isFirstSlice) topExtraPx else 0f
+                    val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
+                    val availHeight = maxHeight - usedHeight - gapHere - topExtraHere - verticalPad
+                    val fitLines = fittingLineCountFrom(layout, startLine, availHeight, tailExtra)
+                    if (fitLines <= 0) {
+                        if (current.isNotEmpty()) {
+                            flushPage()
+                            continue
+                        }
                     }
-                val measured =
-                    paragraphMeasurer?.measureParagraph(
-                        block = block,
-                        text = remaining,
-                        spans = sliceSpans,
-                        isFirstSlice = isFirstSlice,
-                    )
-                val maxLinesHere =
-                    if (measured != null) {
-                        fittingLineCount(measured, availHeight)
-                    } else {
-                        floor((availHeight / effectiveLineHeightPx).toDouble()).toInt()
+                    var takeLines = fitLines.coerceAtLeast(1).coerceAtMost(totalLines - startLine)
+                    var endLineExclusive = startLine + takeLines
+                    var isLastSlice = endLineExclusive >= totalLines
+                    var bottomExtraHere = if (isLastSlice) bottomExtraPx else 0f
+                    var sliceHeight = computeLineRangeHeightPx(layout, startLine, endLineExclusive, tailExtra)
+                    if (!isLastSlice && sliceHeight + bottomExtraHere > availHeight && current.isEmpty() && takeLines > 1) {
+                        takeLines -= 1
+                        endLineExclusive = startLine + takeLines
+                        isLastSlice = endLineExclusive >= totalLines
+                        bottomExtraHere = if (isLastSlice) bottomExtraPx else 0f
+                        sliceHeight = computeLineRangeHeightPx(layout, startLine, endLineExclusive, tailExtra)
+                    } else if (isLastSlice && sliceHeight + bottomExtraHere > availHeight) {
+                        if (current.isNotEmpty()) {
+                            flushPage()
+                            continue
+                        } else if (takeLines > 1) {
+                            takeLines -= 1
+                            endLineExclusive = startLine + takeLines
+                            isLastSlice = false
+                            bottomExtraHere = 0f
+                            sliceHeight = computeLineRangeHeightPx(layout, startLine, endLineExclusive, tailExtra)
+                        }
                     }
-                val totalNeededLines =
-                    measured?.lineCount ?: estimateWrappedLines(remaining, effectiveWidthUnits, indentHere)
-                val totalHeightPx =
-                    if (measured != null) {
-                        measuredLayoutHeightPx(measured)
-                    } else {
-                        totalNeededLines * effectiveLineHeightPx
-                    }
-                val fitsWholeSlice =
-                    totalNeededLines <= maxLinesHere && (totalHeightPx + bottomExtraPx <= availHeight)
-                val minSplitLines =
-                    if (measured != null) {
-                        if (totalNeededLines <= 2) 2 else 1
-                    } else {
-                        2
-                    }
-
-                if (fitsWholeSlice) {
+                    val displayStart = layout.getLineStart(startLine)
+                    val displayEnd = layout.getLineEnd(endLineExclusive - 1, visibleEnd = false)
+                    val srcStart = safeUtf16Cut(block.text, fullMeasured.displayToSourceOffset(displayStart))
+                    val srcEnd =
+                        safeUtf16Cut(block.text, fullMeasured.displayToSourceOffset(displayEnd))
+                            .coerceIn(srcStart, block.text.length)
                     val piece =
-                        if (isFirstSlice) {
+                        if (isFirstSlice && isLastSlice) {
                             block
                         } else {
                             block.copy(
                                 index = block.index * 100 + subIdx,
-                                text = remaining,
-                                spans = sliceSpans,
-                                typography = sliceParagraphTypography(block, isFirstSlice = false, isLastSlice = true),
-                                layoutGroup = blockGroup?.copy(isFirstInGroup = false),
-                            )
-                        }
-                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
-                    usedHeight += gapHere + topExtraHere + totalHeightPx + bottomExtraPx
-                    current += piece
-                    remaining = ""
-                } else if (maxLinesHere >= minSplitLines) {
-                    var measuredSliceLines = 0
-                    val cut =
-                        if (measured != null) {
-                            var verifiedCut = 0
-                            var linesToTry = maxLinesHere
-                            while (linesToTry >= minSplitLines) {
-                                val candidateCut =
-                                    measured.getLineEnd(linesToTry - 1, visibleEnd = false).coerceIn(0, remaining.length)
-                                if (candidateCut <= 0) break
-                                val candidateHead = remaining.substring(0, candidateCut).trimEnd()
-                                val candidateTail = remaining.substring(candidateCut).trimStart()
-                                val candidateSpans =
-                                    rebaseIrSpans(block.spans, consumedChars, consumedChars + candidateHead.length)
-                                val candidateBottom = if (candidateTail.isEmpty()) bottomExtraPx else 0f
-                                val candidateContinuation =
-                                    if (candidateTail.isNotEmpty()) {
-                                        buildParagraphContinuationPreview(remaining, candidateHead, candidateTail)
-                                    } else {
-                                        ""
-                                    }
-                                val headMeasured =
-                                    if (candidateHead.isNotEmpty()) {
-                                        paragraphMeasurer.measureParagraph(
-                                            block = block,
-                                            text = candidateHead,
-                                            spans = candidateSpans,
-                                            isFirstSlice = isFirstSlice,
-                                            continuationPreview = candidateContinuation,
-                                            maxLines = if (candidateTail.isNotEmpty()) linesToTry else Int.MAX_VALUE,
-                                        )
-                                    } else {
-                                        null
-                                    }
-                                if (headMeasured == null ||
-                                    measuredLayoutHeightPx(headMeasured) + candidateBottom <= availHeight
-                                ) {
-                                    verifiedCut = candidateCut
-                                    measuredSliceLines = linesToTry
-                                    break
-                                }
-                                linesToTry -= 1
-                            }
-                            if (verifiedCut > 0 || current.isNotEmpty()) {
-                                verifiedCut
-                            } else {
-                                measuredSliceLines = 1
-                                measured.getLineEnd(0, visibleEnd = false).coerceIn(1, remaining.length)
-                            }
-                        } else {
-                            val rawCut = takePrefixForLines(remaining, maxLinesHere, effectiveWidthUnits, indentHere)
-                            when {
-                                rawCut > 0 -> rawCut
-                                current.isNotEmpty() -> 0
-                                else -> remaining.length
-                            }
-                        }
-                    if (cut == 0) {
-                        flushPage()
-                        continue
-                    }
-                    val head = remaining.substring(0, cut).trimEnd()
-                    val tail = remaining.substring(cut).trimStart()
-                    val isLastSlice = tail.isEmpty()
-                    val continuationPreview =
-                        if (!isLastSlice) {
-                            buildParagraphContinuationPreview(remaining, head, tail)
-                        } else {
-                            ""
-                        }
-                    if (head.isNotEmpty()) {
-                        if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
-                        current +=
-                            block.copy(
-                                index = block.index * 100 + subIdx,
-                                text = head,
-                                spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + head.length),
+                                text = block.text.substring(srcStart, srcEnd),
+                                spans = rebaseIrSpans(block.spans, srcStart, srcEnd),
                                 typography = sliceParagraphTypography(block, isFirstSlice = isFirstSlice, isLastSlice = isLastSlice),
                                 layoutGroup =
                                     blockGroup?.copy(
@@ -6897,87 +7824,87 @@ internal suspend fun paginateBlocksForViewport(
                                         isLastInGroup = blockGroup.isLastInGroup && isLastSlice,
                                     ),
                                 continuesOnNextPage = !isLastSlice,
-                                continuationPreview = continuationPreview,
-                                maxDisplayLines = if (!isLastSlice && measuredSliceLines > 0) measuredSliceLines else Int.MAX_VALUE,
+                                continuationPreview = "",
+                                maxDisplayLines = Int.MAX_VALUE,
                             )
-                    }
-                    flushPage()
-                    consumedChars += remaining.length - tail.length
-                    remaining = tail
-                    subIdx += 1
-                } else {
-                    flushPage()
-                    val fullAvailHeight = (maxHeight - topExtraHere).coerceAtLeast(effectiveLineHeightPx)
-                    val fullPageLines =
-                        if (measured != null) {
-                            fittingLineCount(measured, fullAvailHeight).coerceAtLeast(1)
-                        } else {
-                            floor((fullAvailHeight / effectiveLineHeightPx).toDouble()).toInt().coerceAtLeast(1)
                         }
-                    if (totalNeededLines <= fullPageLines && (totalHeightPx + bottomExtraPx <= fullAvailHeight)) {
-                        currentStartCharOffset = blockCharOffset + consumedChars
-                        current +=
-                            block.copy(
-                                index = block.index * 100 + subIdx,
-                                text = remaining,
-                                spans = sliceSpans,
-                                typography = sliceParagraphTypography(block, isFirstSlice = isFirstSlice, isLastSlice = true),
-                                layoutGroup = blockGroup?.copy(isFirstInGroup = blockGroup.isFirstInGroup && isFirstSlice),
-                            )
-                        usedHeight = topExtraHere + totalHeightPx + bottomExtraPx
-                        remaining = ""
-                    } else {
-                        var measuredSliceLines = 0
-                        val cut =
-                            if (measured != null) {
-                                var verifiedCut = 0
-                                var linesToTry = fullPageLines
-                                while (linesToTry >= 1) {
-                                    val candidateCut =
-                                        measured.getLineEnd(linesToTry - 1, visibleEnd = false).coerceIn(0, remaining.length)
-                                    if (candidateCut <= 0) break
-                                    val candidateHead = remaining.substring(0, candidateCut).trimEnd()
-                                    val candidateTail = remaining.substring(candidateCut).trimStart()
-                                    val candidateSpans =
-                                        rebaseIrSpans(block.spans, consumedChars, consumedChars + candidateHead.length)
-                                    val candidateBottom = if (candidateTail.isEmpty()) bottomExtraPx else 0f
-                                    val candidateContinuation =
-                                        if (candidateTail.isNotEmpty()) {
-                                            buildParagraphContinuationPreview(remaining, candidateHead, candidateTail)
-                                        } else {
-                                            ""
-                                        }
-                                    val headMeasured =
-                                        if (candidateHead.isNotEmpty()) {
-                                            paragraphMeasurer.measureParagraph(
-                                                block = block,
-                                                text = candidateHead,
-                                                spans = candidateSpans,
-                                                isFirstSlice = isFirstSlice,
-                                                continuationPreview = candidateContinuation,
-                                                maxLines = if (candidateTail.isNotEmpty()) linesToTry else Int.MAX_VALUE,
-                                            )
-                                        } else {
-                                            null
-                                        }
-                                    if (headMeasured == null ||
-                                        measuredLayoutHeightPx(headMeasured) + candidateBottom <= fullAvailHeight
-                                    ) {
-                                        verifiedCut = candidateCut
-                                        measuredSliceLines = linesToTry
-                                        break
-                                    }
-                                    linesToTry -= 1
-                                }
-                                if (verifiedCut > 0) {
-                                    verifiedCut
-                                } else {
-                                    measuredSliceLines = 1
-                                    measured.getLineEnd(0, visibleEnd = false).coerceIn(1, remaining.length)
-                                }
+                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + srcStart
+                    val topOffsetPx = if (startLine == 0) 0f else layout.getLineTop(startLine)
+                    currentBlockSlices[piece.index] =
+                        BlockLineSlice(
+                            layout = layout,
+                            startLine = startLine,
+                            endLineExclusive = endLineExclusive,
+                            displayText = fullMeasured.displayText,
+                            sliceHeightPx = sliceHeight,
+                            topOffsetPx = topOffsetPx,
+                            tailExtraPx = tailExtra,
+                            hasMoreLines = !isLastSlice,
+                            sourceStartChar = srcStart,
+                            sourceEndChar = srcEnd,
+                            measuredWidthPx = fullMeasured.measuredWidthPx,
+                            isCodeLayout = fullMeasured.isCodeLayout,
+                        )
+                    usedHeight += gapHere + topExtraHere + verticalPad + sliceHeight + bottomExtraHere
+                    current += piece
+                    startLine = endLineExclusive
+                    subIdx += 1
+                    if (!isLastSlice) {
+                        flushPage()
+                    }
+                }
+            } else {
+                var remaining = block.text
+                var consumedChars = 0
+                var subIdx = 0
+                while (remaining.isNotEmpty()) {
+                    val isFirstSlice = subIdx == 0
+                    val topExtraHere = if (isFirstSlice) topExtraPx else 0f
+                    val indentHere = if (isFirstSlice) paragraphIndentUnits else 0.0
+                    val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
+                    val availHeight = maxHeight - usedHeight - gapHere - topExtraHere
+                    val sliceSpans =
+                        if (isFirstSlice && remaining.length == block.text.length) {
+                            block.spans
+                        } else {
+                            rebaseIrSpans(block.spans, consumedChars, consumedChars + remaining.length)
+                        }
+                    val maxLinesHere = floor((availHeight / effectiveLineHeightPx).toDouble()).toInt()
+                    val totalNeededLines = estimateWrappedLines(remaining, effectiveWidthUnits, indentHere)
+                    val totalHeightPx = totalNeededLines * effectiveLineHeightPx
+                    val fitsWholeSlice =
+                        totalNeededLines <= maxLinesHere && (totalHeightPx + bottomExtraPx <= availHeight)
+                    val minSplitLines = 2
+
+                    if (fitsWholeSlice) {
+                        val piece =
+                            if (isFirstSlice) {
+                                block
                             } else {
-                                takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits, indentHere).coerceAtLeast(1)
+                                block.copy(
+                                    index = block.index * 100 + subIdx,
+                                    text = remaining,
+                                    spans = sliceSpans,
+                                    typography = sliceParagraphTypography(block, isFirstSlice = false, isLastSlice = true),
+                                    layoutGroup = blockGroup?.copy(isFirstInGroup = false),
+                                )
                             }
+                        if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
+                        usedHeight += gapHere + topExtraHere + totalHeightPx + bottomExtraPx
+                        current += piece
+                        remaining = ""
+                    } else if (maxLinesHere >= minSplitLines) {
+                        val rawCut = takePrefixForLines(remaining, maxLinesHere, effectiveWidthUnits, indentHere)
+                        val cut =
+                            when {
+                                rawCut > 0 -> rawCut
+                                current.isNotEmpty() -> 0
+                                else -> remaining.length
+                            }
+                        if (cut == 0) {
+                            flushPage()
+                            continue
+                        }
                         val head = remaining.substring(0, cut).trimEnd()
                         val tail = remaining.substring(cut).trimStart()
                         val isLastSlice = tail.isEmpty()
@@ -6988,7 +7915,7 @@ internal suspend fun paginateBlocksForViewport(
                                 ""
                             }
                         if (head.isNotEmpty()) {
-                            currentStartCharOffset = blockCharOffset + consumedChars
+                            if (current.isEmpty()) currentStartCharOffset = blockCharOffset + consumedChars
                             current +=
                                 block.copy(
                                     index = block.index * 100 + subIdx,
@@ -7002,13 +7929,61 @@ internal suspend fun paginateBlocksForViewport(
                                         ),
                                     continuesOnNextPage = !isLastSlice,
                                     continuationPreview = continuationPreview,
-                                    maxDisplayLines = if (!isLastSlice && measuredSliceLines > 0) measuredSliceLines else Int.MAX_VALUE,
                                 )
                         }
                         flushPage()
                         consumedChars += remaining.length - tail.length
                         remaining = tail
                         subIdx += 1
+                    } else {
+                        flushPage()
+                        val fullAvailHeight = (maxHeight - topExtraHere).coerceAtLeast(effectiveLineHeightPx)
+                        val fullPageLines = floor((fullAvailHeight / effectiveLineHeightPx).toDouble()).toInt().coerceAtLeast(1)
+                        if (totalNeededLines <= fullPageLines && (totalHeightPx + bottomExtraPx <= fullAvailHeight)) {
+                            currentStartCharOffset = blockCharOffset + consumedChars
+                            current +=
+                                block.copy(
+                                    index = block.index * 100 + subIdx,
+                                    text = remaining,
+                                    spans = sliceSpans,
+                                    typography = sliceParagraphTypography(block, isFirstSlice = isFirstSlice, isLastSlice = true),
+                                    layoutGroup = blockGroup?.copy(isFirstInGroup = blockGroup.isFirstInGroup && isFirstSlice),
+                                )
+                            usedHeight = topExtraHere + totalHeightPx + bottomExtraPx
+                            remaining = ""
+                        } else {
+                            val cut = takePrefixForLines(remaining, fullPageLines, effectiveWidthUnits, indentHere).coerceAtLeast(1)
+                            val head = remaining.substring(0, cut).trimEnd()
+                            val tail = remaining.substring(cut).trimStart()
+                            val isLastSlice = tail.isEmpty()
+                            val continuationPreview =
+                                if (!isLastSlice) {
+                                    buildParagraphContinuationPreview(remaining, head, tail)
+                                } else {
+                                    ""
+                                }
+                            if (head.isNotEmpty()) {
+                                currentStartCharOffset = blockCharOffset + consumedChars
+                                current +=
+                                    block.copy(
+                                        index = block.index * 100 + subIdx,
+                                        text = head,
+                                        spans = rebaseIrSpans(block.spans, consumedChars, consumedChars + head.length),
+                                        typography = sliceParagraphTypography(block, isFirstSlice = isFirstSlice, isLastSlice = isLastSlice),
+                                        layoutGroup =
+                                            blockGroup?.copy(
+                                                isFirstInGroup = blockGroup.isFirstInGroup && isFirstSlice,
+                                                isLastInGroup = blockGroup.isLastInGroup && isLastSlice,
+                                            ),
+                                        continuesOnNextPage = !isLastSlice,
+                                        continuationPreview = continuationPreview,
+                                    )
+                            }
+                            flushPage()
+                            consumedChars += remaining.length - tail.length
+                            remaining = tail
+                            subIdx += 1
+                        }
                     }
                 }
             }
@@ -7025,124 +8000,208 @@ internal suspend fun paginateBlocksForViewport(
                 )
             val lineHeight = effectiveParagraphLineHeightPx(paragraph, metrics)
             val (topExtra, bottomExtra) = splitExtraVerticalPaddingPx(block.typography, block.layoutGroup, metrics)
-            val width = (effectiveParagraphWidthUnits(paragraph, metrics) - 2.0 - block.marker.length * 0.5).coerceAtLeast(4.0)
-            var start = 0
-            var fragment = 0
-            while (start < block.text.length) {
-                coroutineContext.ensureActive()
-                val first = fragment == 0
-                val top = if (first) topExtra else 0f
-                val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
-                val available = maxHeight - usedHeight - gapHere - top
-                val lines = floor((available / lineHeight).toDouble()).toInt()
-                // Measure a bounded prefix. Grow only when the prefix fits, for unusually narrow glyphs.
-                val initialWindow = (width * lines.coerceAtLeast(1) * 8).toInt().coerceAtLeast(256)
-                var windowEnd = safeUtf16Cut(block.text, (start.toLong() + initialWindow).coerceAtMost(block.text.length.toLong()).toInt())
-                var remaining = block.text.substring(start, windowEnd)
-                var spans = rebaseIrSpans(block.spans, start, windowEnd)
-                var measured = paragraphMeasurer?.measureListItem(block, remaining, spans, first, metrics)
-                var needed = measured?.lineCount ?: estimateWrappedLines(remaining, width)
-                var height = measured?.let(::measuredLayoutHeightPx) ?: needed * lineHeight
-                while (windowEnd < block.text.length && height + bottomExtra <= available) {
+            val fullListMeasured = paragraphMeasurer?.measureListItemLayout(block, metrics)
+            if (fullListMeasured != null && fullListMeasured.layout.lineCount > 0) {
+                val layout = fullListMeasured.layout
+                val totalLines = layout.lineCount
+                val tailExtra = fullListMeasured.tailExtraPx
+                var startLine = 0
+                var fragment = 0
+                while (startLine < totalLines) {
                     coroutineContext.ensureActive()
-                    val size = (windowEnd - start).toLong()
-                    windowEnd = safeUtf16Cut(block.text, (start + size * 2).coerceAtMost(block.text.length.toLong()).toInt())
-                    remaining = block.text.substring(start, windowEnd)
-                    spans = rebaseIrSpans(block.spans, start, windowEnd)
-                    measured = paragraphMeasurer?.measureListItem(block, remaining, spans, first, metrics)
-                    needed = measured?.lineCount ?: estimateWrappedLines(remaining, width)
-                    height = measured?.let(::measuredLayoutHeightPx) ?: needed * lineHeight
+                    val first = startLine == 0
+                    val top = if (first) topExtra else 0f
+                    val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
+                    val available = maxHeight - usedHeight - gapHere - top
+                    val fitLines = fittingLineCountFrom(layout, startLine, available, tailExtra)
+                    if (fitLines <= 0 && current.isNotEmpty()) {
+                        flushPage()
+                        continue
+                    }
+                    var takeLines = fitLines.coerceAtLeast(1).coerceAtMost(totalLines - startLine)
+                    var endLineExclusive = startLine + takeLines
+                    var last = endLineExclusive >= totalLines
+                    var bottomHere = if (last) bottomExtra else 0f
+                    var pieceHeight = computeLineRangeHeightPx(layout, startLine, endLineExclusive, tailExtra)
+                    if (last && pieceHeight + bottomHere > available) {
+                        if (current.isNotEmpty()) {
+                            flushPage()
+                            continue
+                        } else if (takeLines > 1) {
+                            takeLines -= 1
+                            endLineExclusive = startLine + takeLines
+                            last = false
+                            bottomHere = 0f
+                            pieceHeight = computeLineRangeHeightPx(layout, startLine, endLineExclusive, tailExtra)
+                        }
+                    }
+                    val displayStart = layout.getLineStart(startLine)
+                    val displayEnd = layout.getLineEnd(endLineExclusive - 1, visibleEnd = false)
+                    val srcStart = safeUtf16Cut(block.text, fullListMeasured.displayToSourceOffset(displayStart))
+                    val srcEnd =
+                        safeUtf16Cut(block.text, fullListMeasured.displayToSourceOffset(displayEnd))
+                            .coerceIn(srcStart, block.text.length)
+                    val piece =
+                        if (first && last) {
+                            block
+                        } else {
+                            block.copy(
+                                index = block.index * 100 + fragment,
+                                text = block.text.substring(srcStart, srcEnd),
+                                spans = rebaseIrSpans(block.spans, srcStart, srcEnd),
+                                typography = sliceParagraphTypography(paragraph, first, last),
+                                layoutGroup =
+                                    block.layoutGroup?.let {
+                                        it.copy(isFirstInGroup = it.isFirstInGroup && first, isLastInGroup = it.isLastInGroup && last)
+                                    },
+                                isContinuation = block.isContinuation || !first,
+                                continuesOnNextPage = !last,
+                                continuationPreview = "",
+                                maxDisplayLines = Int.MAX_VALUE,
+                            )
+                        }
+                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + srcStart
+                    val topOffsetPx = if (startLine == 0) 0f else layout.getLineTop(startLine)
+                    currentBlockSlices[piece.index] =
+                        BlockLineSlice(
+                            layout = layout,
+                            startLine = startLine,
+                            endLineExclusive = endLineExclusive,
+                            displayText = fullListMeasured.displayText,
+                            sliceHeightPx = pieceHeight,
+                            topOffsetPx = topOffsetPx,
+                            tailExtraPx = tailExtra,
+                            hasMoreLines = !last,
+                            sourceStartChar = srcStart,
+                            sourceEndChar = srcEnd,
+                            measuredWidthPx = fullListMeasured.measuredWidthPx,
+                        )
+                    usedHeight += gapHere + top + pieceHeight + bottomHere
+                    current += piece
+                    startLine = endLineExclusive
+                    fragment += 1
+                    if (!last) {
+                        flushPage()
+                    }
                 }
-                val fitting = measured?.let { fittingLineCount(it, available) } ?: lines
-                if ((fitting < 1 || (needed <= fitting && height + bottomExtra > available)) && current.isNotEmpty()) {
+            } else {
+                val width = (effectiveParagraphWidthUnits(paragraph, metrics) - 2.0 - block.marker.length * 0.5).coerceAtLeast(4.0)
+                var start = 0
+                var fragment = 0
+                while (start < block.text.length) {
+                    coroutineContext.ensureActive()
+                    val first = fragment == 0
+                    val top = if (first) topExtra else 0f
+                    val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
+                    val available = maxHeight - usedHeight - gapHere - top
+                    val lines = floor((available / lineHeight).toDouble()).toInt()
+                    val initialWindow = (width * lines.coerceAtLeast(1) * 8).toInt().coerceAtLeast(256)
+                    var windowEnd = safeUtf16Cut(block.text, (start.toLong() + initialWindow).coerceAtMost(block.text.length.toLong()).toInt())
+                    var remaining = block.text.substring(start, windowEnd)
+                    var spans = rebaseIrSpans(block.spans, start, windowEnd)
+                    var measured = paragraphMeasurer?.measureListItem(block, remaining, spans, first, metrics)
+                    var needed = measured?.lineCount ?: estimateWrappedLines(remaining, width)
+                    var height = measured?.let(::measuredLayoutHeightPx) ?: needed * lineHeight
+                    while (windowEnd < block.text.length && height + bottomExtra <= available) {
+                        coroutineContext.ensureActive()
+                        val size = (windowEnd - start).toLong()
+                        windowEnd = safeUtf16Cut(block.text, (start + size * 2).coerceAtMost(block.text.length.toLong()).toInt())
+                        remaining = block.text.substring(start, windowEnd)
+                        spans = rebaseIrSpans(block.spans, start, windowEnd)
+                        measured = paragraphMeasurer?.measureListItem(block, remaining, spans, first, metrics)
+                        needed = measured?.lineCount ?: estimateWrappedLines(remaining, width)
+                        height = measured?.let(::measuredLayoutHeightPx) ?: needed * lineHeight
+                    }
+                    val fitting = measured?.let { fittingLineCount(it, available) } ?: lines
+                    if ((fitting < 1 || (needed <= fitting && height + bottomExtra > available)) && current.isNotEmpty()) {
+                        flushPage()
+                        continue
+                    }
+                    val whole = windowEnd == block.text.length && needed <= fitting.coerceAtLeast(1) && height + bottomExtra <= available
+                    val takeLines = fitting.coerceAtLeast(1).coerceAtMost(needed)
+                    val proposedCut =
+                        if (whole) {
+                            remaining.length
+                        } else {
+                            measured?.getLineEnd(takeLines - 1, visibleEnd = false)?.coerceIn(1, remaining.length)
+                                ?: takePrefixForLines(remaining, takeLines, width).coerceAtLeast(1)
+                        }
+                    val rawCut = safeUtf16Cut(remaining, proposedCut)
+                    var headEnd = rawCut
+                    if (!whole) {
+                        if (headEnd > 0 && remaining[headEnd - 1] == '\n') headEnd--
+                        while (headEnd > 0 && (remaining[headEnd - 1] == ' ' || remaining[headEnd - 1] == '\t')) headEnd--
+                    }
+                    val head = remaining.substring(0, headEnd)
+                    var next = rawCut
+                    while (next < remaining.length && (remaining[next] == ' ' || remaining[next] == '\t')) next++
+                    val nextStart = start + next
+                    val last = nextStart == block.text.length
+                    val tail =
+                        block.text.substring(
+                            nextStart,
+                            (nextStart.toLong() + CONTINUATION_PREVIEW_MAX_CHARS).coerceAtMost(block.text.length.toLong()).toInt(),
+                        )
+                    var preview =
+                        if (last || (rawCut > 0 && remaining[rawCut - 1] == '\n')) {
+                            ""
+                        } else {
+                            buildParagraphContinuationPreview(remaining, head, tail)
+                        }
+                    if (measured != null && preview.isNotEmpty()) {
+                        val headLayout =
+                            paragraphMeasurer?.measureListItem(
+                                block,
+                                head,
+                                rebaseIrSpans(block.spans, start, start + head.length),
+                                first,
+                                metrics,
+                                preview,
+                                takeLines,
+                            )
+                        if (headLayout == null || headLayout.getLineEnd(headLayout.lineCount - 1, visibleEnd = false) < head.length) {
+                            preview = ""
+                        }
+                    }
+                    val piece =
+                        if (first && last) {
+                            block
+                        } else {
+                            block.copy(
+                                index = block.index * 100 + fragment,
+                                text = head,
+                                spans = rebaseIrSpans(block.spans, start, start + head.length),
+                                typography = sliceParagraphTypography(paragraph, first, last),
+                                layoutGroup =
+                                    block.layoutGroup?.let {
+                                        it.copy(isFirstInGroup = it.isFirstInGroup && first, isLastInGroup = it.isLastInGroup && last)
+                                    },
+                                isContinuation = block.isContinuation || !first,
+                                continuesOnNextPage = !last,
+                                continuationPreview = preview,
+                                maxDisplayLines = if (preview.isNotEmpty() && measured != null) takeLines else Int.MAX_VALUE,
+                            )
+                        }
+                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + start
+                    val pieceHeight =
+                        if (last) {
+                            height
+                        } else if (measured != null) {
+                            measured.getLineBottom(takeLines - 1) + layoutTailExtraPx(measured)
+                        } else {
+                            takeLines * lineHeight
+                        }
+                    usedHeight += gapHere + top + pieceHeight + if (last) bottomExtra else 0f
+                    current += piece
+                    if (last) break
                     flushPage()
-                    continue
+                    start = nextStart
+                    fragment++
                 }
-                val whole = windowEnd == block.text.length && needed <= fitting.coerceAtLeast(1) && height + bottomExtra <= available
-                val takeLines = fitting.coerceAtLeast(1).coerceAtMost(needed)
-                val proposedCut =
-                    if (whole) {
-                        remaining.length
-                    } else {
-                        measured?.getLineEnd(takeLines - 1, visibleEnd = false)?.coerceIn(1, remaining.length)
-                            ?: takePrefixForLines(remaining, takeLines, width).coerceAtLeast(1)
-                    }
-                val rawCut = safeUtf16Cut(remaining, proposedCut)
-                var headEnd = rawCut
-                if (!whole) {
-                    if (headEnd > 0 && remaining[headEnd - 1] == '\n') headEnd--
-                    while (headEnd > 0 && (remaining[headEnd - 1] == ' ' || remaining[headEnd - 1] == '\t')) headEnd--
-                }
-                val head = remaining.substring(0, headEnd)
-                var next = rawCut
-                while (next < remaining.length && (remaining[next] == ' ' || remaining[next] == '\t')) next++
-                val nextStart = start + next
-                val last = nextStart == block.text.length
-                val tail =
-                    block.text.substring(
-                        nextStart,
-                        (nextStart.toLong() + CONTINUATION_PREVIEW_MAX_CHARS).coerceAtMost(block.text.length.toLong()).toInt(),
-                    )
-                var preview =
-                    if (last || (rawCut > 0 && remaining[rawCut - 1] == '\n')) {
-                        ""
-                    } else {
-                        buildParagraphContinuationPreview(remaining, head, tail)
-                    }
-                if (measured != null && preview.isNotEmpty()) {
-                    // The transparent preview has the base style. A styled final word can wrap
-                    // differently from the original layout, so avoid clipping any visible text.
-                    val headLayout =
-                        paragraphMeasurer?.measureListItem(
-                            block,
-                            head,
-                            rebaseIrSpans(block.spans, start, start + head.length),
-                            first,
-                            metrics,
-                            preview,
-                            takeLines,
-                        )
-                    if (headLayout == null || headLayout.getLineEnd(headLayout.lineCount - 1, visibleEnd = false) < head.length) {
-                        preview = ""
-                    }
-                }
-                val piece =
-                    if (first && last) {
-                        block
-                    } else {
-                        block.copy(
-                            index = block.index * 100 + fragment,
-                            text = head,
-                            spans = rebaseIrSpans(block.spans, start, start + head.length),
-                            typography = sliceParagraphTypography(paragraph, first, last),
-                            layoutGroup =
-                                block.layoutGroup?.let {
-                                    it.copy(isFirstInGroup = it.isFirstInGroup && first, isLastInGroup = it.isLastInGroup && last)
-                                },
-                            isContinuation = block.isContinuation || !first,
-                            continuesOnNextPage = !last,
-                            continuationPreview = preview,
-                            maxDisplayLines = if (preview.isNotEmpty() && measured != null) takeLines else Int.MAX_VALUE,
-                        )
-                    }
-                if (current.isEmpty()) currentStartCharOffset = blockCharOffset + start
-                val pieceHeight =
-                    if (last) {
-                        height
-                    } else if (measured != null) {
-                        measured.getLineBottom(takeLines - 1)
-                    } else {
-                        takeLines * lineHeight
-                    }
-                usedHeight += gapHere + top + pieceHeight + if (last) bottomExtra else 0f
-                current += piece
-                if (last) break
-                flushPage()
-                start = nextStart
-                fragment++
             }
         } else if (block is TextBlock.Table && block.rows.isNotEmpty()) {
             val density = metrics.density.coerceAtLeast(1f)
+            val stickyHeaderRichRows = extractLeadingHeaderRows(block)
 
             fun estimatedRowHeight(row: List<String>): Float {
                 val width = (metrics.widthUnitsPerLine / row.size.coerceAtLeast(1) - 1.0).coerceAtLeast(4.0)
@@ -7152,18 +8211,42 @@ internal suspend fun paginateBlocksForViewport(
             var rowCursor = 0
             var sourceOffset = 0
             var subIdx = 0
+            val stickyHeaderEstHeight =
+                if (stickyHeaderRichRows.isEmpty()) {
+                    0f
+                } else {
+                    paragraphMeasurer?.measureTableHeight(block, 0, stickyHeaderRichRows.size, metrics, TableMeasureCache())
+                        ?: (2f * density + stickyHeaderRichRows.sumOf { row -> estimatedRowHeight(row.map { it.text }).toDouble() }.toFloat())
+                }
+            val allowStickyHeader = stickyHeaderRichRows.isNotEmpty() && stickyHeaderEstHeight < maxHeight * 0.5f
             while (rowCursor < block.rows.size) {
                 coroutineContext.ensureActive()
                 val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
                 val available = maxHeight - usedHeight - gapHere
                 val cache = TableMeasureCache()
+                val repeatHeaderHere =
+                    if (rowCursor > 0 && allowStickyHeader) stickyHeaderRichRows else emptyList()
 
-                fun candidateHeight(end: Int): Float {
+                fun candidateHeight(
+                    end: Int,
+                    headerRows: List<List<TextTableCell>>,
+                ): Float {
                     val rowsHeight =
-                        paragraphMeasurer?.measureTableHeight(block, rowCursor, end, metrics, cache)
-                            ?: (2f * density + (rowCursor until end).sumOf { estimatedRowHeight(block.rows[it]).toDouble() }.toFloat())
+                        paragraphMeasurer?.measureTableHeight(
+                            block = block,
+                            start = rowCursor,
+                            end = end,
+                            metrics = metrics,
+                            cache = cache,
+                            repeatedHeaderRows = headerRows,
+                        ) ?: (
+                            2f * density +
+                                headerRows.sumOf { row -> estimatedRowHeight(row.map { it.text }).toDouble() }.toFloat() +
+                                (rowCursor until end).sumOf { estimatedRowHeight(block.rows[it]).toDouble() }.toFloat()
+                        )
                     return rowsHeight + extraBlockVerticalPaddingPx(null, block.layoutGroup, metrics)
                 }
+                var activeHeaderRows = repeatHeaderHere
                 var end = rowCursor
                 var height = 2f * density
                 // Every row has at least its vertical padding. Check candidate chunks in a binary
@@ -7172,13 +8255,23 @@ internal suspend fun paginateBlocksForViewport(
                 var high = minOf(block.rows.size, rowCursor + (available / (14f * density)).toInt().coerceAtLeast(1))
                 while (low <= high) {
                     val middle = low + (high - low) / 2
-                    val candidate = candidateHeight(middle)
+                    val candidate = candidateHeight(middle, activeHeaderRows)
                     if (candidate <= available) {
                         end = middle
                         height = candidate
                         low = middle + 1
                     } else {
                         high = middle - 1
+                    }
+                }
+                if (end == rowCursor && activeHeaderRows.isNotEmpty()) {
+                    // If the repeated header prevents even 1 body row from fitting on this continuation
+                    // page, fall back cleanly to the body row alone rather than overflowing.
+                    val bodyOnlyHeight = candidateHeight(rowCursor + 1, emptyList())
+                    if (bodyOnlyHeight <= available) {
+                        activeHeaderRows = emptyList()
+                        end = rowCursor + 1
+                        height = bodyOnlyHeight
                     }
                 }
                 if (end == rowCursor && current.isNotEmpty()) {
@@ -7188,7 +8281,11 @@ internal suspend fun paginateBlocksForViewport(
                 if (end == rowCursor) {
                     // An individual row can exceed the viewport. Keep it intact and make progress.
                     end++
-                    height = candidateHeight(end)
+                    val withHeader = if (activeHeaderRows.isNotEmpty()) candidateHeight(end, activeHeaderRows) else Float.POSITIVE_INFINITY
+                    if (activeHeaderRows.isNotEmpty() && withHeader > available) {
+                        activeHeaderRows = emptyList()
+                    }
+                    height = candidateHeight(end, activeHeaderRows)
                 }
                 val chunkRows = block.rows.subList(rowCursor, end)
                 val piece =
@@ -7197,6 +8294,9 @@ internal suspend fun paginateBlocksForViewport(
                     } else {
                         sliceTableRows(block, rowCursor, end, subIdx)
                     }
+                if (activeHeaderRows.isNotEmpty()) {
+                    currentRepeatedTableHeaders[piece.index] = activeHeaderRows
+                }
                 if (current.isEmpty()) currentStartCharOffset = blockCharOffset + sourceOffset
                 usedHeight += gapHere + height
                 current += piece
@@ -7205,37 +8305,108 @@ internal suspend fun paginateBlocksForViewport(
                 subIdx++
                 if (rowCursor < block.rows.size) flushPage()
             }
-        } else if (block is TextBlock.CodeBlock && block.code.contains('\n')) {
-            val codeLines = block.code.split('\n')
-            val codeLineHeight = (metrics.lineHeightPx * 0.9f).coerceAtLeast(14f)
-            val codeOverhead = 20f
-            var lineCursor = 0
-            var sourceOffset = 0
-            var subIdx = 0
-            while (lineCursor < codeLines.size) {
-                val availHeight = maxHeight - usedHeight - (if (current.isEmpty()) 0f else metrics.paragraphGapPx)
-                val maxCodeLinesHere = floor(((availHeight - codeOverhead) / codeLineHeight).toDouble()).toInt()
-                if (maxCodeLinesHere < 1 && current.isNotEmpty()) {
-                    flushPage()
-                    continue
-                }
-                val takeLines = maxCodeLinesHere.coerceAtLeast(1).coerceAtMost(codeLines.size - lineCursor)
-                val chunkCode = codeLines.subList(lineCursor, lineCursor + takeLines).joinToString("\n")
-                val piece =
-                    if (lineCursor == 0 && takeLines == codeLines.size) {
-                        block
-                    } else {
-                        block.copy(index = block.index * 100 + subIdx, code = chunkCode)
+        } else if (block is TextBlock.CodeBlock && block.code.isNotEmpty()) {
+            val fullCodeMeasured = paragraphMeasurer?.measureCodeBlockLayout(block, metrics)
+            if (fullCodeMeasured != null && fullCodeMeasured.layout.lineCount > 0) {
+                val layout = fullCodeMeasured.layout
+                val totalLines = layout.lineCount
+                val tailExtra = fullCodeMeasured.tailExtraPx
+                val codeOverhead = fullCodeMeasured.verticalPadPx
+                val extraVertical = extraBlockVerticalPaddingPx(null, block.layoutGroup, metrics)
+                var startLine = 0
+                var subIdx = 0
+                while (startLine < totalLines) {
+                    coroutineContext.ensureActive()
+                    val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
+                    val availHeight = maxHeight - usedHeight - gapHere - codeOverhead - extraVertical
+                    val fitLines = fittingLineCountFrom(layout, startLine, availHeight, tailExtra)
+                    if (fitLines <= 0 && current.isNotEmpty()) {
+                        flushPage()
+                        continue
                     }
-                if (current.isEmpty()) currentStartCharOffset = blockCharOffset + sourceOffset
-                sourceOffset += chunkCode.length + if (lineCursor + takeLines < codeLines.size) 1 else 0
-                usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + takeLines * codeLineHeight + codeOverhead
-                current += piece
-                lineCursor += takeLines
-                subIdx += 1
-                if (lineCursor < codeLines.size) {
+                    val takeLines = fitLines.coerceAtLeast(1).coerceAtMost(totalLines - startLine)
+                    val endLineExclusive = startLine + takeLines
+                    val isFirstSlice = startLine == 0
+                    val isLastSlice = endLineExclusive >= totalLines
+                    val srcStart = safeUtf16Cut(block.code, layout.getLineStart(startLine))
+                    val srcEnd =
+                        safeUtf16Cut(block.code, layout.getLineEnd(endLineExclusive - 1, visibleEnd = false))
+                            .coerceIn(srcStart, block.code.length)
+                    val chunkCode = block.code.substring(srcStart, srcEnd)
+                    val piece =
+                        if (isFirstSlice && isLastSlice) {
+                            block
+                        } else {
+                            block.copy(index = block.index * 100 + subIdx, code = chunkCode)
+                        }
+                    val sliceHeight = computeLineRangeHeightPx(layout, startLine, endLineExclusive, tailExtra)
+                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + srcStart
+                    val topOffsetPx = if (startLine == 0) 0f else layout.getLineTop(startLine)
+                    currentBlockSlices[piece.index] =
+                        BlockLineSlice(
+                            layout = layout,
+                            startLine = startLine,
+                            endLineExclusive = endLineExclusive,
+                            displayText = fullCodeMeasured.displayText,
+                            sliceHeightPx = sliceHeight,
+                            topOffsetPx = topOffsetPx,
+                            tailExtraPx = tailExtra,
+                            hasMoreLines = !isLastSlice,
+                            sourceStartChar = srcStart,
+                            sourceEndChar = srcEnd,
+                            measuredWidthPx = fullCodeMeasured.measuredWidthPx,
+                            isCodeLayout = true,
+                        )
+                    usedHeight += gapHere + codeOverhead + sliceHeight + extraVertical
+                    current += piece
+                    startLine = endLineExclusive
+                    subIdx += 1
+                    if (!isLastSlice) {
+                        flushPage()
+                    }
+                }
+            } else if (block.code.contains('\n')) {
+                val codeLines = block.code.split('\n')
+                val codeLineHeight = (metrics.lineHeightPx * 0.9f).coerceAtLeast(14f)
+                val codeOverhead = 20f * metrics.density.coerceAtLeast(1f)
+                var lineCursor = 0
+                var sourceOffset = 0
+                var subIdx = 0
+                while (lineCursor < codeLines.size) {
+                    val availHeight = maxHeight - usedHeight - (if (current.isEmpty()) 0f else metrics.paragraphGapPx)
+                    val maxCodeLinesHere = floor(((availHeight - codeOverhead) / codeLineHeight).toDouble()).toInt()
+                    if (maxCodeLinesHere < 1 && current.isNotEmpty()) {
+                        flushPage()
+                        continue
+                    }
+                    val takeLines = maxCodeLinesHere.coerceAtLeast(1).coerceAtMost(codeLines.size - lineCursor)
+                    val chunkCode = codeLines.subList(lineCursor, lineCursor + takeLines).joinToString("\n")
+                    val piece =
+                        if (lineCursor == 0 && takeLines == codeLines.size) {
+                            block
+                        } else {
+                            block.copy(index = block.index * 100 + subIdx, code = chunkCode)
+                        }
+                    if (current.isEmpty()) currentStartCharOffset = blockCharOffset + sourceOffset
+                    sourceOffset += chunkCode.length + if (lineCursor + takeLines < codeLines.size) 1 else 0
+                    usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + takeLines * codeLineHeight + codeOverhead
+                    current += piece
+                    lineCursor += takeLines
+                    subIdx += 1
+                    if (lineCursor < codeLines.size) {
+                        flushPage()
+                    }
+                }
+            } else {
+                val blockHeight =
+                    paragraphMeasurer?.measureOtherTextBlockHeightPx(block, metrics)
+                        ?: estimateOtherBlockHeight(block, metrics)
+                if (current.isNotEmpty() && usedHeight + gap + blockHeight > maxHeight) {
                     flushPage()
                 }
+                if (current.isEmpty()) currentStartCharOffset = blockCharOffset
+                usedHeight += (if (current.isEmpty()) 0f else metrics.paragraphGapPx) + blockHeight
+                current += block
             }
         } else {
             val blockHeight =
@@ -7536,14 +8707,16 @@ private fun estimateOtherBlockHeight(
             is TextBlock.BlockQuote ->
                 estimateWrappedLines(block.text, (metrics.widthUnitsPerLine - 1.5).coerceAtLeast(6.0)) *
                     metrics.lineHeightPx
-            is TextBlock.CodeBlock -> ceil((block.code.count { it == '\n' } + 1).toDouble()).toFloat() * metrics.lineHeightPx * 0.9f + 20f
+            is TextBlock.CodeBlock ->
+                ceil((block.code.count { it == '\n' } + 1).toDouble()).toFloat() * metrics.lineHeightPx * 0.9f +
+                    20f * metrics.density.coerceAtLeast(1f)
             is TextBlock.ThematicBreak -> metrics.lineHeightPx * 0.8f
             is TextBlock.PageBreak -> 0f
             is TextBlock.Paragraph ->
                 estimateWrappedLines(block.text, effectiveParagraphWidthUnits(block, metrics)) *
                     effectiveParagraphLineHeightPx(block, metrics)
             is TextBlock.Image -> estimateImageBlockHeightPx(block, metrics)
-            is TextBlock.Table -> block.rows.size * metrics.lineHeightPx * 1.4f + 24f
+            is TextBlock.Table -> block.rows.size * metrics.lineHeightPx * 1.4f + 24f * metrics.density.coerceAtLeast(1f)
             is TextBlock.Svg -> estimateSvgBlockHeightPx(block, metrics)
             is TextBlock.Math -> if (block.display) metrics.lineHeightPx * 2.6f else metrics.lineHeightPx * 1.4f
         }
@@ -7961,6 +9134,184 @@ internal fun appendTransparentContinuation(
     }
 }
 
+private fun hasInlineMediaSpans(
+    spans: List<IrTextSpan>,
+    irMathRenderer: Any?,
+    irImageLoader: Any?,
+): Boolean =
+    spans.any {
+        (!it.mathSource.isNullOrBlank() && it.mathFormat != null && irMathRenderer != null) ||
+            (!it.inlineImagePath.isNullOrBlank() && irImageLoader != null)
+    }
+
+/**
+ * Renders an exact line range `[slice.startLine, slice.endLineExclusive)` from a pre-measured,
+ * shared [TextLayoutResult] without re-measuring text. Preserves `LineBreak.Paragraph`,
+ * `Hyphens`, and `TextAlign.Justify` identically to the full paragraph, keeps descenders
+ * unclipped, and strictly prevents lines outside the slice from bleeding through.
+ */
+@Composable
+private fun SlicedTextLayoutView(
+    slice: BlockLineSlice,
+    textColor: Color,
+    lineIndex: Int,
+    annotations: List<TextInlineAnnotation>,
+    highlightBgColor: Color,
+    activeTtsSentence: TtsSentence?,
+    ttsHighlightBgColor: Color,
+    activeTtsWordStart: Int? = null,
+    activeTtsWordEnd: Int? = null,
+    trackHitTarget: Boolean,
+    onHitTargetUpdate: ((plainText: String, layout: TextLayoutResult?, origin: Offset?, annotated: AnnotatedString, lineRange: IntRange) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val layout = slice.layout
+    val lineRange =
+        remember(slice.startLine, slice.endLineExclusive) {
+            slice.startLine until slice.endLineExclusive
+        }
+    val topY = slice.topOffsetPx
+    val lastLineIdx = (slice.endLineExclusive - 1).coerceIn(0, (layout.lineCount - 1).coerceAtLeast(0))
+    val lineBottomY = if (layout.lineCount > 0) layout.getLineBottom(lastLineIdx) else 0f
+    val clipBottomY =
+        if (slice.endLineExclusive < layout.lineCount) {
+            val nextLineTop = layout.getLineTop(slice.endLineExclusive)
+            val safeGap = (nextLineTop - lineBottomY).coerceAtLeast(0f)
+            lineBottomY + minOf(slice.tailExtraPx, safeGap)
+        } else {
+            maxOf(lineBottomY, layout.size.height.toFloat())
+        }
+    val visibleHeightPx = (clipBottomY - topY).coerceAtLeast(0f)
+    val visibleCharStart =
+        remember(layout, slice.startLine) {
+            if (layout.lineCount > 0) layout.getLineStart(slice.startLine.coerceIn(0, layout.lineCount - 1)) else 0
+        }
+    val visibleCharEndExclusive =
+        remember(layout, slice.endLineExclusive) {
+            if (layout.lineCount > 0) {
+                layout.getLineEnd((slice.endLineExclusive - 1).coerceIn(0, layout.lineCount - 1), visibleEnd = false)
+            } else {
+                0
+            }
+        }
+    val ttsRange =
+        remember(slice.displayText, lineIndex, activeTtsSentence) {
+            findTtsHighlightRange(slice.displayText, lineIndex, activeTtsSentence)
+        }
+    val ttsWordRange =
+        remember(ttsRange, activeTtsWordStart, activeTtsWordEnd) {
+            if (ttsRange != null && activeTtsWordStart != null && activeTtsWordEnd != null && activeTtsWordEnd > activeTtsWordStart) {
+                val absStart = (ttsRange.first + activeTtsWordStart).coerceIn(ttsRange.first, ttsRange.last)
+                val absEnd = (ttsRange.first + activeTtsWordEnd - 1).coerceIn(absStart, ttsRange.last)
+                absStart..absEnd
+            } else {
+                null
+            }
+        }
+    val highlightSpans =
+        remember(
+            slice.displayText,
+            annotations,
+            highlightBgColor,
+            ttsRange,
+            ttsWordRange,
+            ttsHighlightBgColor,
+            visibleCharStart,
+            visibleCharEndExclusive,
+        ) {
+            if (visibleCharEndExclusive <= visibleCharStart) {
+                emptyList()
+            } else {
+                buildBlockHighlightSpans(
+                    slice.displayText,
+                    annotations,
+                    highlightBgColor,
+                    ttsRange,
+                    ttsHighlightBgColor,
+                    ttsWordRange,
+                ).mapNotNull { span ->
+                    val s = maxOf(span.range.first, visibleCharStart)
+                    val e = minOf(span.range.last, visibleCharEndExclusive - 1)
+                    if (e >= s) span.copy(range = s..e) else null
+                }
+            }
+        }
+    val annotated = layout.layoutInput.text
+    val resolvedDrawColor =
+        if (layout.layoutInput.style.color == Color.Unspecified) textColor else Color.Unspecified
+    if (trackHitTarget && onHitTargetUpdate != null) {
+        LaunchedEffect(slice, onHitTargetUpdate) {
+            onHitTargetUpdate(slice.displayText, layout, null, annotated, lineRange)
+        }
+    }
+    Layout(
+        content = {},
+        modifier =
+            modifier
+                .drawBehind {
+                    val clipBottom = minOf(visibleHeightPx, size.height).coerceAtLeast(0f)
+                    clipRect(left = 0f, top = 0f, right = size.width, bottom = clipBottom) {
+                        translate(left = 0f, top = -topY) {
+                            if (highlightSpans.isNotEmpty()) {
+                                val padH = 5.dp.toPx()
+                                val padV = 1.5.dp.toPx()
+                                val cornerRadiusPx = 7.dp.toPx()
+                                val edgeSnapPx = 2.5.dp.toPx()
+                                val verticalJoinPx = 4.dp.toPx()
+                                for (span in highlightSpans) {
+                                    val boxes =
+                                        extractHighlightLineBoxes(
+                                            layout = layout,
+                                            range = span.range,
+                                            padH = padH,
+                                            maxWidth = size.width,
+                                        )
+                                    if (boxes.isEmpty()) continue
+                                    val path =
+                                        buildRoundedHighlightPath(
+                                            rawBoxes = boxes,
+                                            cornerRadiusPx = cornerRadiusPx,
+                                            padV = padV,
+                                            minTop = topY,
+                                            edgeSnapTolerancePx = edgeSnapPx,
+                                            verticalJoinTolerancePx = verticalJoinPx,
+                                        )
+                                    drawPath(path = path, color = span.color)
+                                }
+                            }
+                            drawText(
+                                textLayoutResult = layout,
+                                color = resolvedDrawColor,
+                            )
+                        }
+                    }
+                }.then(
+                    if (trackHitTarget && onHitTargetUpdate != null) {
+                        Modifier.onGloballyPositioned { coords ->
+                            onHitTargetUpdate(
+                                slice.displayText,
+                                layout,
+                                coords.positionInRoot() - Offset(0f, topY),
+                                annotated,
+                                lineRange,
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+    ) { _, constraints ->
+        val w =
+            if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                layout.size.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+            }
+        val h = ceil(visibleHeightPx).toInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(w, h) {}
+    }
+}
+
 @Composable
 private fun RichInlineText(
     text: String,
@@ -8213,6 +9564,7 @@ private fun hitTestLinkAtRootPoint(
             }
         }
         if (hitLine < 0) continue
+        if (target.lineRange != null && hitLine !in target.lineRange) continue
         val charOffset =
             layout
                 .getOffsetForPosition(Offset(localX, localY))
@@ -8256,6 +9608,7 @@ private class BlockMeasurementRef {
     var origin: Offset = Offset.Zero
     var plainText: String = ""
     var annotated: AnnotatedString? = null
+    var lineRange: IntRange? = null
 }
 
 private data class BlockTextHitTarget(
@@ -8264,6 +9617,7 @@ private data class BlockTextHitTarget(
     val originInRoot: Offset,
     val layoutResult: TextLayoutResult,
     val annotated: AnnotatedString? = null,
+    val lineRange: IntRange? = null,
 )
 
 private fun findTtsHighlightRange(
@@ -8413,6 +9767,7 @@ private fun hitTestSentenceAtRootPoint(
             }
         }
         if (hitLine < 0) continue
+        if (target.lineRange != null && hitLine !in target.lineRange) continue
         val charOffset =
             layout
                 .getOffsetForPosition(Offset(localX, localY))
@@ -9207,7 +10562,7 @@ internal fun estimateSvgBlockHeightPx(
 
 private const val MAX_IMAGE_HEIGHT_DP = 520f
 private const val DEFAULT_UNCONSTRAINED_IMAGE_MAX_HEIGHT_DP = 420f
-private const val BASE_FONT_SIZE_SP = 15.5f
+internal const val BASE_FONT_SIZE_SP = 15.5f
 private const val FOOTER_HEIGHT_DP = 28f
 private const val FOOTER_WITH_BAR_HEIGHT_DP = 36f
 private const val MINI_PLAYER_RESERVE_HEIGHT_DP = 64f

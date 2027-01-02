@@ -103,4 +103,29 @@ class MeasuredPagePackerTest {
         assertEquals(2, pages[1].fragments.single().lineCount)
         assertTrue(pages[0].endAnchorExclusive.isAtOrBefore(pages[1].startAnchor))
     }
+
+    @Test
+    fun tailExtraPxPreventsBottomDescenderOverflow() {
+        // 4 lines at 48px bottom = 192px; with 10px tailExtra only 3 lines fit inside 200px.
+        val lines = linesOf(count = 4, lineHeight = 48f)
+        assertEquals(4, MeasuredPagePacker.fittingLineCount(lines, startLine = 0, availableHeightPx = 200f, tailExtraPx = 0f))
+        assertEquals(3, MeasuredPagePacker.fittingLineCount(lines, startLine = 0, availableHeightPx = 200f, tailExtraPx = 10f))
+
+        val block =
+            MeasuredBlockInput(
+                chapterIndex = 0,
+                blockIndex = 0,
+                kind = MeasuredBlockKind.PROSE,
+                lines = lines,
+                orphanLines = 1,
+                widowLines = 1,
+                tailExtraPx = 10f,
+            )
+        val pages = MeasuredPagePacker.pack(listOf(block), availableHeightPx = 200f)
+        assertEquals(2, pages.size)
+        assertEquals(3, pages[0].fragments.single().lineCount)
+        assertEquals(1, pages[1].fragments.single().lineCount)
+        assertEquals(154f, pages[0].usedHeightPx, 0.01f)
+        assertEquals(58f, pages[1].usedHeightPx, 0.01f)
+    }
 }
