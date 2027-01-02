@@ -3492,12 +3492,12 @@ fun ReaderScreen(
                         )
                         TextButton(
                             onClick = { showCompatDetailsDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
                             Text(
                                 text = stringResource(UiR.string.reader_compat_details),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = chrome.mutedInk,
+                                color = chrome.inkMuted,
                             )
                         }
                         TextButton(
@@ -3505,7 +3505,7 @@ fun ReaderScreen(
                                 dismissedCompatFlags = state.unsupportedLayoutFlags
                                 callbacks.onSwitchRenderEngineMode(BookRenderEngineMode.COMPATIBILITY_WEBVIEW)
                             },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
                             Text(
                                 text = stringResource(UiR.string.reader_compat_switch),
@@ -3521,7 +3521,7 @@ fun ReaderScreen(
                             Icon(
                                 imageVector = Lucide.X,
                                 contentDescription = stringResource(UiR.string.action_close),
-                                tint = chrome.mutedInk,
+                                tint = chrome.inkMuted,
                                 modifier = Modifier.size(15.dp),
                             )
                         }
@@ -3571,14 +3571,14 @@ fun ReaderScreen(
                                     flagLabels.joinToString("\n") { "• $it" },
                                 ),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = chrome.mutedInk,
+                            color = chrome.inkMuted,
                         )
                         Row(
                             horizontalArrangement = Arrangement.End,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             TextButton(onClick = { showCompatDetailsDialog = false }) {
-                                Text(stringResource(UiR.string.action_close), color = chrome.mutedInk)
+                                Text(stringResource(UiR.string.action_close), color = chrome.inkMuted)
                             }
                             TextButton(
                                 onClick = {

@@ -751,7 +751,16 @@ fn extract_mobi_chapter_title_fast(html: &str) -> Option<String> {
                     _ => {}
                 }
             }
-            let trimmed = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+            let trimmed = plain
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&apos;", "'")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             if !trimmed.is_empty() && trimmed.len() <= 160 {
                 return Some(trimmed);
             }
