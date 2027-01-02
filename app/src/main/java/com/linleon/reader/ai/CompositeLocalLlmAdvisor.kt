@@ -1,11 +1,13 @@
 package com.linleon.reader.ai
 
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.linleon.reader.core.network.crypto.CredentialVault
 import com.linleon.reader.model.CastCharacterProfile
 import com.linleon.reader.model.CastEvidenceCandidate
@@ -68,6 +70,7 @@ class CompositeLocalLlmAdvisor(
             }.asCoroutineDispatcher()
     private var loadedEngine: Engine? = null
     private var loadedModelPath: String? = null
+    private val gpuFailedModelPaths = mutableSetOf<String>()
 
     override suspend fun availability(): LocalAiAvailability {
         val settings = settingsRepository.settings.first()
@@ -155,6 +158,7 @@ class CompositeLocalLlmAdvisor(
                                     topP = TRANSLATION_TOP_P,
                                     temperature = DIALOGUE_TEMPERATURE,
                                 ),
+                            thinkingConfig = ThinkingConfig(enableThinking = false),
                         )
                     engine.createConversation(conversationConfig).use { conversation ->
                         conversation.sendMessage(prompt).toString()
@@ -408,6 +412,7 @@ class CompositeLocalLlmAdvisor(
                                     topP = TRANSLATION_TOP_P,
                                     temperature = DIALOGUE_TEMPERATURE,
                                 ),
+                            thinkingConfig = ThinkingConfig(enableThinking = false),
                         )
                     val rawOutput =
                         engine.createConversation(conversationConfig).use { conversation ->
@@ -466,31 +471,7 @@ class CompositeLocalLlmAdvisor(
         dialogueSnippets: List<String>,
         candidates: List<CastEvidenceCandidate>,
         languageHint: String,
-    ): String =
-        buildString {
-            append("Book language: ").append(languageHint.ifBlank { "auto" }).append("\n\n")
-            if (candidates.isNotEmpty()) {
-                append("Candidate characters and context excerpts:\n")
-                for (c in candidates.take(8)) {
-                    append("- ").append(c.name).append(":\n")
-                    for (snippet in c.snippets.take(3)) {
-                        append("  ").append(snippet.take(260)).append('\n')
-                    }
-                }
-                append('\n')
-            }
-            if (dialogueSnippets.isNotEmpty()) {
-                append("Dialogue excerpts:\n")
-                for (snippet in dialogueSnippets.take(14)) {
-                    append("- ").append(snippet.take(260)).append('\n')
-                }
-                append('\n')
-            }
-            append(
-                "Output one line per recurring speaking character: " +
-                    "name|aliases_comma_or_empty|M/F/U|child/young/adult/elder/unknown|warm/bright/deep/soft/crisp/neutral|pitchBias(-0.15..0.15)",
-            )
-        }
+    ): String = Companion.buildCastProfilePrompt(dialogueSnippets, candidates, languageHint)
 
     private fun parseCastProfileOutput(raw: String): List<CastCharacterProfile> {
         val out = mutableListOf<CastCharacterProfile>()
@@ -568,6 +549,7 @@ class CompositeLocalLlmAdvisor(
                                     topP = TRANSLATION_TOP_P,
                                     temperature = DIALOGUE_TEMPERATURE,
                                 ),
+                            thinkingConfig = ThinkingConfig(enableThinking = false),
                         )
                     val rawOutput =
                         engine.createConversation(conversationConfig).use { conversation ->
@@ -721,6 +703,7 @@ class CompositeLocalLlmAdvisor(
                                     topP = TRANSLATION_TOP_P,
                                     temperature = TRANSLATION_TEMPERATURE,
                                 ),
+                            thinkingConfig = ThinkingConfig(enableThinking = false),
                         )
                     val rawOutput =
                         engine.createConversation(conversationConfig).use { conversation ->
@@ -769,14 +752,45 @@ class CompositeLocalLlmAdvisor(
             loadedEngine = null
             loadedModelPath = null
         }
-        val config =
-            EngineConfig(
-                modelPath = targetPath,
-                backend = Backend.CPU(),
-                cacheDir = modelStore.cacheDir.absolutePath,
-            )
-        val engine = Engine(config)
-        engine.initialize()
+        val cacheDirPath = modelStore.cacheDir.absolutePath
+        val engine =
+            if (targetPath !in gpuFailedModelPaths) {
+                var gpuEngine: Engine? = null
+                try {
+                    gpuEngine =
+                        Engine(
+                            EngineConfig(
+                                modelPath = targetPath,
+                                backend = Backend.GPU(),
+                                cacheDir = cacheDirPath,
+                            ),
+                        )
+                    gpuEngine.initialize()
+                    gpuEngine
+                } catch (ex: CancellationException) {
+                    runCatching { gpuEngine?.close() }
+                    throw ex
+                } catch (ex: Throwable) {
+                    runCatching { gpuEngine?.close() }
+                    gpuFailedModelPaths += targetPath
+                    Log.w(TAG, "LiteRT-LM GPU init failed for $targetPath; falling back to CPU", ex)
+                    Engine(
+                        EngineConfig(
+                            modelPath = targetPath,
+                            backend = Backend.CPU(),
+                            cacheDir = cacheDirPath,
+                        ),
+                    ).also { it.initialize() }
+                }
+            } else {
+                Engine(
+                    EngineConfig(
+                        modelPath = targetPath,
+                        backend = Backend.CPU(),
+                        cacheDir = cacheDirPath,
+                    ),
+                ).also { it.initialize() }
+            }
         loadedEngine = engine
         loadedModelPath = targetPath
         return engine
@@ -1089,6 +1103,42 @@ class CompositeLocalLlmAdvisor(
                     ?: root.optString("message", "").trim().takeIf { it.isNotEmpty() }
             }.getOrNull()
 
+        internal fun buildCastProfilePrompt(
+            dialogueSnippets: List<String>,
+            candidates: List<CastEvidenceCandidate>,
+            languageHint: String,
+        ): String =
+            buildString {
+                append("Book language: ").append(languageHint.ifBlank { "auto" }).append("\n\n")
+                if (candidates.isNotEmpty()) {
+                    append("Candidate characters and context excerpts:\n")
+                    for (c in candidates.take(MAX_CAST_CANDIDATES_IN_PROMPT)) {
+                        append("- ").append(c.name).append(":\n")
+                        for (snippet in c.snippets.take(MAX_SNIPPETS_PER_CANDIDATE)) {
+                            append("  ").append(snippet.take(MAX_CAST_SNIPPET_CHARS)).append('\n')
+                        }
+                    }
+                    append('\n')
+                }
+                if (dialogueSnippets.isNotEmpty() && candidates.size < MIN_CANDIDATES_TO_SKIP_RAW_DIALOGUE) {
+                    append("Dialogue excerpts:\n")
+                    for (snippet in dialogueSnippets.take(MAX_FALLBACK_DIALOGUE_SNIPPETS)) {
+                        append("- ").append(snippet.take(MAX_CAST_SNIPPET_CHARS)).append('\n')
+                    }
+                    append('\n')
+                }
+                append(
+                    "Output one line per recurring speaking character: " +
+                        "name|aliases_comma_or_empty|M/F/U|child/young/adult/elder/unknown|warm/bright/deep/soft/crisp/neutral|pitchBias(-0.15..0.15)",
+                )
+            }
+
+        private const val TAG = "CompositeLocalLlmAdvisor"
+        private const val MAX_CAST_CANDIDATES_IN_PROMPT = 6
+        private const val MAX_SNIPPETS_PER_CANDIDATE = 2
+        private const val MAX_CAST_SNIPPET_CHARS = 200
+        private const val MIN_CANDIDATES_TO_SKIP_RAW_DIALOGUE = 3
+        private const val MAX_FALLBACK_DIALOGUE_SNIPPETS = 8
         private const val TRANSLATION_TOP_K = 20
         private const val TRANSLATION_TOP_P = 0.9
         private const val TRANSLATION_TEMPERATURE = 0.2

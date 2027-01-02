@@ -32,8 +32,78 @@ data class HarvestedBookCastEvidence(
 object BookCastHarvester {
     private val cjkSpeechMarkerRegex =
         Regex(
-            "([\\p{IsHan}]{2,3})(?:冷笑|微笑|轻声|低声|大声|沉声|笑着|怒|淡然|连忙|急忙|开口)?" +
-                "(?:说道|问道|笑道|喊道|回道|答道|叹道|喝道|叫道|道[：:])",
+            "([\\p{IsHan}]{2,4}?(?:·[\\p{IsHan}]{1,4}?)?)" +
+                "(?:冷笑|微笑|轻声|低声|大声|沉声|笑着|怒|淡然|连忙|急忙|开口|皱眉|点头|摇头|叹气|惊呼|喃喃|冷冷|淡淡|缓缓|轻轻|小声|高声|柔声|厉声|微微|略微)?" +
+                "(?:着)?" +
+                "(?:说道|问道|笑道|喊道|回道|答道|叹道|喝道|叫道|怒道|冷道|轻道|低道|沉道|奇道|惊道|应道|嘱咐道|解释道|补充道|打断道|提醒道|追问道|反问道|嘀咕道|喃喃道|开口道|(?:说|问|答|喊|叫|道)[：:，,])",
+        )
+    private val cjkColonBeforeQuoteRegex =
+        Regex(
+            "(?:^|[，。！？；\\s])([\\p{IsHan}]{2,4}(?:·[\\p{IsHan}]{1,4})?)(?<![道说问答喊叫])[：:]\\s*[“「『\"]",
+        )
+    private val cjkAfterQuoteVerbRegex =
+        Regex(
+            "[”」』\"][，,。！？]?\\s*([\\p{IsHan}]{2,4}?(?:·[\\p{IsHan}]{1,4}?)?)" +
+                "(?:冷笑|微笑|轻声|低声|大声|沉声|笑着|怒|淡然|连忙|急忙|开口|皱眉|点头|摇头|叹气|惊呼|喃喃|冷冷|淡淡|缓缓|轻轻|小声|高声|柔声|厉声)?" +
+                "(?:着)?" +
+                "(?:说道|问道|笑道|喊道|回道|答道|叹道|喝道|叫道|说|问|答|喊|叫|道|笑了笑|点点头|摇摇头|叹了口气)",
+        )
+    private val cjkTrailingActionSuffixes =
+        listOf(
+            "微笑",
+            "冷笑",
+            "轻声",
+            "低声",
+            "大声",
+            "沉声",
+            "笑着",
+            "点头",
+            "摇头",
+            "皱眉",
+            "叹气",
+            "开口",
+            "连忙",
+            "急忙",
+            "淡然",
+            "冷冷",
+            "淡淡",
+            "缓缓",
+            "轻轻",
+            "小声",
+            "高声",
+            "柔声",
+            "厉声",
+        )
+    private val cjkBoundaryParticles =
+        setOf(
+            '的',
+            '了',
+            '着',
+            '过',
+            '在',
+            '把',
+            '被',
+            '给',
+            '向',
+            '对',
+            '和',
+            '与',
+            '跟',
+            '就',
+            '却',
+            '也',
+            '都',
+            '又',
+            '再',
+            '才',
+            '只',
+            '很',
+            '太',
+            '更',
+            '最',
+            '不',
+            '没',
+            '别',
         )
     private val latinSpeechAfterQuoteRegex =
         Regex(
@@ -152,6 +222,66 @@ object BookCastHarvester {
             "片刻",
             "随后",
             "接着",
+            "声音",
+            "话音",
+            "语气",
+            "神色",
+            "脸色",
+            "眉头",
+            "眼神",
+            "目光",
+            "心中",
+            "心里",
+            "脑海",
+            "耳边",
+            "身后",
+            "面前",
+            "眼前",
+            "旁边",
+            "对面",
+            "里面",
+            "外面",
+            "上面",
+            "下面",
+            "其实",
+            "果然",
+            "居然",
+            "竟然",
+            "难道",
+            "或许",
+            "也许",
+            "大概",
+            "可能",
+            "应该",
+            "必须",
+            "一定",
+            "确实",
+            "的确",
+            "实在",
+            "真的",
+            "本来",
+            "原本",
+            "终于",
+            "连忙",
+            "急忙",
+            "赶紧",
+            "立刻",
+            "马上",
+            "顿时",
+            "瞬间",
+            "缓缓",
+            "慢慢",
+            "轻轻",
+            "悄悄",
+            "默默",
+            "淡淡",
+            "冷冷",
+            "一旁",
+            "这人",
+            "对方",
+            "两人",
+            "二人",
+            "三人",
         )
 
     private val descriptorCuesEn =
@@ -336,6 +466,100 @@ object BookCastHarvester {
     }
 
     /**
+     * Builds instant heuristic cast profiles from harvested evidence so multi-voice dialogue can
+     * start immediately before async on-device AI cast refinement completes.
+     */
+    fun inferProvisionalCastProfiles(
+        evidence: HarvestedBookCastEvidence,
+        maxCharacters: Int = 6,
+    ): List<CastCharacterProfile> {
+        if (evidence.candidates.isEmpty()) return emptyList()
+        val lang = evidence.languageHint
+        return evidence.candidates.take(maxCharacters).map { candidate ->
+            val combined = candidate.snippets.joinToString(" ")
+            val (gender, ageGroup) = inferGenderAndAgeHeuristically(combined, lang)
+            CastCharacterProfile(
+                canonicalName = candidate.name,
+                gender = gender,
+                ageGroup = ageGroup,
+                timbre = DialogueVoiceTimbre.NEUTRAL,
+                pitchBias = 0f,
+            )
+        }
+    }
+
+    private fun inferGenderAndAgeHeuristically(
+        text: String,
+        lang: String,
+    ): Pair<DialogueGender, DialogueAgeGroup> {
+        if (text.isBlank()) return DialogueGender.UNKNOWN to DialogueAgeGroup.UNKNOWN
+        return when (lang) {
+            "zh" -> {
+                val femaleCues = listOf("她", "姑娘", "少女", "女子", "小姐", "夫人", "阿姨", "奶奶", "婆婆", "母亲", "妈妈", "姐姐", "妹妹", "师姐", "师妹", "公主", "皇后")
+                val maleCues =
+                    listOf("他", "少年", "男子", "先生", "老爷", "大叔", "爷爷", "老者", "父亲", "爸爸", "哥哥", "弟弟", "师兄", "师弟", "公子", "王子", "皇帝", "将军")
+                val femaleHits = femaleCues.sumOf { countOccurrences(text, it) }
+                val maleHits = maleCues.sumOf { countOccurrences(text, it) }
+                val gender =
+                    when {
+                        femaleHits > 0 && (maleHits == 0 || femaleHits >= maleHits * 2) -> DialogueGender.FEMALE
+                        maleHits > 0 && (femaleHits == 0 || maleHits >= femaleHits * 2) -> DialogueGender.MALE
+                        else -> DialogueGender.UNKNOWN
+                    }
+                val age =
+                    when {
+                        listOf("孩童", "小孩", "孩子", "稚嫩", "幼童").any { text.contains(it) } -> DialogueAgeGroup.CHILD
+                        listOf("老人", "老者", "苍老", "爷爷", "奶奶", "婆婆", "老爷", "前辈").any { text.contains(it) } -> DialogueAgeGroup.ELDER
+                        listOf("少年", "少女", "青年", "年轻").any { text.contains(it) } -> DialogueAgeGroup.YOUNG
+                        listOf("中年", "成年").any { text.contains(it) } -> DialogueAgeGroup.ADULT
+                        else -> DialogueAgeGroup.UNKNOWN
+                    }
+                gender to age
+            }
+            else -> {
+                val lower = text.lowercase(Locale.ROOT)
+                val femaleHits =
+                    Regex("\\b(?:she|her|hers|girl|woman|lady|mother|sister|princess|queen|aunt|grandmother)\\b")
+                        .findAll(lower)
+                        .count()
+                val maleHits =
+                    Regex("\\b(?:he|him|his|boy|man|gentleman|father|brother|prince|king|uncle|grandfather)\\b")
+                        .findAll(lower)
+                        .count()
+                val gender =
+                    when {
+                        femaleHits > 0 && (maleHits == 0 || femaleHits >= maleHits * 2) -> DialogueGender.FEMALE
+                        maleHits > 0 && (femaleHits == 0 || maleHits >= femaleHits * 2) -> DialogueGender.MALE
+                        else -> DialogueGender.UNKNOWN
+                    }
+                val age =
+                    when {
+                        Regex("\\b(?:child|kid|toddler|little boy|little girl)\\b").containsMatchIn(lower) -> DialogueAgeGroup.CHILD
+                        Regex(
+                            "\\b(?:elder|elderly|old man|old woman|grandfather|grandmother)\\b",
+                        ).containsMatchIn(lower) -> DialogueAgeGroup.ELDER
+                        Regex("\\b(?:young|teen|teenager|boy|girl|youth)\\b").containsMatchIn(lower) -> DialogueAgeGroup.YOUNG
+                        else -> DialogueAgeGroup.UNKNOWN
+                    }
+                gender to age
+            }
+        }
+    }
+
+    private fun countOccurrences(
+        text: String,
+        sub: String,
+    ): Int {
+        var count = 0
+        var idx = text.indexOf(sub)
+        while (idx >= 0) {
+            count++
+            idx = text.indexOf(sub, idx + sub.length)
+        }
+        return count
+    }
+
+    /**
      * Deterministically matches AI-inferred [profiles] to the best distinct installed [availableVoices]
      * using curated gender, locale, and timbre metadata, plus subtle pitch bias when voices overlap.
      */
@@ -377,9 +601,16 @@ object BookCastHarvester {
                 } else {
                     profile.gender
                 }
+            val genderUpgraded =
+                existing != null &&
+                    existing.gender == DialogueGender.UNKNOWN &&
+                    effectiveGender != DialogueGender.UNKNOWN
             val slot =
-                existing?.slot
-                    ?: DialogueSegmenter.assignSlotForSpeaker(canonical, effectiveGender, workingCast)
+                if (existing == null || genderUpgraded) {
+                    DialogueSegmenter.assignSlotForSpeaker(canonical, effectiveGender, workingCast - key)
+                } else {
+                    existing.slot
+                }
             val targetVoiceGender =
                 when (effectiveGender) {
                     DialogueGender.MALE -> TtsVoiceGender.MALE
@@ -387,12 +618,18 @@ object BookCastHarvester {
                     DialogueGender.UNKNOWN -> TtsVoiceGender.UNKNOWN
                 }
 
-            val existingVoiceValid =
-                existing?.assignedVoiceId?.takeIf { id -> availableVoices.any { it.id == id } }
+            val existingVoice =
+                existing?.assignedVoiceId?.let { id -> availableVoices.firstOrNull { it.id == id } }
+            val keepExistingVoice =
+                existingVoice != null &&
+                    (!genderUpgraded || existingVoice.gender == targetVoiceGender)
             val chosenVoice =
-                if (existingVoiceValid != null) {
-                    availableVoices.firstOrNull { it.id == existingVoiceValid }
+                if (keepExistingVoice) {
+                    existingVoice
                 } else {
+                    if (genderUpgraded && existingVoice != null) {
+                        usedVoiceIds.remove(existingVoice.id)
+                    }
                     pickBestVoice(
                         pool = pool,
                         targetGender = targetVoiceGender,
@@ -484,6 +721,9 @@ object BookCastHarvester {
             if (voice.id !in usedVoiceIds) {
                 score += 40
             }
+            if ("core" in voice.traits) {
+                score += 12
+            }
             score += voice.traits.count { it in desiredTraits } * 15
             score
         }
@@ -574,10 +814,12 @@ object BookCastHarvester {
     ): List<String> =
         when (lang) {
             "zh" ->
-                cjkSpeechMarkerRegex
-                    .findAll(text)
-                    .map { it.groupValues[1].trim() }
-                    .filter { it.length in 2..3 && it !in cjkStopWords }
+                (
+                    cjkSpeechMarkerRegex.findAll(text) +
+                        cjkColonBeforeQuoteRegex.findAll(text) +
+                        cjkAfterQuoteVerbRegex.findAll(text)
+                ).mapNotNull { cleanCjkCandidateName(it.groupValues[1]) }
+                    .distinct()
                     .toList()
             "ja" ->
                 jaSpeakerRegex
@@ -593,6 +835,22 @@ object BookCastHarvester {
                         name.length in 2..24 && lower !in latinStopWords
                     }.toList()
         }
+
+    private fun cleanCjkCandidateName(raw: String): String? {
+        var name = raw.trim()
+        if (name.isEmpty()) return null
+        if (!name.contains('·') && name.length == 4) {
+            val suffix = cjkTrailingActionSuffixes.firstOrNull { name.endsWith(it) }
+            if (suffix != null) {
+                name = name.removeSuffix(suffix)
+            }
+        }
+        val validLength = if (name.contains('·')) name.length in 3..9 else name.length in 2..4
+        if (!validLength) return null
+        if (name.first() in cjkBoundaryParticles || name.last() in cjkBoundaryParticles) return null
+        if (name in cjkStopWords) return null
+        return name
+    }
 
     private fun startsWithDialogueDash(text: String): Boolean {
         val trimmed = text.trimStart()

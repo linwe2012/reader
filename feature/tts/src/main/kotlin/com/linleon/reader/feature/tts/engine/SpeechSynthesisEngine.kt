@@ -1229,8 +1229,155 @@ open class OfflineVoicePackManager(
 
         private val KOKORO_V1_1_SPEAKER_CODES = buildKokoroV11SpeakerCodes()
 
+        private data class KokoroAcousticProfile(
+            val f0Hz: Int,
+            val age: String,
+            val timbre: String,
+            val coreCast: Boolean,
+        )
+
+        /**
+         * Offline acoustic measurements (median F0 pitch, spectral centroid/warmth timbre,
+         * and farthest-point high-contrast core cast) profiled across all 103 Kokoro-82M v1.1 voices.
+         */
+        private val KOKORO_V1_1_ACOUSTIC_PROFILES: Map<String, KokoroAcousticProfile> =
+            mapOf(
+                "af_maple" to KokoroAcousticProfile(f0Hz = 199, age = "young", timbre = "bright", coreCast = true),
+                "af_sol" to KokoroAcousticProfile(f0Hz = 175, age = "adult", timbre = "crisp", coreCast = true),
+                "bf_vale" to KokoroAcousticProfile(f0Hz = 156, age = "adult", timbre = "soft", coreCast = true),
+                "zf_001" to KokoroAcousticProfile(f0Hz = 266, age = "young", timbre = "soft", coreCast = false),
+                "zf_002" to KokoroAcousticProfile(f0Hz = 223, age = "adult", timbre = "soft", coreCast = false),
+                "zf_003" to KokoroAcousticProfile(f0Hz = 227, age = "adult", timbre = "soft", coreCast = false),
+                "zf_004" to KokoroAcousticProfile(f0Hz = 228, age = "adult", timbre = "soft", coreCast = false),
+                "zf_005" to KokoroAcousticProfile(f0Hz = 227, age = "adult", timbre = "warm", coreCast = false),
+                "zf_006" to KokoroAcousticProfile(f0Hz = 206, age = "adult", timbre = "warm", coreCast = false),
+                "zf_007" to KokoroAcousticProfile(f0Hz = 210, age = "adult", timbre = "warm", coreCast = false),
+                "zf_008" to KokoroAcousticProfile(f0Hz = 217, age = "adult", timbre = "soft", coreCast = false),
+                "zf_017" to KokoroAcousticProfile(f0Hz = 302, age = "young", timbre = "crisp", coreCast = true),
+                "zf_018" to KokoroAcousticProfile(f0Hz = 242, age = "adult", timbre = "crisp", coreCast = false),
+                "zf_019" to KokoroAcousticProfile(f0Hz = 179, age = "adult", timbre = "soft", coreCast = false),
+                "zf_021" to KokoroAcousticProfile(f0Hz = 254, age = "adult", timbre = "warm", coreCast = false),
+                "zf_022" to KokoroAcousticProfile(f0Hz = 198, age = "adult", timbre = "warm", coreCast = false),
+                "zf_023" to KokoroAcousticProfile(f0Hz = 224, age = "adult", timbre = "soft", coreCast = false),
+                "zf_024" to KokoroAcousticProfile(f0Hz = 223, age = "adult", timbre = "crisp", coreCast = true),
+                "zf_026" to KokoroAcousticProfile(f0Hz = 234, age = "adult", timbre = "soft", coreCast = false),
+                "zf_027" to KokoroAcousticProfile(f0Hz = 228, age = "adult", timbre = "warm", coreCast = false),
+                "zf_028" to KokoroAcousticProfile(f0Hz = 251, age = "adult", timbre = "warm", coreCast = false),
+                "zf_032" to KokoroAcousticProfile(f0Hz = 227, age = "adult", timbre = "soft", coreCast = false),
+                "zf_036" to KokoroAcousticProfile(f0Hz = 210, age = "adult", timbre = "soft", coreCast = false),
+                "zf_038" to KokoroAcousticProfile(f0Hz = 307, age = "young", timbre = "bright", coreCast = false),
+                "zf_039" to KokoroAcousticProfile(f0Hz = 221, age = "adult", timbre = "crisp", coreCast = false),
+                "zf_040" to KokoroAcousticProfile(f0Hz = 210, age = "adult", timbre = "soft", coreCast = false),
+                "zf_042" to KokoroAcousticProfile(f0Hz = 260, age = "adult", timbre = "crisp", coreCast = false),
+                "zf_043" to KokoroAcousticProfile(f0Hz = 268, age = "young", timbre = "bright", coreCast = false),
+                "zf_044" to KokoroAcousticProfile(f0Hz = 233, age = "adult", timbre = "crisp", coreCast = false),
+                "zf_046" to KokoroAcousticProfile(f0Hz = 172, age = "adult", timbre = "crisp", coreCast = true),
+                "zf_047" to KokoroAcousticProfile(f0Hz = 217, age = "adult", timbre = "warm", coreCast = false),
+                "zf_048" to KokoroAcousticProfile(f0Hz = 233, age = "adult", timbre = "warm", coreCast = false),
+                "zf_049" to KokoroAcousticProfile(f0Hz = 240, age = "adult", timbre = "bright", coreCast = false),
+                "zf_051" to KokoroAcousticProfile(f0Hz = 203, age = "adult", timbre = "soft", coreCast = false),
+                "zf_059" to KokoroAcousticProfile(f0Hz = 222, age = "adult", timbre = "crisp", coreCast = false),
+                "zf_060" to KokoroAcousticProfile(f0Hz = 260, age = "adult", timbre = "bright", coreCast = false),
+                "zf_067" to KokoroAcousticProfile(f0Hz = 268, age = "young", timbre = "bright", coreCast = true),
+                "zf_070" to KokoroAcousticProfile(f0Hz = 265, age = "adult", timbre = "crisp", coreCast = false),
+                "zf_071" to KokoroAcousticProfile(f0Hz = 251, age = "adult", timbre = "warm", coreCast = false),
+                "zf_072" to KokoroAcousticProfile(f0Hz = 301, age = "young", timbre = "bright", coreCast = false),
+                "zf_073" to KokoroAcousticProfile(f0Hz = 316, age = "young", timbre = "crisp", coreCast = true),
+                "zf_074" to KokoroAcousticProfile(f0Hz = 326, age = "young", timbre = "bright", coreCast = false),
+                "zf_075" to KokoroAcousticProfile(f0Hz = 249, age = "adult", timbre = "bright", coreCast = false),
+                "zf_076" to KokoroAcousticProfile(f0Hz = 292, age = "young", timbre = "bright", coreCast = false),
+                "zf_077" to KokoroAcousticProfile(f0Hz = 281, age = "young", timbre = "bright", coreCast = false),
+                "zf_078" to KokoroAcousticProfile(f0Hz = 225, age = "adult", timbre = "warm", coreCast = false),
+                "zf_079" to KokoroAcousticProfile(f0Hz = 142, age = "adult", timbre = "crisp", coreCast = true),
+                "zf_083" to KokoroAcousticProfile(f0Hz = 242, age = "adult", timbre = "bright", coreCast = false),
+                "zf_084" to KokoroAcousticProfile(f0Hz = 278, age = "young", timbre = "crisp", coreCast = false),
+                "zf_085" to KokoroAcousticProfile(f0Hz = 280, age = "young", timbre = "crisp", coreCast = false),
+                "zf_086" to KokoroAcousticProfile(f0Hz = 238, age = "adult", timbre = "bright", coreCast = true),
+                "zf_087" to KokoroAcousticProfile(f0Hz = 240, age = "adult", timbre = "bright", coreCast = true),
+                "zf_088" to KokoroAcousticProfile(f0Hz = 252, age = "adult", timbre = "warm", coreCast = false),
+                "zf_090" to KokoroAcousticProfile(f0Hz = 233, age = "adult", timbre = "crisp", coreCast = false),
+                "zf_092" to KokoroAcousticProfile(f0Hz = 293, age = "young", timbre = "bright", coreCast = false),
+                "zf_093" to KokoroAcousticProfile(f0Hz = 270, age = "young", timbre = "warm", coreCast = false),
+                "zf_094" to KokoroAcousticProfile(f0Hz = 202, age = "adult", timbre = "soft", coreCast = true),
+                "zf_099" to KokoroAcousticProfile(f0Hz = 189, age = "adult", timbre = "soft", coreCast = true),
+                "zm_009" to KokoroAcousticProfile(f0Hz = 121, age = "adult", timbre = "crisp", coreCast = true),
+                "zm_010" to KokoroAcousticProfile(f0Hz = 131, age = "adult", timbre = "warm", coreCast = false),
+                "zm_011" to KokoroAcousticProfile(f0Hz = 115, age = "elder", timbre = "deep", coreCast = true),
+                "zm_012" to KokoroAcousticProfile(f0Hz = 143, age = "adult", timbre = "crisp", coreCast = false),
+                "zm_013" to KokoroAcousticProfile(f0Hz = 126, age = "adult", timbre = "warm", coreCast = false),
+                "zm_014" to KokoroAcousticProfile(f0Hz = 109, age = "elder", timbre = "deep", coreCast = false),
+                "zm_015" to KokoroAcousticProfile(f0Hz = 126, age = "adult", timbre = "deep", coreCast = false),
+                "zm_016" to KokoroAcousticProfile(f0Hz = 163, age = "young", timbre = "warm", coreCast = true),
+                "zm_020" to KokoroAcousticProfile(f0Hz = 205, age = "young", timbre = "crisp", coreCast = true),
+                "zm_025" to KokoroAcousticProfile(f0Hz = 119, age = "elder", timbre = "deep", coreCast = false),
+                "zm_029" to KokoroAcousticProfile(f0Hz = 103, age = "elder", timbre = "deep", coreCast = false),
+                "zm_030" to KokoroAcousticProfile(f0Hz = 130, age = "adult", timbre = "crisp", coreCast = false),
+                "zm_031" to KokoroAcousticProfile(f0Hz = 124, age = "adult", timbre = "deep", coreCast = false),
+                "zm_033" to KokoroAcousticProfile(f0Hz = 109, age = "elder", timbre = "deep", coreCast = true),
+                "zm_034" to KokoroAcousticProfile(f0Hz = 110, age = "elder", timbre = "deep", coreCast = false),
+                "zm_035" to KokoroAcousticProfile(f0Hz = 138, age = "adult", timbre = "warm", coreCast = false),
+                "zm_037" to KokoroAcousticProfile(f0Hz = 132, age = "adult", timbre = "warm", coreCast = false),
+                "zm_041" to KokoroAcousticProfile(f0Hz = 200, age = "young", timbre = "crisp", coreCast = true),
+                "zm_045" to KokoroAcousticProfile(f0Hz = 154, age = "young", timbre = "crisp", coreCast = false),
+                "zm_050" to KokoroAcousticProfile(f0Hz = 151, age = "young", timbre = "bright", coreCast = false),
+                "zm_052" to KokoroAcousticProfile(f0Hz = 155, age = "young", timbre = "warm", coreCast = false),
+                "zm_053" to KokoroAcousticProfile(f0Hz = 133, age = "adult", timbre = "crisp", coreCast = false),
+                "zm_054" to KokoroAcousticProfile(f0Hz = 153, age = "young", timbre = "bright", coreCast = false),
+                "zm_055" to KokoroAcousticProfile(f0Hz = 121, age = "adult", timbre = "deep", coreCast = false),
+                "zm_056" to KokoroAcousticProfile(f0Hz = 150, age = "adult", timbre = "bright", coreCast = false),
+                "zm_057" to KokoroAcousticProfile(f0Hz = 139, age = "adult", timbre = "crisp", coreCast = true),
+                "zm_058" to KokoroAcousticProfile(f0Hz = 141, age = "adult", timbre = "bright", coreCast = false),
+                "zm_061" to KokoroAcousticProfile(f0Hz = 171, age = "young", timbre = "warm", coreCast = false),
+                "zm_062" to KokoroAcousticProfile(f0Hz = 146, age = "adult", timbre = "crisp", coreCast = false),
+                "zm_063" to KokoroAcousticProfile(f0Hz = 164, age = "young", timbre = "warm", coreCast = false),
+                "zm_064" to KokoroAcousticProfile(f0Hz = 124, age = "adult", timbre = "crisp", coreCast = false),
+                "zm_065" to KokoroAcousticProfile(f0Hz = 168, age = "young", timbre = "bright", coreCast = true),
+                "zm_066" to KokoroAcousticProfile(f0Hz = 133, age = "adult", timbre = "warm", coreCast = false),
+                "zm_068" to KokoroAcousticProfile(f0Hz = 147, age = "adult", timbre = "crisp", coreCast = false),
+                "zm_069" to KokoroAcousticProfile(f0Hz = 147, age = "adult", timbre = "bright", coreCast = false),
+                "zm_080" to KokoroAcousticProfile(f0Hz = 127, age = "adult", timbre = "warm", coreCast = true),
+                "zm_081" to KokoroAcousticProfile(f0Hz = 138, age = "adult", timbre = "crisp", coreCast = true),
+                "zm_082" to KokoroAcousticProfile(f0Hz = 139, age = "adult", timbre = "warm", coreCast = false),
+                "zm_089" to KokoroAcousticProfile(f0Hz = 144, age = "adult", timbre = "bright", coreCast = false),
+                "zm_091" to KokoroAcousticProfile(f0Hz = 140, age = "adult", timbre = "bright", coreCast = false),
+                "zm_095" to KokoroAcousticProfile(f0Hz = 160, age = "young", timbre = "warm", coreCast = false),
+                "zm_096" to KokoroAcousticProfile(f0Hz = 164, age = "young", timbre = "warm", coreCast = false),
+                "zm_097" to KokoroAcousticProfile(f0Hz = 126, age = "adult", timbre = "deep", coreCast = false),
+                "zm_098" to KokoroAcousticProfile(f0Hz = 108, age = "elder", timbre = "deep", coreCast = false),
+                "zm_100" to KokoroAcousticProfile(f0Hz = 141, age = "adult", timbre = "warm", coreCast = false),
+            )
+
+        private fun describeKokoroProfile(
+            profile: KokoroAcousticProfile,
+            languageLabel: String,
+        ): String {
+            val timbreWord =
+                when (profile.timbre) {
+                    "deep" -> "Deep"
+                    "bright" -> "Bright"
+                    "soft" -> "Soft"
+                    "crisp" -> "Crisp"
+                    else -> "Warm"
+                }
+            val ageWord =
+                when (profile.age) {
+                    "young" -> "youthful"
+                    "elder" -> "mature"
+                    else -> "steady"
+                }
+            return "$timbreWord, $ageWord $languageLabel (~${profile.f0Hz} Hz)"
+        }
+
+        private fun traitsForKokoroProfile(profile: KokoroAcousticProfile): Set<String> =
+            buildSet {
+                add(profile.age)
+                add(profile.timbre)
+                if (profile.coreCast) add("core")
+            }
+
         val KOKORO_V1_1_SPEAKERS: List<OfflineVoiceSpeaker> =
             KOKORO_V1_1_SPEAKER_CODES.mapIndexed { sid, code ->
+                val measured = KOKORO_V1_1_ACOUSTIC_PROFILES[code]
                 val (label, locale, gender, description, traits) =
                     when {
                         code == "af_maple" ->
@@ -1238,59 +1385,51 @@ open class OfflineVoicePackManager(
                                 label = "Kokoro · Maple (US Female)", // i18n-ignore
                                 locale = "en-US",
                                 gender = TtsVoiceGender.FEMALE,
-                                description = "Warm, expressive US English female narrator",
-                                traits = setOf("warm", "adult"),
+                                description =
+                                    measured?.let { describeKokoroProfile(it, "US English female voice") }
+                                        ?: "Warm, expressive US English female narrator",
+                                traits = measured?.let(::traitsForKokoroProfile) ?: setOf("bright", "young", "core"),
                             )
                         code == "af_sol" ->
                             VoiceSpec(
                                 label = "Kokoro · Sol (US Female)", // i18n-ignore
                                 locale = "en-US",
                                 gender = TtsVoiceGender.FEMALE,
-                                description = "Bright, clear US English female voice",
-                                traits = setOf("bright", "crisp", "young"),
+                                description =
+                                    measured?.let { describeKokoroProfile(it, "US English female voice") }
+                                        ?: "Bright, clear US English female voice",
+                                traits = measured?.let(::traitsForKokoroProfile) ?: setOf("crisp", "adult", "core"),
                             )
                         code == "bf_vale" ->
                             VoiceSpec(
                                 label = "Kokoro · Vale (UK Female)", // i18n-ignore
                                 locale = "en-GB",
                                 gender = TtsVoiceGender.FEMALE,
-                                description = "Calm, refined British English female voice",
-                                traits = setOf("calm", "soft", "adult"),
+                                description =
+                                    measured?.let { describeKokoroProfile(it, "UK English female voice") }
+                                        ?: "Calm, refined British English female voice",
+                                traits = measured?.let(::traitsForKokoroProfile) ?: setOf("soft", "adult", "core"),
                             )
-                        code.startsWith("zf_") -> {
-                            val num = code.removePrefix("zf_").toIntOrNull() ?: sid
-                            val (styleDesc, styleTraits) =
-                                when (num % 4) {
-                                    0 -> "Warm, steady Mandarin female voice" to setOf("warm", "adult")
-                                    1 -> "Bright, youthful Mandarin female voice" to setOf("bright", "young")
-                                    2 -> "Soft, gentle Mandarin female voice" to setOf("soft", "adult")
-                                    else -> "Crisp, clear Mandarin female voice" to setOf("crisp", "young")
-                                }
+                        code.startsWith("zf_") ->
                             VoiceSpec(
                                 label = "Kokoro · Chinese Female ${code.removePrefix("zf_")} ($code)", // i18n-ignore
                                 locale = "zh-CN",
                                 gender = TtsVoiceGender.FEMALE,
-                                description = styleDesc,
-                                traits = styleTraits,
+                                description =
+                                    measured?.let { describeKokoroProfile(it, "Mandarin female voice") }
+                                        ?: "Mandarin female voice",
+                                traits = measured?.let(::traitsForKokoroProfile) ?: setOf("warm", "adult"),
                             )
-                        }
-                        code.startsWith("zm_") -> {
-                            val num = code.removePrefix("zm_").toIntOrNull() ?: sid
-                            val (styleDesc, styleTraits) =
-                                when (num % 4) {
-                                    0 -> "Deep, grounded Mandarin male voice" to setOf("deep", "adult")
-                                    1 -> "Clear, youthful Mandarin male voice" to setOf("crisp", "young")
-                                    2 -> "Warm, measured Mandarin male voice" to setOf("warm", "elder")
-                                    else -> "Calm, resonant Mandarin male voice" to setOf("deep", "elder")
-                                }
+                        code.startsWith("zm_") ->
                             VoiceSpec(
                                 label = "Kokoro · Chinese Male ${code.removePrefix("zm_")} ($code)", // i18n-ignore
                                 locale = "zh-CN",
                                 gender = TtsVoiceGender.MALE,
-                                description = styleDesc,
-                                traits = styleTraits,
+                                description =
+                                    measured?.let { describeKokoroProfile(it, "Mandarin male voice") }
+                                        ?: "Mandarin male voice",
+                                traits = measured?.let(::traitsForKokoroProfile) ?: setOf("deep", "adult"),
                             )
-                        }
                         else ->
                             VoiceSpec(
                                 label = "Kokoro · $code", // i18n-ignore

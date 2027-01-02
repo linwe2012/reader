@@ -1190,6 +1190,24 @@ class ReaderTtsController(
                                 fallbackLanguageTag = fallbackLang,
                             )
                         if (evidence.dialogueSnippets.isEmpty() && evidence.candidates.isEmpty()) return@runCatching
+                        val provisionalProfiles = BookCastHarvester.inferProvisionalCastProfiles(evidence)
+                        if (provisionalProfiles.isNotEmpty()) {
+                            val provisionalMatched =
+                                BookCastHarvester.matchVoicesForCast(
+                                    profiles = provisionalProfiles,
+                                    availableVoices = availableVoices,
+                                    preferredLanguageTag = evidence.languageHint,
+                                    narratorVoiceId = narratorVoiceId,
+                                    existingCast = store.getCastMap(bookId),
+                                )
+                            if (provisionalMatched.isNotEmpty()) {
+                                store.mergeCastProfiles(bookId, provisionalMatched)
+                                val provisionalCast = store.getCast(bookId)
+                                _state.update {
+                                    if (it.bookId == bookId) it.copy(bookCast = provisionalCast) else it
+                                }
+                            }
+                        }
                         val result =
                             advisor.profileBookCast(
                                 dialogueSnippets = evidence.dialogueSnippets,
