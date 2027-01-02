@@ -1869,4 +1869,10 @@
     <string name="reader_media_loading">Chargement du média…</string>
     <string name="reader_media_unavailable">Média indisponible</string>
     <string name="reader_media_error">Échec de la lecture</string>
+    <string name="settings_dev_rust_render_title">Moteur de rendu Rust (expérimental)</string>
+    <string name="settings_dev_rust_render_sub">Afficher EPUB, AZW3, MOBI, Markdown et TXT directement avec le moteur de mise en page Rust et Canvas</string>
+    <string name="reader_engine_label">Moteur de rendu</string>
+    <string name="reader_engine_webview">WebView</string>
+    <string name="reader_engine_native">Natif</string>
+    <string name="reader_engine_rust">Rust</string>
 </resources>

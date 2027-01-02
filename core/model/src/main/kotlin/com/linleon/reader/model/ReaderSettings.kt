@@ -546,6 +546,7 @@ data class ReaderSettings(
     val includeBetaUpdates: Boolean = false,
     val developerOptionsEnabled: Boolean = false,
     val developerPbrVisualsEnabled: Boolean = true,
+    val rustRenderEngineEnabled: Boolean = DEFAULT_RUST_RENDER_ENGINE_ENABLED,
     val coverLightX: Float = CoverLightConfig.DEFAULT_X,
     val coverLightY: Float = CoverLightConfig.DEFAULT_Y,
     val coverLightZ: Float = CoverLightConfig.DEFAULT_Z,
@@ -947,7 +948,14 @@ data class ReaderSettings(
 
     fun coverStyleFor(bookId: String): BookCoverStyle = bookCoverStyles[bookId] ?: BookCoverStyle()
 
-    fun renderEngineModeFor(bookId: String): BookRenderEngineMode = bookRenderEngineModes[bookId] ?: epubRenderEngineMode
+    fun renderEngineModeFor(bookId: String): BookRenderEngineMode {
+        val raw = bookRenderEngineModes[bookId] ?: epubRenderEngineMode
+        return if (raw == BookRenderEngineMode.RUST_RENDER && !rustRenderEngineEnabled) {
+            BookRenderEngineMode.AUTO
+        } else {
+            raw
+        }
+    }
 
     fun hasBookThemeOverride(bookId: String?): Boolean = !bookId.isNullOrBlank() && bookThemeOverrides.containsKey(bookId)
 
@@ -1308,6 +1316,7 @@ data class ReaderSettings(
         const val DEFAULT_TXT_CJK_LATIN_SPACING = false
         const val DEFAULT_TXT_CHAPTER_PAGE_BREAK = true
         const val DEFAULT_TXT_FOOTNOTE_PEEK_ENABLED = true
+        const val DEFAULT_RUST_RENDER_ENGINE_ENABLED = false
         const val MIN_AUTO_SCROLL_SPEED_DP_PER_SEC = 10f
         const val MAX_AUTO_SCROLL_SPEED_DP_PER_SEC = 200f
         const val DEFAULT_AUTO_SCROLL_SPEED_DP_PER_SEC = 40f

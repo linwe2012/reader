@@ -1869,4 +1869,10 @@
     <string name="reader_media_loading">正在加载媒体…</string>
     <string name="reader_media_unavailable">媒体不可用</string>
     <string name="reader_media_error">播放失败</string>
+    <string name="settings_dev_rust_render_title">Rust 渲染引擎（实验性）</string>
+    <string name="settings_dev_rust_render_sub">使用 Rust 排版与 Canvas 引擎直接渲染 EPUB、AZW3、MOBI、Markdown 和 TXT</string>
+    <string name="reader_engine_label">渲染引擎</string>
+    <string name="reader_engine_webview">WebView</string>
+    <string name="reader_engine_native">原生</string>
+    <string name="reader_engine_rust">Rust</string>
 </resources>

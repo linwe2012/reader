@@ -700,6 +700,8 @@ class DataStoreReaderSettingsRepository(
             developerOptionsEnabled = prefs[KEY_DEVELOPER_OPTIONS_ENABLED] ?: defaults.developerOptionsEnabled,
             developerPbrVisualsEnabled =
                 prefs[KEY_DEVELOPER_PBR_VISUALS_ENABLED] ?: defaults.developerPbrVisualsEnabled,
+            rustRenderEngineEnabled =
+                prefs[KEY_RUST_RENDER_ENGINE_ENABLED] ?: defaults.rustRenderEngineEnabled,
             coverLightX = prefs[KEY_COVER_LIGHT_X] ?: defaults.coverLightX,
             coverLightY = prefs[KEY_COVER_LIGHT_Y] ?: defaults.coverLightY,
             coverLightZ = prefs[KEY_COVER_LIGHT_Z] ?: defaults.coverLightZ,
@@ -1017,6 +1019,7 @@ class DataStoreReaderSettingsRepository(
         prefs[KEY_INCLUDE_BETA_UPDATES] = settings.includeBetaUpdates
         prefs[KEY_DEVELOPER_OPTIONS_ENABLED] = settings.developerOptionsEnabled
         prefs[KEY_DEVELOPER_PBR_VISUALS_ENABLED] = settings.developerPbrVisualsEnabled
+        prefs[KEY_RUST_RENDER_ENGINE_ENABLED] = settings.rustRenderEngineEnabled
         prefs[KEY_COVER_LIGHT_X] = light.x
         prefs[KEY_COVER_LIGHT_Y] = light.y
         prefs[KEY_COVER_LIGHT_Z] = light.z
@@ -1276,6 +1279,8 @@ class DataStoreReaderSettingsRepository(
         private val KEY_DEVELOPER_OPTIONS_ENABLED = booleanPreferencesKey("developer_options_enabled")
         private val KEY_DEVELOPER_PBR_VISUALS_ENABLED =
             booleanPreferencesKey("developer_pbr_visuals_enabled")
+        private val KEY_RUST_RENDER_ENGINE_ENABLED =
+            booleanPreferencesKey("rust_render_engine_enabled")
         private val KEY_COVER_LIGHT_X = floatPreferencesKey("cover_light_x")
         private val KEY_COVER_LIGHT_Y = floatPreferencesKey("cover_light_y")
         private val KEY_COVER_LIGHT_Z = floatPreferencesKey("cover_light_z")

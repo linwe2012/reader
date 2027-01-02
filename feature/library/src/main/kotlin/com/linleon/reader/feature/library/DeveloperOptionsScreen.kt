@@ -103,6 +103,16 @@ fun DeveloperOptionsScreen(
                     },
                     chrome = chrome,
                 )
+                QuietHairlineDivider(chrome)
+                QuietSwitchRow(
+                    title = stringResource(UiR.string.settings_dev_rust_render_title),
+                    subtitle = stringResource(UiR.string.settings_dev_rust_render_sub),
+                    checked = settings.rustRenderEngineEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(rustRenderEngineEnabled = enabled) }
+                    },
+                    chrome = chrome,
+                )
             }
 
             SettingsSectionLabel(stringResource(UiR.string.settings_section_pbr_dev), chrome)

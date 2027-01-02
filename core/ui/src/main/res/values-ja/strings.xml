@@ -1863,4 +1863,10 @@
     <string name="reader_media_loading">メディアを読み込み中…</string>
     <string name="reader_media_unavailable">メディアを利用できません</string>
     <string name="reader_media_error">再生に失敗しました</string>
+    <string name="settings_dev_rust_render_title">Rust レンダーエンジン（実験的）</string>
+    <string name="settings_dev_rust_render_sub">EPUB、AZW3、MOBI、Markdown、TXT を Rust レイアウト＆Canvas エンジンで直接描画</string>
+    <string name="reader_engine_label">レンダーエンジン</string>
+    <string name="reader_engine_webview">WebView</string>
+    <string name="reader_engine_native">ネイティブ</string>
+    <string name="reader_engine_rust">Rust</string>
 </resources>

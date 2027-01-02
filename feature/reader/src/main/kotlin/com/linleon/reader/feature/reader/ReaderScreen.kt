@@ -1,6 +1,9 @@
 package com.linleon.reader.feature.reader
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -225,6 +228,7 @@ import com.linleon.reader.core.ui.components.QuietMaterialRole
 import com.linleon.reader.core.ui.components.QuietPopupMenu
 import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenuItem
+import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
@@ -267,6 +271,8 @@ import com.linleon.reader.feature.reader.gaze.GazeTrackerEngine
 import com.linleon.reader.feature.reader.gaze.StationaryGazeCalibrationOverlay
 import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchScope
+import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
+import com.linleon.reader.feature.reader.ir.RustRenderView
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
 import com.linleon.reader.feature.reader.style.readerBackgroundTexture
@@ -612,10 +618,17 @@ fun ReaderScreen(
     val analyzedTextBook = state.analyzedTextBook
     val headingRuleConfig = state.headingRuleConfig
     val isPlainTextBook = analyzedTextBook != null && book?.format?.isPlainOrMarkdown == true
-    val isNativeTextRender = analyzedTextBook != null
+    val isRustRenderActive =
+        state.activeRenderEngineMode == BookRenderEngineMode.RUST_RENDER &&
+            state.settings.rustRenderEngineEnabled &&
+            state.rustRenderBookHandle != 0L
+    val isNativeTextRender = analyzedTextBook != null && !isRustRenderActive
     val isComicBook =
         book?.format?.isComic == true && (state.comicArchivePath != null || state.comicLoadFailed)
-    val hasReadableContent = openedPublication != null || isNativeTextRender || isComicBook
+    val hasReadableContent = openedPublication != null || isNativeTextRender || isRustRenderActive || isComicBook
+    var rustChapterIndex by remember(state.rustRenderBookHandle, state.rustRenderChapterIndex) {
+        mutableIntStateOf(state.rustRenderChapterIndex)
+    }
     val windowSize = LocalWindowInfo.current.containerSize
     val isLandscape = windowSize.width > windowSize.height
     val snapshotSignature =
@@ -683,6 +696,7 @@ fun ReaderScreen(
             snapshotSignature != null &&
             state.settings.epubLastPageSnapshotEnabled &&
             !isComicBook &&
+            !isRustRenderActive &&
             (state.isLoading || (isNativeTextRender && !nativeFirstPaintReady) || (!isNativeTextRender && !epubFirstPaintReady))
     LaunchedEffect(showSnapshotOverlay) {
         if (snapshotBitmap != null && !showSnapshotOverlay) {
@@ -2004,6 +2018,54 @@ fun ReaderScreen(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
+                        isRustRenderActive && book != null -> {
+                            val rustInitialPage =
+                                state.currentLocator
+                                    ?.takeIf { it.href.startsWith("ir-ch:") }
+                                    ?.position
+                                    ?: 0
+                            RustRenderView(
+                                bookHandle = state.rustRenderBookHandle,
+                                chapterIndex = rustChapterIndex,
+                                chapterCount = state.rustRenderChapterCount,
+                                settings = effectiveSettings,
+                                palette = effectiveSettings.themePreset,
+                                initialPageIndex = rustInitialPage,
+                                onToggleOverlay = callbacks.onToggleOverlay,
+                                onPageChanged = { chIdx, pageIdx, pageCount ->
+                                    rustChapterIndex = chIdx
+                                    val safeChapters = state.rustRenderChapterCount.coerceAtLeast(1)
+                                    val safePages = pageCount.coerceAtLeast(1)
+                                    val chProg = (pageIdx.toDouble() / safePages.toDouble()).coerceIn(0.0, 1.0)
+                                    val totalProg = ((chIdx.toDouble() + chProg) / safeChapters.toDouble()).coerceIn(0.0, 1.0)
+                                    handleReaderLocatorChanged(
+                                        LocatorData(
+                                            href = "ir-ch:$chIdx",
+                                            type = book.format.mimeType,
+                                            title = state.tocItems.getOrNull(chIdx)?.title.orEmpty(),
+                                            position = pageIdx,
+                                            progression = chProg,
+                                            totalProgression = totalProg,
+                                        ),
+                                    )
+                                },
+                                onChapterStep = { delta ->
+                                    val maxIdx = (state.rustRenderChapterCount - 1).coerceAtLeast(0)
+                                    rustChapterIndex = (rustChapterIndex + delta).coerceIn(0, maxIdx)
+                                },
+                                onCopySelection = { text ->
+                                    val cb = gazeContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cb?.setPrimaryClip(ClipData.newPlainText("reader", text))
+                                },
+                                onDefineSelection = { text ->
+                                    callbacks.onOpenLookup(text)
+                                },
+                                onHighlightSelection = { blockIndex, _, _, text ->
+                                    callbacks.onAddTextAnnotation(AnnotationKind.HIGHLIGHT, blockIndex, text, "")
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                         isNativeTextRender && book != null -> {
                             Box(
                                 modifier =
@@ -2544,7 +2606,18 @@ fun ReaderScreen(
                     canSwitchRenderEngine =
                         book?.format == BookFormat.EPUB ||
                             book?.format == BookFormat.AZW3 ||
+                            book?.format == BookFormat.MOBI ||
+                            (
+                                (book?.format == BookFormat.TXT || book?.format == BookFormat.MARKDOWN) &&
+                                    state.settings.rustRenderEngineEnabled &&
+                                    NativeBookIrBridge.isAvailable
+                            ),
+                    supportsWebViewEngine =
+                        book?.format == BookFormat.EPUB ||
+                            book?.format == BookFormat.AZW3 ||
                             book?.format == BookFormat.MOBI,
+                    rustRenderAvailable = state.settings.rustRenderEngineEnabled && NativeBookIrBridge.isAvailable,
+                    activeRenderEngineMode = state.activeRenderEngineMode,
                     isUsingNativeIrEngine = state.isUsingNativeIrEngine,
                     irNativeMathEnabled = state.settings.irNativeMathEnabled,
                     onSwitchRenderEngineMode = callbacks.onSwitchRenderEngineMode,
@@ -3932,6 +4005,9 @@ private fun QuietReaderTopOverlayBar(
     onSelectSearchMatch: (Int, TextSearchMatch) -> Unit = { _, _ -> },
     onLookupSearchQuery: () -> Unit = {},
     canSwitchRenderEngine: Boolean = false,
+    supportsWebViewEngine: Boolean = true,
+    rustRenderAvailable: Boolean = false,
+    activeRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     isUsingNativeIrEngine: Boolean = false,
     irNativeMathEnabled: Boolean = true,
     onSwitchRenderEngineMode: (BookRenderEngineMode) -> Unit = {},
@@ -4410,55 +4486,72 @@ private fun QuietReaderTopOverlayBar(
                     },
                 )
                 if (canSwitchRenderEngine) {
-                    QuietPopupMenuItem(
-                        text =
-                            stringResource(
-                                if (isUsingNativeIrEngine) {
-                                    UiR.string.reader_switch_to_compat_mode
-                                } else {
-                                    UiR.string.reader_switch_to_fast_mode
-                                },
-                            ),
-                        subtitle =
-                            stringResource(
-                                if (isUsingNativeIrEngine) {
-                                    UiR.string.reader_engine_fast_active
-                                } else {
-                                    UiR.string.reader_engine_compat_active
-                                },
-                            ),
-                        icon = Lucide.RefreshCw,
-                        iconTint = chrome.accent,
-                        chrome = outerChrome,
-                        onClick = {
-                            onShowOverflowChange(false)
-                            onSwitchRenderEngineMode(
-                                if (isUsingNativeIrEngine) {
-                                    BookRenderEngineMode.COMPATIBILITY_WEBVIEW
-                                } else {
-                                    BookRenderEngineMode.FAST_IR
-                                },
-                            )
-                        },
-                    )
-                    QuietPopupMenuItem(
-                        text = stringResource(UiR.string.reader_ir_native_math_title),
-                        subtitle =
-                            stringResource(
-                                if (irNativeMathEnabled) {
-                                    UiR.string.reader_ir_native_math_on
-                                } else {
-                                    UiR.string.reader_ir_native_math_off
-                                },
-                            ),
-                        icon = Lucide.SlidersHorizontal,
-                        iconTint = if (irNativeMathEnabled) chrome.accent else chrome.inkMuted,
-                        chrome = outerChrome,
-                        onClick = {
-                            onShowOverflowChange(false)
-                            onToggleIrNativeMath()
-                        },
-                    )
+                    val engineOptions =
+                        buildList {
+                            if (supportsWebViewEngine) {
+                                add(BookRenderEngineMode.COMPATIBILITY_WEBVIEW to stringResource(UiR.string.reader_engine_webview))
+                            }
+                            add(BookRenderEngineMode.FAST_IR to stringResource(UiR.string.reader_engine_native))
+                            if (rustRenderAvailable) {
+                                add(BookRenderEngineMode.RUST_RENDER to stringResource(UiR.string.reader_engine_rust))
+                            }
+                        }
+                    val selectedMode =
+                        when {
+                            activeRenderEngineMode == BookRenderEngineMode.RUST_RENDER && rustRenderAvailable ->
+                                BookRenderEngineMode.RUST_RENDER
+                            !supportsWebViewEngine -> BookRenderEngineMode.FAST_IR
+                            isUsingNativeIrEngine -> BookRenderEngineMode.FAST_IR
+                            else -> BookRenderEngineMode.COMPATIBILITY_WEBVIEW
+                        }
+                    val selectedEngineIdx = engineOptions.indexOfFirst { it.first == selectedMode }.coerceAtLeast(0)
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(UiR.string.reader_engine_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = outerChrome.inkMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        QuietSegmentedControl(
+                            items = engineOptions.map { it.second },
+                            selectedIndex = selectedEngineIdx,
+                            onSelect = { idx ->
+                                val targetMode = engineOptions[idx].first
+                                if (targetMode != selectedMode) {
+                                    onShowOverflowChange(false)
+                                    onSwitchRenderEngineMode(targetMode)
+                                }
+                            },
+                            chrome = outerChrome,
+                            verticalPadding = 6.dp,
+                        )
+                    }
+                    if (supportsWebViewEngine) {
+                        QuietPopupMenuItem(
+                            text = stringResource(UiR.string.reader_ir_native_math_title),
+                            subtitle =
+                                stringResource(
+                                    if (irNativeMathEnabled) {
+                                        UiR.string.reader_ir_native_math_on
+                                    } else {
+                                        UiR.string.reader_ir_native_math_off
+                                    },
+                                ),
+                            icon = Lucide.SlidersHorizontal,
+                            iconTint = if (irNativeMathEnabled) chrome.accent else chrome.inkMuted,
+                            chrome = outerChrome,
+                            onClick = {
+                                onShowOverflowChange(false)
+                                onToggleIrNativeMath()
+                            },
+                        )
+                    }
                 }
                 if (needsUtf8Conversion && detectedTextCharset != null) {
                     QuietPopupMenuItem(

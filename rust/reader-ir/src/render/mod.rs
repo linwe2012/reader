@@ -1,3 +1,5 @@
+pub mod page_engine;
+
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
@@ -115,7 +117,7 @@ const ANDROID_TARGET_FONTS: &[&str] = &[
     "/product/fonts/NotoSansSymbols2-Regular.ttf",
 ];
 
-fn font_database() -> Arc<fontdb::Database> {
+pub(crate) fn font_database() -> Arc<fontdb::Database> {
     FONT_DB
         .get_or_init(|| {
             let mut db = fontdb::Database::new();
@@ -149,7 +151,7 @@ fn font_database() -> Arc<fontdb::Database> {
         .clone()
 }
 
-fn argb_to_hex_rgb(argb: u32) -> String {
+pub(crate) fn argb_to_hex_rgb(argb: u32) -> String {
     let r = (argb >> 16) & 0xFF;
     let g = (argb >> 8) & 0xFF;
     let b = argb & 0xFF;

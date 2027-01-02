@@ -1869,4 +1869,10 @@
     <string name="reader_media_loading">Cargando multimedia…</string>
     <string name="reader_media_unavailable">Multimedia no disponible</string>
     <string name="reader_media_error">Error de reproducción</string>
+    <string name="settings_dev_rust_render_title">Motor de renderizado Rust (experimental)</string>
+    <string name="settings_dev_rust_render_sub">Renderizar EPUB, AZW3, MOBI, Markdown y TXT directamente con el motor de diseño Rust y Canvas</string>
+    <string name="reader_engine_label">Motor de renderizado</string>
+    <string name="reader_engine_webview">WebView</string>
+    <string name="reader_engine_native">Nativo</string>
+    <string name="reader_engine_rust">Rust</string>
 </resources>

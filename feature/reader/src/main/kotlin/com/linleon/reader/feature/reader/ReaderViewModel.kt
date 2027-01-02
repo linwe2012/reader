@@ -199,6 +199,9 @@ data class ReaderUiState(
     val searchScopeMask: Int = IrSearchScope.ALL_TEXT,
     val searchErrorMessage: String? = null,
     val isUsingNativeIrEngine: Boolean = false,
+    val rustRenderBookHandle: Long = 0L,
+    val rustRenderChapterCount: Int = 0,
+    val rustRenderChapterIndex: Int = 0,
     val irEmbeddedFonts: Map<String, FontFamily> = emptyMap(),
     val activeRenderEngineMode: BookRenderEngineMode = BookRenderEngineMode.AUTO,
     val renderEngineFallbackReason: IrFallbackReason = IrFallbackReason.NONE,
@@ -659,7 +662,13 @@ class ReaderViewModel(
             val savedProgress = loadProgress()
             val restoredLocator = savedProgress?.locatorJson?.let(LocatorCodec::decode)
 
-            if (book.format == BookFormat.TXT) {
+            val effectiveMode = _uiState.value.settings.renderEngineModeFor(book.id.value)
+            val rustRenderRequested =
+                effectiveMode == BookRenderEngineMode.RUST_RENDER &&
+                    _uiState.value.settings.rustRenderEngineEnabled &&
+                    NativeBookIrBridge.isAvailable
+
+            if (book.format == BookFormat.TXT && !rustRenderRequested) {
                 var source = book
                 while (true) {
                     source = openPlainOrMarkdownBook(source, savedProgress, restoredLocator) ?: return
@@ -674,8 +683,8 @@ class ReaderViewModel(
                 book.format == BookFormat.EPUB ||
                     book.format == BookFormat.AZW3 ||
                     book.format == BookFormat.MOBI ||
-                    book.format == BookFormat.MARKDOWN
-            val effectiveMode = _uiState.value.settings.renderEngineModeFor(book.id.value)
+                    book.format == BookFormat.MARKDOWN ||
+                    (book.format == BookFormat.TXT && rustRenderRequested)
             var fallbackReason = IrFallbackReason.NONE
             var fallbackDetail: String? = null
 
@@ -748,6 +757,9 @@ class ReaderViewModel(
                                     ?: outcome.initialWindow?.startChunk
                                     ?: 0
                             val initStartLine = openedSession.chapterStartLine(initChapter)
+                            val isRustRender =
+                                effectiveMode == BookRenderEngineMode.RUST_RENDER &&
+                                    _uiState.value.settings.rustRenderEngineEnabled
                             _uiState.update {
                                 it.copy(
                                     book = book,
@@ -761,6 +773,9 @@ class ReaderViewModel(
                                     currentLocator = effectiveLocator,
                                     currentProgression = initialProgression,
                                     isUsingNativeIrEngine = true,
+                                    rustRenderBookHandle = if (isRustRender) openedSession.bookHandle else 0L,
+                                    rustRenderChapterCount = if (isRustRender) openedSession.chapterCount else 0,
+                                    rustRenderChapterIndex = if (isRustRender) initChapter else 0,
                                     irEmbeddedFonts = initialFonts.orEmpty(),
                                     activeRenderEngineMode = effectiveMode,
                                     renderEngineFallbackReason = IrFallbackReason.NONE,
@@ -795,7 +810,7 @@ class ReaderViewModel(
                 }
             }
 
-            if (book.format == BookFormat.MARKDOWN) {
+            if (book.format == BookFormat.MARKDOWN || book.format == BookFormat.TXT) {
                 var source = book
                 while (true) {
                     source = openPlainOrMarkdownBook(source, savedProgress, restoredLocator) ?: return
@@ -824,6 +839,9 @@ class ReaderViewModel(
                             currentLocator = restoredLocator,
                             currentProgression = savedProgress?.progression ?: 0.0,
                             isUsingNativeIrEngine = false,
+                            rustRenderBookHandle = 0L,
+                            rustRenderChapterCount = 0,
+                            rustRenderChapterIndex = 0,
                             irEmbeddedFonts = emptyMap(),
                             activeRenderEngineMode = effectiveMode,
                             renderEngineFallbackReason = fallbackReason,
@@ -1031,6 +1049,9 @@ class ReaderViewModel(
                                 detectedTextCharset = session.index.charsetName,
                                 analyzedTextBook = window.analyzedBook,
                                 textWindow = window,
+                                rustRenderBookHandle = 0L,
+                                rustRenderChapterCount = 0,
+                                rustRenderChapterIndex = 0,
                                 currentChapterIndex = initChunk,
                                 currentChapterStartLine = initChunkStartLine,
                                 headingRuleConfig = savedConfig,
@@ -1104,6 +1125,9 @@ class ReaderViewModel(
                         detectedTextCharset = charsetName,
                         analyzedTextBook = analyzed,
                         textWindow = null,
+                        rustRenderBookHandle = 0L,
+                        rustRenderChapterCount = 0,
+                        rustRenderChapterIndex = 0,
                         headingRuleConfig = savedConfig,
                         tocItems = analyzed.tocItems,
                         showNoChaptersPrompt = false,
@@ -1628,6 +1652,9 @@ class ReaderViewModel(
                     it.copy(
                         isLoading = false,
                         isUsingNativeIrEngine = false,
+                        rustRenderBookHandle = 0L,
+                        rustRenderChapterCount = 0,
+                        rustRenderChapterIndex = 0,
                         isFixedLayout = opened.isFixedLayout,
                         tocItems = opened.tocItems,
                         currentLocator = restoredLocator,
@@ -4020,18 +4047,31 @@ class ReaderViewModel(
     fun switchRenderEngineMode(mode: BookRenderEngineMode) {
         viewModelScope.launch {
             val book = _uiState.value.book ?: return@launch
-            settingsRepository.update { it.copy(bookRenderEngineModes = it.bookRenderEngineModes + (bookId.value to mode)) }
+            val effectiveMode =
+                if (mode == BookRenderEngineMode.RUST_RENDER && !_uiState.value.settings.rustRenderEngineEnabled) {
+                    BookRenderEngineMode.AUTO
+                } else {
+                    mode
+                }
+            settingsRepository.update {
+                it.copy(bookRenderEngineModes = it.bookRenderEngineModes + (bookId.value to effectiveMode))
+            }
             val currentProg = _uiState.value.currentProgression
             val currentLoc = _uiState.value.currentLocator
             stopBackgroundPaginator()
             activeNativeIrSession?.close()
             activeNativeIrSession = null
+            activeTextSession?.close()
+            activeTextSession = null
             _openedPublication.value = null
             _uiState.update {
                 it.copy(
                     analyzedTextBook = null,
                     textWindow = null,
-                    activeRenderEngineMode = mode,
+                    rustRenderBookHandle = 0L,
+                    rustRenderChapterCount = 0,
+                    rustRenderChapterIndex = 0,
+                    activeRenderEngineMode = effectiveMode,
                 )
             }
             openLocalPublication(

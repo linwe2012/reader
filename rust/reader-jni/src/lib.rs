@@ -3,10 +3,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use jni::objects::{JByteArray, JClass, JString};
+use jni::objects::{JByteArray, JClass, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, JNI_TRUE};
 use jni::JNIEnv;
 use reader_ir_core::codec::{encode_chapter_with_layout, encode_manifest};
+use reader_ir_core::render::page_engine::{
+    layout_chapter, ChapterPageLayout, PageOverlaySpan, PageViewportConfig,
+};
 use reader_ir_core::render::{render_math_to_rgba_blob, render_svg_to_rgba_blob};
 use reader_ir_core::search::{
     search_fields, BookSearchIndex, SearchCursor, SearchHit, SearchMode, SearchQuery,
@@ -1206,4 +1209,420 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_NativeBookIrBri
 ) -> JString<'local> {
     let err = get_last_error();
     env.new_string(err).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Rust Native Page Engine Bridge (com.linleon.reader.feature.reader.ir.RustRenderBridge)
+// ---------------------------------------------------------------------------
+
+static NEXT_LAYOUT_HANDLE: AtomicI64 = AtomicI64::new(1);
+static PAGE_LAYOUTS: OnceLock<Mutex<HashMap<i64, Arc<ChapterPageLayout>>>> = OnceLock::new();
+
+fn layouts_map() -> &'static Mutex<HashMap<i64, Arc<ChapterPageLayout>>> {
+    PAGE_LAYOUTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn get_layout(handle: i64) -> Result<Arc<ChapterPageLayout>, String> {
+    let map = layouts_map()
+        .lock()
+        .map_err(|_| "Layout handle registry lock poisoned".to_string())?;
+    map.get(&handle)
+        .cloned()
+        .ok_or_else(|| format!("Unknown layout handle {handle}"))
+}
+
+fn sanitize_f32(value: f32, min_value: f32, fallback: f32) -> f32 {
+    if value.is_finite() {
+        value.max(min_value)
+    } else {
+        fallback
+    }
+}
+
+fn json_f32(value: f32) -> f32 {
+    if value.is_finite() {
+        value
+    } else {
+        0.0
+    }
+}
+
+fn empty_hit_test_json() -> &'static str {
+    concat!(
+        "{\"found\":false,\"blockIndex\":-1,\"charOffset\":-1,",
+        "\"text\":\"\",\"linkHref\":\"\",\"isFootnote\":false,",
+        "\"rectLeft\":0,\"rectTop\":0,\"rectRight\":0,\"rectBottom\":0}"
+    )
+}
+
+fn empty_selection_json() -> &'static str {
+    "{\"text\":\"\",\"rects\":[],\"startBlock\":-1,\"startChar\":-1,\"endBlock\":-1,\"endChar\":-1}"
+}
+
+fn decode_overlay_spans(
+    env: &JNIEnv,
+    block_indices: &JIntArray,
+    start_chars: &JIntArray,
+    end_chars: &JIntArray,
+    colors: &JIntArray,
+    kinds: &JByteArray,
+) -> Result<Vec<PageOverlaySpan>, String> {
+    let null_flags = [
+        block_indices.is_null(),
+        start_chars.is_null(),
+        end_chars.is_null(),
+        colors.is_null(),
+        kinds.is_null(),
+    ];
+    if null_flags.iter().all(|&is_null| is_null) {
+        return Ok(Vec::new());
+    }
+    if null_flags.iter().any(|&is_null| is_null) {
+        return Err("Overlay arrays must either all be null or all be non-null".to_string());
+    }
+    let len_blocks = env
+        .get_array_length(block_indices)
+        .map_err(|e| format!("Invalid overlay block indices array: {e}"))?;
+    let len_starts = env
+        .get_array_length(start_chars)
+        .map_err(|e| format!("Invalid overlay start chars array: {e}"))?;
+    let len_ends = env
+        .get_array_length(end_chars)
+        .map_err(|e| format!("Invalid overlay end chars array: {e}"))?;
+    let len_colors = env
+        .get_array_length(colors)
+        .map_err(|e| format!("Invalid overlay colors array: {e}"))?;
+    let len_kinds = env
+        .get_array_length(kinds)
+        .map_err(|e| format!("Invalid overlay kinds array: {e}"))?;
+
+    if len_blocks != len_starts
+        || len_blocks != len_ends
+        || len_blocks != len_colors
+        || len_blocks != len_kinds
+    {
+        return Err(format!(
+            concat!(
+                "Overlay array length mismatch: blocks={}, starts={}, ",
+                "ends={}, colors={}, kinds={}"
+            ),
+            len_blocks, len_starts, len_ends, len_colors, len_kinds
+        ));
+    }
+    if len_blocks <= 0 {
+        return Ok(Vec::new());
+    }
+
+    let len = len_blocks as usize;
+    let mut blocks_buf = vec![0i32; len];
+    let mut starts_buf = vec![0i32; len];
+    let mut ends_buf = vec![0i32; len];
+    let mut colors_buf = vec![0i32; len];
+    let mut kinds_buf = vec![0i8; len];
+
+    env.get_int_array_region(block_indices, 0, &mut blocks_buf)
+        .map_err(|e| format!("Failed reading overlay block indices: {e}"))?;
+    env.get_int_array_region(start_chars, 0, &mut starts_buf)
+        .map_err(|e| format!("Failed reading overlay start chars: {e}"))?;
+    env.get_int_array_region(end_chars, 0, &mut ends_buf)
+        .map_err(|e| format!("Failed reading overlay end chars: {e}"))?;
+    env.get_int_array_region(colors, 0, &mut colors_buf)
+        .map_err(|e| format!("Failed reading overlay colors: {e}"))?;
+    env.get_byte_array_region(kinds, 0, &mut kinds_buf)
+        .map_err(|e| format!("Failed reading overlay kinds: {e}"))?;
+
+    let mut spans = Vec::with_capacity(len);
+    for i in 0..len {
+        let block_index = blocks_buf[i].max(0) as u32;
+        let start_char = starts_buf[i].max(0) as u32;
+        let end_char = ends_buf[i].max(0) as u32;
+        if end_char <= start_char {
+            continue;
+        }
+        spans.push(PageOverlaySpan {
+            block_index,
+            start_char,
+            end_char,
+            argb: colors_buf[i] as u32,
+            kind: kinds_buf[i] as u8,
+        });
+    }
+    Ok(spans)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeIsAvailable(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    JNI_TRUE
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeLayoutChapter(
+    _env: JNIEnv,
+    _class: JClass,
+    book_handle: jlong,
+    chapter_index: jint,
+    width_px: jint,
+    height_px: jint,
+    pad_left_px: jfloat,
+    pad_top_px: jfloat,
+    pad_right_px: jfloat,
+    pad_bottom_px: jfloat,
+    font_size_px: jfloat,
+    line_height_mult: jfloat,
+    paragraph_gap_px: jfloat,
+    heading_scale: jfloat,
+    bg_argb: jint,
+    ink_argb: jint,
+    accent_argb: jint,
+    first_line_indent_cjk: jboolean,
+    chapter_page_break: jboolean,
+    is_dark: jboolean,
+) -> jlong {
+    if chapter_index < 0 {
+        set_last_error("Negative chapter index for Rust layout");
+        return 0;
+    }
+    if width_px <= 0 || height_px <= 0 {
+        set_last_error(format!(
+            "Invalid viewport dimensions for Rust layout: {width_px}x{height_px}"
+        ));
+        return 0;
+    }
+    let book_arc = match get_book(book_handle) {
+        Ok(b) => b,
+        Err(e) => {
+            set_last_error(e);
+            return 0;
+        }
+    };
+    let chapter = match book_arc.lock() {
+        Ok(mut entry) => match entry.book.load_chapter(chapter_index as u32) {
+            Ok(ch) => ch,
+            Err(e) => {
+                set_last_error(e);
+                return 0;
+            }
+        },
+        Err(_) => {
+            set_last_error("Book lock poisoned");
+            return 0;
+        }
+    };
+
+    let config = PageViewportConfig {
+        width_px: width_px as u32,
+        height_px: height_px as u32,
+        pad_left_px: sanitize_f32(pad_left_px, 0.0, 0.0),
+        pad_top_px: sanitize_f32(pad_top_px, 0.0, 0.0),
+        pad_right_px: sanitize_f32(pad_right_px, 0.0, 0.0),
+        pad_bottom_px: sanitize_f32(pad_bottom_px, 0.0, 0.0),
+        font_size_px: sanitize_f32(font_size_px, 1.0, 32.0),
+        line_height_mult: sanitize_f32(line_height_mult, 0.5, 1.5),
+        paragraph_gap_px: sanitize_f32(paragraph_gap_px, 0.0, 12.0),
+        heading_scale: sanitize_f32(heading_scale, 0.5, 1.25),
+        bg_argb: bg_argb as u32,
+        ink_argb: ink_argb as u32,
+        accent_argb: accent_argb as u32,
+        first_line_indent_cjk: first_line_indent_cjk == JNI_TRUE,
+        chapter_page_break: chapter_page_break == JNI_TRUE,
+        is_dark: is_dark == JNI_TRUE,
+    };
+
+    let layout = layout_chapter(&chapter, config);
+    let handle = NEXT_LAYOUT_HANDLE.fetch_add(1, Ordering::Relaxed);
+    match layouts_map().lock() {
+        Ok(mut map) => {
+            map.insert(handle, Arc::new(layout));
+            handle
+        }
+        Err(_) => {
+            set_last_error("Layout handle registry lock poisoned");
+            0
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeGetPageCount(
+    _env: JNIEnv,
+    _class: JClass,
+    layout_handle: jlong,
+) -> jint {
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return 0;
+        }
+    };
+    layout.page_count().min(i32::MAX as usize) as jint
+}
+
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeRenderPageRgba<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    overlay_block_indices: JIntArray<'local>,
+    overlay_start_chars: JIntArray<'local>,
+    overlay_end_chars: JIntArray<'local>,
+    overlay_colors: JIntArray<'local>,
+    overlay_kinds: JByteArray<'local>,
+) -> JByteArray<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust render");
+        return JByteArray::default();
+    }
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let overlays = match decode_overlay_spans(
+        &env,
+        &overlay_block_indices,
+        &overlay_start_chars,
+        &overlay_end_chars,
+        &overlay_colors,
+        &overlay_kinds,
+    ) {
+        Ok(list) => list,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    match layout.render_page_rgba(page_index as usize, &overlays) {
+        Some(bytes) => env.byte_array_from_slice(&bytes).unwrap_or_default(),
+        None => {
+            set_last_error(format!("Page index {page_index} out of bounds"));
+            JByteArray::default()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeHitTest<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    x: jfloat,
+    y: jfloat,
+) -> JString<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust hit test");
+        return env.new_string(empty_hit_test_json()).unwrap_or_default();
+    }
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string(empty_hit_test_json()).unwrap_or_default();
+        }
+    };
+    let hit = layout.hit_test(page_index as usize, json_f32(x), json_f32(y));
+    use std::fmt::Write;
+    let mut json = String::with_capacity(hit.text.len() + hit.link_href.len() + 144);
+    let _ = write!(
+        json,
+        "{{\"found\":{},\"blockIndex\":{},\"charOffset\":{},\"text\":\"",
+        hit.found, hit.block_index, hit.char_offset
+    );
+    push_json_escaped(&mut json, &hit.text);
+    json.push_str("\",\"linkHref\":\"");
+    push_json_escaped(&mut json, &hit.link_href);
+    let _ = write!(
+        json,
+        concat!(
+            "\",\"isFootnote\":{},\"rectLeft\":{},\"rectTop\":{},",
+            "\"rectRight\":{},\"rectBottom\":{}}}"
+        ),
+        hit.is_footnote,
+        json_f32(hit.rect_left),
+        json_f32(hit.rect_top),
+        json_f32(hit.rect_right),
+        json_f32(hit.rect_bottom)
+    );
+    env.new_string(json).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeSelectRange<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    x1: jfloat,
+    y1: jfloat,
+    x2: jfloat,
+    y2: jfloat,
+) -> JString<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust select range");
+        return env.new_string(empty_selection_json()).unwrap_or_default();
+    }
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return env.new_string(empty_selection_json()).unwrap_or_default();
+        }
+    };
+    let sel = layout.select_range(
+        page_index as usize,
+        json_f32(x1),
+        json_f32(y1),
+        json_f32(x2),
+        json_f32(y2),
+    );
+    use std::fmt::Write;
+    let mut json = String::with_capacity(sel.text.len() + sel.rects.len() * 32 + 96);
+    json.push_str("{\"text\":\"");
+    push_json_escaped(&mut json, &sel.text);
+    json.push_str("\",\"rects\":[");
+    for (idx, rect) in sel.rects.iter().enumerate() {
+        if idx > 0 {
+            json.push(',');
+        }
+        let _ = write!(
+            json,
+            "[{},{},{},{}]",
+            json_f32(rect[0]),
+            json_f32(rect[1]),
+            json_f32(rect[2]),
+            json_f32(rect[3])
+        );
+    }
+    let _ = write!(
+        json,
+        "],\"startBlock\":{},\"startChar\":{},\"endBlock\":{},\"endChar\":{}}}",
+        sel.start_block, sel.start_char, sel.end_block, sel.end_char
+    );
+    env.new_string(json).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeDisposeLayout(
+    _env: JNIEnv,
+    _class: JClass,
+    layout_handle: jlong,
+) {
+    if let Ok(mut map) = layouts_map().lock() {
+        map.remove(&layout_handle);
+    }
 }

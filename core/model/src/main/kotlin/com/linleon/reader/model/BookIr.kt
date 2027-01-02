@@ -14,6 +14,9 @@ enum class BookRenderEngineMode {
 
     /** Forces the Readium WebView compatibility engine. */
     COMPATIBILITY_WEBVIEW,
+
+    /** Uses the experimental Rust layout and direct Canvas render engine. */
+    RUST_RENDER,
 }
 
 /** Codec for persisting per-book render engine overrides in DataStore and JSON backups. */

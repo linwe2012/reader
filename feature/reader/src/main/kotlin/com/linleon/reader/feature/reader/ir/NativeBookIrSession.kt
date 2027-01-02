@@ -198,6 +198,10 @@ class NativeBookIrSession private constructor(
 
     val chapterCount: Int get() = manifest.chapters.size
 
+    /** Live native Rust book handle for direct render calls; returns 0 when closed. */
+    val bookHandle: Long
+        get() = synchronized(this) { if (closed) 0L else handle }
+
     private val tocTitleByChapter: Map<Int, String> by lazy {
         val exact = HashMap<Int, Pair<Int, String>>()
         for (node in manifest.toc) {

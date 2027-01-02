@@ -513,6 +513,7 @@ class RoomAppDataBackupManager(
             .put("pageLightingOverlayEnabled", s.pageLightingOverlayEnabled)
             .put("pbrFullMinDurationMs", s.sanitizedPbrFullMinDurationMs)
             .put("developerPbrVisualsEnabled", s.developerPbrVisualsEnabled)
+            .put("rustRenderEngineEnabled", s.rustRenderEngineEnabled)
             .put("fullScreenMode", s.fullScreenMode)
             .put("hideReaderStatusBar", s.hideReaderStatusBar)
             .put("hideReaderNavigationBar", s.hideReaderNavigationBar)
@@ -834,6 +835,8 @@ class RoomAppDataBackupManager(
                     .coerceIn(ReaderSettings.MIN_PBR_FULL_MIN_DURATION_MS, ReaderSettings.MAX_PBR_FULL_MIN_DURATION_MS),
             developerPbrVisualsEnabled =
                 o.optBoolean("developerPbrVisualsEnabled", base.developerPbrVisualsEnabled),
+            rustRenderEngineEnabled =
+                o.optBoolean("rustRenderEngineEnabled", base.rustRenderEngineEnabled),
             fullScreenMode = o.optBoolean("fullScreenMode", base.fullScreenMode),
             hideReaderStatusBar = o.optBoolean("hideReaderStatusBar", base.hideReaderStatusBar),
             hideReaderNavigationBar = o.optBoolean("hideReaderNavigationBar", base.hideReaderNavigationBar),

@@ -1869,4 +1869,10 @@
     <string name="reader_media_loading">Loading media…</string>
     <string name="reader_media_unavailable">Media unavailable</string>
     <string name="reader_media_error">Playback failed</string>
+    <string name="settings_dev_rust_render_title">Rust render engine (experimental)</string>
+    <string name="settings_dev_rust_render_sub">Render EPUB, AZW3, MOBI, Markdown, and TXT directly with the Rust layout and Canvas engine</string>
+    <string name="reader_engine_label">Render engine</string>
+    <string name="reader_engine_webview">WebView</string>
+    <string name="reader_engine_native">Native</string>
+    <string name="reader_engine_rust">Rust</string>
 </resources>
