@@ -17,8 +17,9 @@ use super::css::{
     MAX_IMPORT_DEPTH, MAX_RULES_PER_CHAPTER, MAX_STYLESHEET_BYTES, MAX_TOTAL_CSS_BYTES_PER_BOOK,
 };
 use super::html::{
-    extract_stylesheet_links, parse_html_to_chapter_with_caps, parse_html_to_chapter_with_layout,
-    resolve_relative_path, HtmlLayoutContext, HtmlLinkContext,
+    extract_stylesheet_links, is_safe_archive_entry_path, parse_html_to_chapter_with_caps,
+    parse_html_to_chapter_with_layout, resolve_safe_archive_path, HtmlLayoutContext,
+    HtmlLinkContext,
 };
 use super::smil::{
     parse_smil, MAX_SMIL_FILES_PER_BOOK, MAX_SMIL_FILE_BYTES, MAX_SMIL_SYNC_POINTS,
@@ -28,6 +29,15 @@ use super::{
     html_has_heading_tag, should_replace_toc_with_semantic, toc_needs_semantic_scan,
     MAX_OUTLINE_SCAN_BYTES, MAX_OUTLINE_SCAN_CHAPTERS,
 };
+
+/// Maximum number of ZIP directory entries accepted from a single EPUB archive.
+pub const MAX_ZIP_ENTRIES: usize = 20_000;
+/// Maximum byte size read from a single EPUB metadata XML entry (container/encryption/OPF/nav/NCX).
+pub const MAX_METADATA_XML_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum byte size read from a single EPUB chapter XHTML entry.
+pub const MAX_CHAPTER_BYTES: usize = 32 * 1024 * 1024;
+/// Maximum byte size read from a single EPUB binary resource (image/font/media).
+pub const MAX_RESOURCE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 enum FontObfuscation {
@@ -67,12 +77,24 @@ impl EpubBook {
         let file = File::open(path).map_err(|e| format!("Failed to open EPUB file: {e}"))?;
         let mut archive =
             ZipArchive::new(file).map_err(|e| format!("Invalid EPUB ZIP archive: {e}"))?;
+        if archive.len() > MAX_ZIP_ENTRIES {
+            return Err(format!(
+                "EPUB archive has too many entries ({} > {MAX_ZIP_ENTRIES})",
+                archive.len()
+            ));
+        }
 
         let mut fallback_reason = FallbackReason::None;
         let mut fallback_detail = String::new();
 
         // Check for DRM in META-INF/encryption.xml (keeping font obfuscation entries to unwrap lazily)
-        let enc_xml_opt = read_zip_string(&mut archive, "META-INF/encryption.xml");
+        let enc_xml_opt = read_zip_string_strict(
+            &mut archive,
+            "META-INF/encryption.xml",
+            MAX_METADATA_XML_BYTES,
+        )
+        .ok()
+        .flatten();
         if let Some(ref enc_xml) = enc_xml_opt {
             let lower = enc_xml.to_ascii_lowercase();
             let has_encrypted_data = lower.contains("encrypteddata");
@@ -86,12 +108,19 @@ impl EpubBook {
         }
 
         // Locate OPF via META-INF/container.xml
-        let opf_path = read_zip_string(&mut archive, "META-INF/container.xml")
-            .and_then(|xml| parse_container_opf_path(&xml))
-            .or_else(|| find_first_opf(&mut archive))
-            .ok_or_else(|| "EPUB is missing OPF package document".to_string())?;
+        let opf_path = read_zip_string_strict(
+            &mut archive,
+            "META-INF/container.xml",
+            MAX_METADATA_XML_BYTES,
+        )
+        .ok()
+        .flatten()
+        .and_then(|xml| parse_container_opf_path(&xml))
+        .filter(|p| is_safe_archive_entry_path(p))
+        .or_else(|| find_first_opf(&mut archive))
+        .ok_or_else(|| "EPUB is missing OPF package document".to_string())?;
 
-        let opf_xml = read_zip_string(&mut archive, &opf_path)
+        let opf_xml = read_zip_string_strict(&mut archive, &opf_path, MAX_METADATA_XML_BYTES)?
             .ok_or_else(|| format!("Cannot read OPF at {opf_path}"))?;
 
         let parsed_opf = parse_opf(&opf_xml, &opf_path)?;
@@ -106,7 +135,13 @@ impl EpubBook {
 
         for idref in &parsed_opf.spine_ids {
             if let Some(item) = parsed_opf.items.get(idref) {
-                let resolved = resolve_relative_path(&opf_path, &item.href);
+                let Some(resolved) = resolve_safe_archive_path(&opf_path, &item.href) else {
+                    if fallback_reason == FallbackReason::None {
+                        fallback_reason = FallbackReason::ParseError;
+                        fallback_detail = format!("Unsafe EPUB spine resource path: {}", item.href);
+                    }
+                    continue;
+                };
                 let idx = spine_hrefs.len() as u32;
                 let decoded_resolved = percent_decode(&resolved);
                 let first_size = archive.by_name(&resolved).ok().map(|entry| entry.size());
@@ -144,16 +179,22 @@ impl EpubBook {
         // Parse TOC from EPUB3 nav first, else EPUB2 NCX
         let mut toc: Vec<TocNode> = Vec::new();
         if let Some(nav_href) = parsed_opf.nav_href.as_deref() {
-            let nav_path = resolve_relative_path(&opf_path, nav_href);
-            if let Some(nav_html) = read_zip_string(&mut archive, &nav_path) {
-                toc = parse_epub3_nav_toc(&nav_html, &nav_path, &href_to_chapter_idx);
+            if let Some(nav_path) = resolve_safe_archive_path(&opf_path, nav_href) {
+                if let Ok(Some(nav_html)) =
+                    read_zip_string_strict(&mut archive, &nav_path, MAX_METADATA_XML_BYTES)
+                {
+                    toc = parse_epub3_nav_toc(&nav_html, &nav_path, &href_to_chapter_idx);
+                }
             }
         }
         if toc.is_empty() {
             if let Some(ncx_href) = parsed_opf.ncx_href.as_deref() {
-                let ncx_path = resolve_relative_path(&opf_path, ncx_href);
-                if let Some(ncx_xml) = read_zip_string(&mut archive, &ncx_path) {
-                    toc = parse_ncx_toc(&ncx_xml, &ncx_path, &href_to_chapter_idx);
+                if let Some(ncx_path) = resolve_safe_archive_path(&opf_path, ncx_href) {
+                    if let Ok(Some(ncx_xml)) =
+                        read_zip_string_strict(&mut archive, &ncx_path, MAX_METADATA_XML_BYTES)
+                    {
+                        toc = parse_ncx_toc(&ncx_xml, &ncx_path, &href_to_chapter_idx);
+                    }
                 }
             }
         }
@@ -240,7 +281,7 @@ impl EpubBook {
         let cover_resource = parsed_opf
             .cover_href
             .as_deref()
-            .map(|h| resolve_relative_path(&opf_path, h))
+            .and_then(|h| resolve_safe_archive_path(&opf_path, h))
             .unwrap_or_default();
 
         let fallback_title = path
@@ -273,7 +314,7 @@ impl EpubBook {
                 it.media_type.eq_ignore_ascii_case("text/css")
                     || it.href.to_ascii_lowercase().ends_with(".css")
             })
-            .map(|it| resolve_relative_path(&opf_path, &it.href))
+            .filter_map(|it| resolve_safe_archive_path(&opf_path, &it.href))
             .collect();
         css_manifest_hrefs.sort();
         css_manifest_hrefs.dedup();
@@ -290,9 +331,12 @@ impl EpubBook {
                 let overlay_id = item.media_overlay.trim();
                 if !overlay_id.is_empty() {
                     if let Some(overlay_item) = parsed_opf.items.get(overlay_id) {
-                        let resolved = resolve_relative_path(&opf_path, &overlay_item.href);
-                        if !resolved.is_empty() && smil_seen.insert(resolved.clone()) {
-                            smil_manifest_hrefs.push(resolved);
+                        if let Some(resolved) =
+                            resolve_safe_archive_path(&opf_path, &overlay_item.href)
+                        {
+                            if smil_seen.insert(resolved.clone()) {
+                                smil_manifest_hrefs.push(resolved);
+                            }
                         }
                     }
                 }
@@ -305,8 +349,7 @@ impl EpubBook {
                 it.media_type.eq_ignore_ascii_case("application/smil+xml")
                     || it.href.to_ascii_lowercase().ends_with(".smil")
             })
-            .map(|it| resolve_relative_path(&opf_path, &it.href))
-            .filter(|p| !p.is_empty())
+            .filter_map(|it| resolve_safe_archive_path(&opf_path, &it.href))
             .collect();
         extra_smil.sort();
         for p in extra_smil {
@@ -357,7 +400,7 @@ impl EpubBook {
             .get(idx)
             .map(|c| c.title.clone())
             .unwrap_or_default();
-        let html = read_zip_string(&mut self.archive, &href)
+        let html = read_zip_string_strict(&mut self.archive, &href, MAX_CHAPTER_BYTES)?
             .ok_or_else(|| format!("EPUB chapter not found in archive: {href}"))?;
         Ok((html, fallback_title))
     }
@@ -379,7 +422,7 @@ impl EpubBook {
             .get(idx)
             .map(|c| c.title.clone())
             .unwrap_or_default();
-        let html = read_zip_string(&mut self.archive, &href)
+        let html = read_zip_string_strict(&mut self.archive, &href, MAX_CHAPTER_BYTES)?
             .ok_or_else(|| format!("EPUB chapter not found in archive: {href}"))?;
 
         let (linked_rules, saw_remote_css) = self.load_linked_css_for_chapter(&href, &html);
@@ -618,31 +661,12 @@ impl EpubBook {
     }
 
     pub fn load_resource(&mut self, resource_path: &str) -> Result<Vec<u8>, String> {
-        let clean = resource_path.trim_start_matches('/');
-        let mut raw: Option<Vec<u8>> = None;
-        if let Ok(mut entry) = self.archive.by_name(clean) {
-            let mut buf = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
-            entry
-                .read_to_end(&mut buf)
-                .map_err(|e| format!("Failed reading EPUB resource {clean}: {e}"))?;
-            raw = Some(buf);
+        if !is_safe_archive_entry_path(resource_path) {
+            return Err(format!("Unsafe EPUB resource path: {resource_path}"));
         }
-        let mut raw = match raw {
-            Some(buf) => buf,
-            None => {
-                // Case-insensitive / URL-decoded fallback
-                let decoded = percent_decode(clean);
-                if let Ok(mut entry) = self.archive.by_name(&decoded) {
-                    let mut buf = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
-                    entry
-                        .read_to_end(&mut buf)
-                        .map_err(|e| format!("Failed reading EPUB resource {decoded}: {e}"))?;
-                    buf
-                } else {
-                    return Err(format!("EPUB resource not found: {resource_path}"));
-                }
-            }
-        };
+        let clean = resource_path.trim_start_matches('/');
+        let mut raw = read_zip_bytes_strict(&mut self.archive, clean, MAX_RESOURCE_BYTES)?
+            .ok_or_else(|| format!("EPUB resource not found: {resource_path}"))?;
         // Transparently de-obfuscate IDPF/Adobe embedded fonts if listed in META-INF/encryption.xml.
         let decoded_key = percent_decode(clean);
         if let Some(obf) = self
@@ -715,9 +739,12 @@ fn unwrap_woff1_to_sfnt(woff: &[u8]) -> Option<Vec<u8>> {
         }
         let table_offset = out.len() as u32;
         if comp_len < orig_len {
-            let mut decoder = ZlibDecoder::new(&woff[offset..end]);
-            let mut decompressed = Vec::with_capacity(orig_len);
-            decoder.read_to_end(&mut decompressed).ok()?;
+            let decoder = ZlibDecoder::new(&woff[offset..end]);
+            let mut decompressed = Vec::with_capacity(orig_len.min(1024 * 1024));
+            decoder
+                .take((orig_len as u64).saturating_add(1))
+                .read_to_end(&mut decompressed)
+                .ok()?;
             if decompressed.len() != orig_len {
                 return None;
             }
@@ -749,24 +776,51 @@ fn decode_xml_bytes(buf: &[u8]) -> String {
     String::from_utf8_lossy(buf).into_owned()
 }
 
-fn read_zip_string(archive: &mut ZipArchive<File>, name: &str) -> Option<String> {
+/// Reads a ZIP entry strictly bounded by `max_bytes` using `Read::take(max_bytes + 1)`
+/// so deceptive ZIP headers declaring tiny uncompressed sizes cannot trigger OOM.
+fn read_zip_bytes_strict(
+    archive: &mut ZipArchive<File>,
+    name: &str,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, String> {
+    if !is_safe_archive_entry_path(name) {
+        return Err(format!("Unsafe EPUB archive path: {name}"));
+    }
     let clean = name.trim_start_matches('/');
-    let mut buf = Vec::new();
-    if let Ok(mut entry) = archive.by_name(clean) {
-        if entry.read_to_end(&mut buf).is_ok() {
-            return Some(decode_xml_bytes(&buf));
+    let limit = (max_bytes as u64).saturating_add(1);
+    let read_entry = |entry: zip::read::ZipFile<'_, File>, label: &str| -> Result<Vec<u8>, String> {
+        let mut buf = Vec::with_capacity(entry.size().min(max_bytes as u64).min(1024 * 1024) as usize);
+        entry
+            .take(limit)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("Failed reading EPUB entry {label}: {e}"))?;
+        if buf.len() > max_bytes {
+            return Err(format!(
+                "EPUB entry {label} exceeds maximum allowed size ({max_bytes} bytes)"
+            ));
         }
+        Ok(buf)
+    };
+
+    if let Ok(entry) = archive.by_name(clean) {
+        return read_entry(entry, clean).map(Some);
     }
     let decoded = percent_decode(clean);
-    if decoded != clean {
-        if let Ok(mut entry) = archive.by_name(&decoded) {
-            buf.clear();
-            if entry.read_to_end(&mut buf).is_ok() {
-                return Some(decode_xml_bytes(&buf));
-            }
+    if decoded != clean && is_safe_archive_entry_path(&decoded) {
+        if let Ok(entry) = archive.by_name(&decoded) {
+            return read_entry(entry, &decoded).map(Some);
         }
     }
-    None
+    Ok(None)
+}
+
+fn read_zip_string_strict(
+    archive: &mut ZipArchive<File>,
+    name: &str,
+    max_bytes: usize,
+) -> Result<Option<String>, String> {
+    read_zip_bytes_strict(archive, name, max_bytes)
+        .map(|opt| opt.map(|buf| decode_xml_bytes(&buf)))
 }
 
 fn read_zip_string_bounded(
@@ -774,6 +828,9 @@ fn read_zip_string_bounded(
     name: &str,
     max_bytes: usize,
 ) -> Option<String> {
+    if !is_safe_archive_entry_path(name) {
+        return None;
+    }
     let clean = name.trim_start_matches('/');
     let mut buf = Vec::new();
     if let Ok(entry) = archive.by_name(clean) {
@@ -782,7 +839,7 @@ fn read_zip_string_bounded(
         }
     }
     let decoded = percent_decode(clean);
-    if decoded != clean {
+    if decoded != clean && is_safe_archive_entry_path(&decoded) {
         if let Ok(entry) = archive.by_name(&decoded) {
             buf.clear();
             if entry.take(max_bytes as u64).read_to_end(&mut buf).is_ok() {
@@ -796,7 +853,7 @@ fn read_zip_string_bounded(
 fn find_first_opf(archive: &mut ZipArchive<File>) -> Option<String> {
     for i in 0..archive.len() {
         if let Some(name) = archive.name_for_index(i) {
-            if name.to_ascii_lowercase().ends_with(".opf") {
+            if name.to_ascii_lowercase().ends_with(".opf") && is_safe_archive_entry_path(name) {
                 return Some(name.to_string());
             }
         }
@@ -1374,7 +1431,9 @@ fn push_toc_node(
         Some((f, a)) => (f, a.to_string()),
         None => (raw_src, String::new()),
     };
-    let resolved = resolve_relative_path(base_path, file_part);
+    let Some(resolved) = resolve_safe_archive_path(base_path, file_part) else {
+        return;
+    };
     let chapter_index = href_to_chapter
         .get(&resolved)
         .copied()

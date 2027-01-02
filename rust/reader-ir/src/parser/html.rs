@@ -49,6 +49,15 @@ impl<'a> Default for HtmlLayoutContext<'a> {
     }
 }
 
+/// Maximum byte length of a single HTML/XHTML tag header `<...>` parsed for attributes.
+const MAX_TAG_BYTES: usize = 64 * 1024;
+/// Maximum number of attributes retained on a single HTML/XHTML tag.
+const MAX_ATTRS_PER_TAG: usize = 64;
+/// Maximum byte length retained for a single HTML/XHTML attribute value.
+const MAX_ATTR_VALUE_BYTES: usize = 16 * 1024;
+/// Maximum nesting depth tracked on the HTML DOM stack to guard against unclosed-tag bombs.
+const MAX_DOM_DEPTH: usize = 256;
+
 /// Extract `<link rel="stylesheet" href="...">` hrefs from an HTML/XHTML document in document order.
 pub fn extract_stylesheet_links(html: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -68,9 +77,21 @@ pub fn extract_stylesheet_links(html: &str) -> Vec<String> {
                 break;
             }
         }
+        if html[pos..].starts_with("<![CDATA[") {
+            if let Some(end) = html[pos + 9..].find("]]>") {
+                pos += 9 + end + 3;
+                continue;
+            } else {
+                break;
+            }
+        }
         let Some(close_rel) = html[pos + 1..].find('>') else {
             break;
         };
+        if close_rel > MAX_TAG_BYTES {
+            pos += close_rel + 2;
+            continue;
+        }
         let raw_tag = &html[pos + 1..pos + 1 + close_rel];
         pos += close_rel + 2;
         let trimmed = raw_tag.trim();
@@ -125,6 +146,160 @@ pub(crate) fn normalize_kindle_embed_uri(raw: &str) -> Option<String> {
     Some(format!("mobi-img:{idx}"))
 }
 
+/// Returns `true` if `path` starts with a Windows drive prefix (e.g. `C:` or `c:/`).
+pub(crate) fn has_windows_drive_prefix(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+/// Returns `true` if `href` uses a dangerous executable or HTML data URI scheme.
+/// ASCII whitespace and control characters are ignored before checking the scheme prefix.
+pub(crate) fn is_dangerous_link_scheme(href: &str) -> bool {
+    let normalized: String = href
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && !c.is_ascii_control())
+        .map(|c| c.to_ascii_lowercase())
+        .take(32)
+        .collect();
+    normalized.starts_with("javascript:")
+        || normalized.starts_with("vbscript:")
+        || normalized.starts_with("data:text/html")
+}
+
+/// Lightweight percent-decoder used strictly for archive path safety checks.
+pub(crate) fn percent_decode_path(input: &str) -> String {
+    let mut out = Vec::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Checks whether a single relative/archive path string is free of NUL bytes, backslashes,
+/// Windows drive letters, and `..` traversal escaping the archive root.
+pub(crate) fn is_safe_archive_entry_path(raw: &str) -> bool {
+    let check_one = |s: &str| -> bool {
+        if s.is_empty() || s.contains('\0') || s.contains('\\') {
+            return false;
+        }
+        let trimmed = s.trim_start_matches('/');
+        if trimmed.is_empty() || has_windows_drive_prefix(trimmed) {
+            return false;
+        }
+        let mut depth: usize = 0;
+        for seg in trimmed.split('/') {
+            if has_windows_drive_prefix(seg) {
+                return false;
+            }
+            match seg {
+                "" | "." => {}
+                ".." => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
+                _ => depth += 1,
+            }
+        }
+        depth > 0
+    };
+    if !check_one(raw) {
+        return false;
+    }
+    let decoded = percent_decode_path(raw);
+    decoded == raw || check_one(&decoded)
+}
+
+/// Safely resolves a relative archive path against `base_href`.
+/// Rejects NUL bytes, backslashes, Windows drive letters, remote/data/script schemes,
+/// and `..` traversal above the archive root (including percent-encoded forms).
+pub(crate) fn resolve_safe_archive_path(base_href: &str, rel: &str) -> Option<String> {
+    let clean = rel
+        .trim()
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if clean.is_empty()
+        || clean.contains('\0')
+        || clean.contains('\\')
+        || has_windows_drive_prefix(clean)
+        || is_dangerous_link_scheme(clean)
+    {
+        return None;
+    }
+    let lower = clean.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("tel:")
+        || lower.starts_with("//")
+    {
+        return None;
+    }
+    let decoded_clean = percent_decode_path(clean);
+    if decoded_clean.contains('\0')
+        || decoded_clean.contains('\\')
+        || has_windows_drive_prefix(decoded_clean.trim_start_matches('/'))
+        || is_dangerous_link_scheme(&decoded_clean)
+    {
+        return None;
+    }
+    // Check traversal on decoded path against base_href too so `%2e%2e%2f` cannot escape root.
+    let base_dir = match base_href.rfind('/') {
+        Some(idx) => &base_href[..idx],
+        None => "",
+    };
+    let check_resolve = |target: &str| -> Option<String> {
+        let stripped = target.trim_start_matches('/');
+        if stripped.is_empty() || has_windows_drive_prefix(stripped) {
+            return None;
+        }
+        let mut parts: Vec<&str> = if base_dir.is_empty() {
+            Vec::new()
+        } else {
+            base_dir.split('/').filter(|p| !p.is_empty()).collect()
+        };
+        for seg in stripped.split('/') {
+            if has_windows_drive_prefix(seg) {
+                return None;
+            }
+            match seg {
+                "" | "." => {}
+                ".." => {
+                    parts.pop()?;
+                }
+                other => parts.push(other),
+            }
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join("/"))
+        }
+    };
+    let _ = check_resolve(&decoded_clean)?;
+    check_resolve(clean)
+}
+
 pub fn resolve_relative_path(base_href: &str, rel: &str) -> String {
     let clean = rel
         .trim()
@@ -134,39 +309,24 @@ pub fn resolve_relative_path(base_href: &str, rel: &str) -> String {
         .split('?')
         .next()
         .unwrap_or("");
-    if clean.is_empty() {
+    if clean.is_empty() || clean.contains('\0') || clean.contains('\\') {
         return String::new();
     }
     if let Some(mobi_img) = normalize_kindle_embed_uri(clean) {
         return mobi_img;
     }
-    if clean.starts_with("http://")
-        || clean.starts_with("https://")
-        || clean.starts_with("data:")
-        || clean.starts_with("mobi-img:")
+    if has_windows_drive_prefix(clean.trim_start_matches('/')) || is_dangerous_link_scheme(clean) {
+        return String::new();
+    }
+    let lower = clean.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("data:")
+        || lower.starts_with("mobi-img:")
     {
         return clean.to_string();
     }
-    let clean = clean.trim_start_matches('/');
-    let base_dir = match base_href.rfind('/') {
-        Some(idx) => &base_href[..idx],
-        None => "",
-    };
-    let mut parts: Vec<&str> = if base_dir.is_empty() {
-        Vec::new()
-    } else {
-        base_dir.split('/').filter(|p| !p.is_empty()).collect()
-    };
-    for seg in clean.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            other => parts.push(other),
-        }
-    }
-    parts.join("/")
+    resolve_safe_archive_path(base_href, clean).unwrap_or_default()
 }
 
 /// Decode common HTML/XML named and numeric character entities.
@@ -176,11 +336,14 @@ pub fn decode_html_entities(input: &str) -> String {
     }
     let mut out = String::with_capacity(input.len());
     let bytes = input.as_bytes();
+    let len = bytes.len();
     let mut i = 0;
-    while i < bytes.len() {
+    while i < len {
         if bytes[i] == b'&' {
-            if let Some(semi_rel) = input[i + 1..].find(';') {
-                if semi_rel <= 12 {
+            // Scan at most 13 bytes ahead for `;` (avoids O(n^2) on malformed '&' runs).
+            let search_end = len.min(i + 1 + 13);
+            if let Some(semi_rel) = bytes[i + 1..search_end].iter().position(|&b| b == b';') {
+                if semi_rel > 0 && semi_rel <= 12 {
                     let entity = &input[i + 1..i + 1 + semi_rel];
                     if let Some(decoded) = decode_single_entity(entity) {
                         out.push_str(&decoded);
@@ -200,10 +363,16 @@ pub fn decode_html_entities(input: &str) -> String {
 fn decode_single_entity(entity: &str) -> Option<String> {
     if let Some(hex) = entity.strip_prefix("#x").or_else(|| entity.strip_prefix("#X")) {
         let code = u32::from_str_radix(hex, 16).ok()?;
+        if code == 0 {
+            return None;
+        }
         return char::from_u32(code).map(|c| c.to_string());
     }
     if let Some(dec) = entity.strip_prefix('#') {
         let code = dec.parse::<u32>().ok()?;
+        if code == 0 {
+            return None;
+        }
         return char::from_u32(code).map(|c| c.to_string());
     }
     let s = match entity {
@@ -420,6 +589,9 @@ fn parse_tag_attrs(tag_body: &str) -> (String, HashMap<String, String>) {
     let name = tag_body[name_start..name_end].to_ascii_lowercase();
 
     while let Some(&(i, c)) = chars.peek() {
+        if attrs.len() >= MAX_ATTRS_PER_TAG {
+            break;
+        }
         if c.is_whitespace() || c == '/' {
             chars.next();
             continue;
@@ -461,7 +633,8 @@ fn parse_tag_attrs(tag_body: &str) -> (String, HashMap<String, String>) {
                         chars.next();
                     }
                     let v_end = chars.peek().map(|&(idx, _)| idx).unwrap_or(tag_body.len());
-                    val = decode_html_entities(&tag_body[v_start..v_end]);
+                    let raw_val = clamp_str_len(&tag_body[v_start..v_end], MAX_ATTR_VALUE_BYTES);
+                    val = decode_html_entities(raw_val);
                     if chars.peek().is_some() {
                         chars.next();
                     }
@@ -474,15 +647,27 @@ fn parse_tag_attrs(tag_body: &str) -> (String, HashMap<String, String>) {
                         chars.next();
                     }
                     let v_end = chars.peek().map(|&(idx, _)| idx).unwrap_or(tag_body.len());
-                    val = decode_html_entities(&tag_body[v_start..v_end]);
+                    let raw_val = clamp_str_len(&tag_body[v_start..v_end], MAX_ATTR_VALUE_BYTES);
+                    val = decode_html_entities(raw_val);
                 }
             }
         }
-        if !key.is_empty() {
+        if !key.is_empty() && key.len() <= 256 {
             attrs.insert(key, val);
         }
     }
     (name, attrs)
+}
+
+fn clamp_str_len(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 fn is_void_html_tag(tag: &str) -> bool {
@@ -900,7 +1085,7 @@ fn resolve_link(
     }
 
     let raw_href = attrs.get("href")?.trim();
-    if raw_href.is_empty() {
+    if raw_href.is_empty() || is_dangerous_link_scheme(raw_href) {
         return None;
     }
     let lower = raw_href.to_ascii_lowercase();
@@ -1455,11 +1640,17 @@ pub fn parse_html_to_chapter_with_layout(
                     }
                     pos += 9 + end + 3;
                     continue;
+                } else {
+                    break;
                 }
             }
             let Some(close_rel) = html[pos + 1..].find('>') else {
                 break;
             };
+            if close_rel > MAX_TAG_BYTES {
+                pos += close_rel + 2;
+                continue;
+            }
             let raw_tag = &html[pos + 1..pos + 1 + close_rel];
             pos += close_rel + 2;
 
@@ -3199,7 +3390,7 @@ pub fn parse_html_to_chapter_with_layout(
             if is_self_closing && el_style.force_break_after {
                 force_page_break(&mut blocks);
             }
-            if !is_self_closing {
+            if !is_self_closing && dom_stack.len() < MAX_DOM_DEPTH {
                 dom_stack.push(DomFrame {
                     node: el_node,
                     style: el_style,

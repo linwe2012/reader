@@ -3,7 +3,7 @@ use quick_xml::Reader as XmlReader;
 
 pub use crate::SmilSyncPoint;
 
-use super::html::resolve_relative_path;
+use super::html::resolve_safe_archive_path;
 
 /// Maximum number of `.smil` overlay documents read from a single EPUB.
 pub const MAX_SMIL_FILES_PER_BOOK: usize = 512;
@@ -139,7 +139,7 @@ fn finalize_par(
     if raw_audio.is_empty() {
         return None;
     }
-    let audio_href = resolve_relative_path(smil_path, &raw_audio);
+    let audio_href = resolve_safe_archive_path(smil_path, &raw_audio)?;
     if audio_href.is_empty() {
         return None;
     }
@@ -159,10 +159,10 @@ fn finalize_par(
     };
 
     let text_href = if !file_part.is_empty() {
-        resolve_relative_path(smil_path, file_part)
+        resolve_safe_archive_path(smil_path, file_part)?
     } else if let Some(seq_ref) = inherited_textref {
         let (seq_file, _) = seq_ref.trim().split_once('#').unwrap_or((seq_ref.trim(), ""));
-        resolve_relative_path(smil_path, seq_file)
+        resolve_safe_archive_path(smil_path, seq_file)?
     } else {
         String::new()
     };
