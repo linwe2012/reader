@@ -1439,7 +1439,31 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridg
     };
     let chapter = match book_arc.lock() {
         Ok(mut entry) => match entry.book.load_chapter(chapter_index as u32) {
-            Ok(ch) => ch,
+            Ok(mut ch) => {
+                for block in &mut ch.blocks {
+                    if let reader_ir_core::Block::Image {
+                        resource_path,
+                        width_px,
+                        height_px,
+                        ..
+                    } = block
+                    {
+                        if (*width_px == 0 || *height_px == 0) && !resource_path.is_empty() {
+                            if let Ok(bytes) = entry.book.load_resource(resource_path) {
+                                if let Some((w, h)) =
+                                    reader_ir_core::render::media_embed::probe_image_dimensions(
+                                        &bytes,
+                                    )
+                                {
+                                    *width_px = w;
+                                    *height_px = h;
+                                }
+                            }
+                        }
+                    }
+                }
+                ch
+            }
             Err(e) => {
                 set_last_error(e);
                 return 0;
@@ -2090,7 +2114,31 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridg
     };
     let chapter = match book_arc.lock() {
         Ok(mut entry) => match entry.book.load_chapter(chapter_index as u32) {
-            Ok(ch) => ch,
+            Ok(mut ch) => {
+                for block in &mut ch.blocks {
+                    if let reader_ir_core::Block::Image {
+                        resource_path,
+                        width_px,
+                        height_px,
+                        ..
+                    } = block
+                    {
+                        if (*width_px == 0 || *height_px == 0) && !resource_path.is_empty() {
+                            if let Ok(bytes) = entry.book.load_resource(resource_path) {
+                                if let Some((w, h)) =
+                                    reader_ir_core::render::media_embed::probe_image_dimensions(
+                                        &bytes,
+                                    )
+                                {
+                                    *width_px = w;
+                                    *height_px = h;
+                                }
+                            }
+                        }
+                    }
+                }
+                ch
+            }
             Err(e) => {
                 set_last_error(e);
                 return 0;

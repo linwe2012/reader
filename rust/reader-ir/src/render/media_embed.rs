@@ -96,6 +96,82 @@ pub fn is_png_bytes(bytes: &[u8]) -> bool {
     bytes.len() >= PNG_MAGIC.len() && &bytes[..PNG_MAGIC.len()] == PNG_MAGIC
 }
 
+/// Probes natural `(width_px, height_px)` directly from PNG, GIF, JPEG, or WebP header bytes
+/// without performing a full image decode. Returns `None` on unknown or truncated data.
+pub fn probe_image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() >= 24 && is_png_bytes(bytes) && &bytes[12..16] == b"IHDR" {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    if bytes.len() >= 10 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a") {
+        let w = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
+        let h = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    if bytes.len() >= 30 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        match &bytes[12..16] {
+            b"VP8X" => {
+                let w = 1 + (bytes[24] as u32 | ((bytes[25] as u32) << 8) | ((bytes[26] as u32) << 16));
+                let h = 1 + (bytes[27] as u32 | ((bytes[28] as u32) << 8) | ((bytes[29] as u32) << 16));
+                return (w > 0 && h > 0).then_some((w, h));
+            }
+            b"VP8L" if bytes.len() >= 25 && bytes[20] == 0x2F => {
+                let b1 = bytes[21] as u32;
+                let b2 = bytes[22] as u32;
+                let b3 = bytes[23] as u32;
+                let b4 = bytes[24] as u32;
+                let w = 1 + (b1 | ((b2 & 0x3F) << 8));
+                let h = 1 + (((b2 >> 6) | (b3 << 2) | ((b4 & 0x0F) << 10)));
+                return (w > 0 && h > 0).then_some((w, h));
+            }
+            b"VP8 " if bytes.len() >= 30 && bytes[23..26] == [0x9D, 0x01, 0x2A] => {
+                let w = (u16::from_le_bytes([bytes[26], bytes[27]]) & 0x3FFF) as u32;
+                let h = (u16::from_le_bytes([bytes[28], bytes[29]]) & 0x3FFF) as u32;
+                return (w > 0 && h > 0).then_some((w, h));
+            }
+            _ => return None,
+        }
+    }
+    if bytes.len() >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+        let mut i = 2usize;
+        while i + 3 < bytes.len() {
+            if bytes[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            while i < bytes.len() && bytes[i] == 0xFF {
+                i += 1;
+            }
+            if i >= bytes.len() {
+                break;
+            }
+            let marker = bytes[i];
+            i += 1;
+            if marker == 0xD9 || marker == 0xDA {
+                break;
+            }
+            if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+                continue;
+            }
+            if i + 2 > bytes.len() {
+                break;
+            }
+            let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+            if seg_len < 2 || i + seg_len > bytes.len() {
+                break;
+            }
+            if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) && seg_len >= 7 {
+                let h = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+                let w = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+                return (w > 0 && h > 0).then_some((w, h));
+            }
+            i += seg_len;
+        }
+    }
+    None
+}
+
 /// Replaces `currentColor` / `currentcolor` occurrences with `#RRGGBB` derived from `ink_argb`.
 pub fn apply_svg_ink_color(svg_xml: &str, ink_argb: u32) -> Cow<'_, str> {
     if svg_uses_current_color(svg_xml) {
@@ -578,5 +654,35 @@ mod tests {
         assert!(uri.starts_with("data:image/png;base64,iVBOR"));
         assert!(encode_png_data_uri(&rgba, 3, 2).is_none());
         assert!(encode_png_data_uri(&[], 0, 0).is_none());
+    }
+
+    #[test]
+    fn probe_image_dimensions_parses_png_gif_jpeg_and_webp() {
+        let mut png = Vec::new();
+        png.extend_from_slice(PNG_MAGIC);
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&800u32.to_be_bytes());
+        png.extend_from_slice(&1200u32.to_be_bytes());
+        assert_eq!(probe_image_dimensions(&png), Some((800, 1200)));
+
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&320u16.to_le_bytes());
+        gif.extend_from_slice(&240u16.to_le_bytes());
+        assert_eq!(probe_image_dimensions(&gif), Some((320, 240)));
+
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x0B, 0x08];
+        jpeg.extend_from_slice(&600u16.to_be_bytes());
+        jpeg.extend_from_slice(&400u16.to_be_bytes());
+        jpeg.extend_from_slice(&[0x03, 0x01, 0x11, 0x00]);
+        assert_eq!(probe_image_dimensions(&jpeg), Some((400, 600)));
+
+        let mut webp = b"RIFF\x00\x00\x00\x00WEBPVP8X\x0A\x00\x00\x00\x00\x00\x00\x00".to_vec();
+        // 1000-1 = 999 = 0x0003E7; 500-1 = 499 = 0x0001F3
+        webp.extend_from_slice(&[0xE7, 0x03, 0x00, 0xF3, 0x01, 0x00]);
+        assert_eq!(probe_image_dimensions(&webp), Some((1000, 500)));
+
+        assert_eq!(probe_image_dimensions(&[]), None);
+        assert_eq!(probe_image_dimensions(b"not an image"), None);
     }
 }
