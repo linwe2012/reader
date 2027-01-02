@@ -1,7 +1,9 @@
 package com.linleon.reader.feature.reader.text
 
 import android.graphics.Bitmap
+import android.media.MediaPlayer
 import android.provider.Settings
+import android.widget.VideoView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -161,6 +163,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -168,17 +171,26 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
+import com.composables.icons.lucide.CircleAlert
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pause
+import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.RefreshCw
+import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.X
 import com.linleon.reader.core.ui.components.LocalQuietGlassEnabled
 import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QuietGlassLensBackdropState
+import com.linleon.reader.core.ui.components.QuietMaterialRole
+import com.linleon.reader.core.ui.components.QuietSurface
+import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.captureQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.components.quietLiquidGlassLensBackdropPanel
 import com.linleon.reader.core.ui.components.rememberQuietGlassLensBackdrop
 import com.linleon.reader.core.ui.theme.LocalReaderIsDark
+import com.linleon.reader.core.ui.theme.QuietChromeTokens
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.feature.reader.AnnotationKind
 import com.linleon.reader.feature.reader.BatteryLevelIcon
@@ -246,6 +258,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -1162,6 +1175,8 @@ internal data class ReaderPublisherColorConfig(
 private val LocalReaderPublisherColorConfig =
     compositionLocalOf { ReaderPublisherColorConfig() }
 private val LocalTxtFootnotePeekEnabled = compositionLocalOf { false }
+private val LocalIrMediaExtractor = compositionLocalOf<(suspend (String) -> File?)?> { null }
+private val LocalReaderToolbarChrome = compositionLocalOf<QuietChromeTokens?> { null }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1216,6 +1231,7 @@ fun TextBookReaderView(
     irOriginalImageLoader: (suspend (String) -> Bitmap?)? = null,
     irSvgRenderer: (suspend (String, Int, Int) -> Bitmap?)? = null,
     irMathRenderer: (suspend (String, IrMathFormat, Boolean, Float, Int, Int) -> Bitmap?)? = null,
+    irMediaExtractor: (suspend (String) -> File?)? = null,
     onResolveInternalLink: (suspend (Int, String) -> Int?)? = null,
     onResolveFootnotePreview: (suspend (Int, String) -> IrFootnotePreview?)? = null,
     onBeforeInternalJump: (() -> Unit)? = null,
@@ -1526,6 +1542,8 @@ fun TextBookReaderView(
         LocalCachedIrMathProvider provides irCachedMathProvider,
         LocalReaderPublisherColorConfig provides publisherColorConfig,
         LocalTxtFootnotePeekEnabled provides (format == BookFormat.TXT && settings.txtFootnotePeekEnabled),
+        LocalIrMediaExtractor provides irMediaExtractor,
+        LocalReaderToolbarChrome provides toolbarChrome,
     ) {
         Box(
             modifier =
@@ -1774,7 +1792,9 @@ fun TextBookReaderView(
                                                 }
                                             } else if (tappedLink.startsWith(EXTERNAL_LINK_PREFIX)) {
                                                 val href = tappedLink.removePrefix(EXTERNAL_LINK_PREFIX)
-                                                if (href.isNotBlank()) {
+                                                if (isEmbeddedMediaHref(href)) {
+                                                    // Handled inline by EmbeddedMediaCard; ignore synthetic media: URIs.
+                                                } else if (href.isNotBlank()) {
                                                     runCatching { latestUriHandler.openUri(href) }
                                                 }
                                             }
@@ -6333,6 +6353,7 @@ private fun rememberInlineMathRender(
     spans: List<IrTextSpan>,
     baseAnnotated: AnnotatedString,
     baseFontSizeSp: Float,
+    baseTextStyle: TextStyle,
     textColor: Color,
     accentColor: Color,
     codeBg: Color,
@@ -6348,21 +6369,29 @@ private fun rememberInlineMathRender(
             spans
                 .filter {
                     (!it.mathSource.isNullOrBlank() && it.mathFormat != null && irMathRenderer != null) ||
-                        (!it.inlineImagePath.isNullOrBlank() && irImageLoader != null)
+                        (!it.inlineImagePath.isNullOrBlank() && irImageLoader != null) ||
+                        !it.rubyAnnotation.isNullOrBlank()
                 }.sortedBy { it.start }
         }
     if (inlineSpans.isEmpty()) {
         return InlineMathRenderResult(baseAnnotated, emptyMap())
     }
+    val hasRubySpans = remember(inlineSpans) { inlineSpans.any { !it.rubyAnnotation.isNullOrBlank() } }
+    val mediaInlineSpans =
+        remember(inlineSpans) {
+            inlineSpans.filter { it.rubyAnnotation.isNullOrBlank() }
+        }
     val inkArgb = textColor.toArgb()
     val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
     val inlineFontSizePx = with(density) { (baseFontSizeSp * 1.05f).sp.toPx() }
     val cachedImageProvider = LocalCachedIrImageProvider.current
     val cachedMathProvider = LocalCachedIrMathProvider.current
     val onPageMediaLoaded = LocalOnPageMediaLoaded.current
     var bitmaps by remember(inlineSpans, inkArgb, inlineFontSizePx, cachedImageProvider, cachedMathProvider) {
-        val initial = HashMap<Int, Bitmap>(inlineSpans.size)
+        val initial = HashMap<Int, Bitmap>(mediaInlineSpans.size)
         for ((idx, span) in inlineSpans.withIndex()) {
+            if (!span.rubyAnnotation.isNullOrBlank()) continue
             val imgPath = span.inlineImagePath
             val cached =
                 when {
@@ -6386,6 +6415,7 @@ private fun rememberInlineMathRender(
     }
     LaunchedEffect(
         inlineSpans,
+        mediaInlineSpans.size,
         inkArgb,
         inlineFontSizePx,
         irMathRenderer,
@@ -6393,13 +6423,15 @@ private fun rememberInlineMathRender(
         cachedImageProvider,
         cachedMathProvider,
     ) {
-        if (bitmaps.size == inlineSpans.size) {
+        if (mediaInlineSpans.isEmpty()) return@LaunchedEffect
+        if (bitmaps.size == mediaInlineSpans.size) {
             if (bitmaps.isNotEmpty()) onPageMediaLoaded?.invoke()
             return@LaunchedEffect
         }
         val loaded = HashMap<Int, Bitmap>(bitmaps)
         var newlyLoaded = false
         for ((idx, span) in inlineSpans.withIndex()) {
+            if (!span.rubyAnnotation.isNullOrBlank()) continue
             if (loaded.containsKey(idx)) continue
             val imgPath = span.inlineImagePath
             val cached =
@@ -6440,7 +6472,7 @@ private fun rememberInlineMathRender(
             onPageMediaLoaded?.invoke()
         }
     }
-    if (bitmaps.isEmpty()) {
+    if (!hasRubySpans && bitmaps.isEmpty()) {
         return InlineMathRenderResult(baseAnnotated, emptyMap())
     }
     val publisherColorConfig = LocalReaderPublisherColorConfig.current
@@ -6450,17 +6482,25 @@ private fun rememberInlineMathRender(
         inlineSpans,
         bitmaps,
         baseFontSizeSp,
+        baseTextStyle,
+        textColor,
         accentColor,
         codeBg,
         density,
+        textMeasurer,
         respectPublisherStyles,
         irEmbeddedFonts,
         publisherColorConfig,
         blockFontSizeSp,
         blockIsBold,
     ) {
-        val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size)
-        val nonInlineSpans = spans.filter { it.mathSource.isNullOrBlank() && it.inlineImagePath.isNullOrBlank() }
+        val inlineMap = HashMap<String, InlineTextContent>(bitmaps.size + if (hasRubySpans) inlineSpans.size else 0)
+        val nonInlineSpans =
+            spans.filter {
+                it.mathSource.isNullOrBlank() &&
+                    it.inlineImagePath.isNullOrBlank() &&
+                    it.rubyAnnotation.isNullOrBlank()
+            }
         val len = text.length
         val annotated =
             buildAnnotatedString {
@@ -6500,6 +6540,154 @@ private fun rememberInlineMathRender(
                     val mStart = mSpan.start.coerceIn(cursor, len)
                     val mEnd = mSpan.end.coerceIn(mStart, len)
                     if (mStart >= mEnd) continue
+                    val rubyAnn = mSpan.rubyAnnotation?.takeIf { it.isNotBlank() }
+                    if (rubyAnn != null) {
+                        appendPlainRange(cursor, mStart)
+                        val baseText = text.substring(mStart, mEnd)
+                        val id = "ruby_$idx"
+                        val effectiveBaseFontSizeSp = if (blockFontSizeSp > 0f) blockFontSizeSp else baseFontSizeSp
+                        val rubyFontSizeSp = (effectiveBaseFontSizeSp * RUBY_FONT_SCALE).coerceIn(7.5f, 16f)
+                        val overlappingNonInline =
+                            nonInlineSpans.filter { it.start < mEnd && it.end > mStart }
+                        val firstLinkSpan =
+                            overlappingNonInline.firstOrNull {
+                                it.linkHref != null || (it.internalChapterIndex ?: -1) >= 0
+                            }
+                        var mergedStyle =
+                            SpanStyle(
+                                fontSize = effectiveBaseFontSizeSp.sp,
+                                fontWeight = if (blockIsBold) FontWeight.Bold else null,
+                                color = textColor,
+                            )
+                        for (ov in overlappingNonInline) {
+                            mergedStyle =
+                                mergedStyle.merge(
+                                    irSpanToStyle(
+                                        ov,
+                                        accentColor,
+                                        codeBg,
+                                        respectPublisherStyles,
+                                        irEmbeddedFonts,
+                                        publisherColorConfig,
+                                        effectiveBaseFontSizeSp,
+                                        blockIsBold,
+                                    ),
+                                )
+                        }
+                        val resolvedBaseColor =
+                            if (mergedStyle.color != Color.Unspecified) mergedStyle.color else textColor
+                        val resolvedBaseStyle =
+                            baseTextStyle.merge(mergedStyle).copy(
+                                fontSize = effectiveBaseFontSizeSp.sp,
+                                lineHeight = (effectiveBaseFontSizeSp * 1.18f).sp,
+                                color = resolvedBaseColor,
+                            )
+                        val resolvedAnnColor =
+                            when {
+                                firstLinkSpan != null -> accentColor
+                                mergedStyle.color != Color.Unspecified -> mergedStyle.color.copy(alpha = 0.85f)
+                                else -> textColor.copy(alpha = 0.82f)
+                            }
+                        val resolvedAnnStyle =
+                            baseTextStyle.copy(
+                                fontSize = rubyFontSizeSp.sp,
+                                fontWeight = FontWeight.Normal,
+                                fontStyle = FontStyle.Normal,
+                                textDecoration = TextDecoration.None,
+                                lineHeight = (rubyFontSizeSp * 1.08f).sp,
+                                color = resolvedAnnColor,
+                                background = Color.Unspecified,
+                            )
+                        val baseMeasure =
+                            runCatching {
+                                textMeasurer.measure(
+                                    AnnotatedString(baseText),
+                                    style = resolvedBaseStyle,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }.getOrNull()
+                        val annMeasure =
+                            runCatching {
+                                textMeasurer.measure(
+                                    AnnotatedString(rubyAnn),
+                                    style = resolvedAnnStyle,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }.getOrNull()
+                        val gapPx = with(density) { (effectiveBaseFontSizeSp * 0.04f).sp.toPx() }.coerceAtLeast(0f)
+                        val sidePadPx = with(density) { 1.dp.toPx() }
+                        val measuredW =
+                            maxOf(baseMeasure?.size?.width ?: 0, annMeasure?.size?.width ?: 0).toFloat() + sidePadPx * 2f
+                        val fallbackW =
+                            with(density) { (maxOf(baseText.length, rubyAnn.length) * effectiveBaseFontSizeSp).sp.toPx() }
+                        val finalWSp =
+                            with(density) { (if (measuredW > sidePadPx * 2f) measuredW else fallbackW).toSp().value }
+                                .coerceAtLeast(effectiveBaseFontSizeSp * 0.5f)
+                        val baseHPx = (baseMeasure?.size?.height ?: 0).toFloat()
+                        val annHPx = (annMeasure?.size?.height ?: 0).toFloat()
+                        val finalHSp =
+                            with(density) { (baseHPx + annHPx + gapPx).toSp().value }
+                                .coerceAtLeast(effectiveBaseFontSizeSp * 1.72f)
+                        val inlineOutStart = length
+                        appendInlineContent(id, baseText)
+                        val inlineOutEnd = length
+                        if (firstLinkSpan != null) {
+                            addLinkAnnotationIfPresent(firstLinkSpan, inlineOutStart, inlineOutEnd)
+                        }
+                        inlineMap[id] =
+                            InlineTextContent(
+                                placeholder =
+                                    Placeholder(
+                                        width = finalWSp.sp,
+                                        height = finalHSp.sp,
+                                        placeholderVerticalAlign = PlaceholderVerticalAlign.TextBottom,
+                                    ),
+                            ) {
+                                Layout(
+                                    content = {
+                                        Text(
+                                            text = rubyAnn,
+                                            color = resolvedAnnColor,
+                                            style = resolvedAnnStyle,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Visible,
+                                        )
+                                        Text(
+                                            text = baseText,
+                                            color = resolvedBaseColor,
+                                            style = resolvedBaseStyle,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Visible,
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { measurables, constraints ->
+                                    val unconstrained = Constraints()
+                                    val annPlaceable = measurables[0].measure(unconstrained)
+                                    val basePlaceable = measurables[1].measure(unconstrained)
+                                    val w = constraints.maxWidth.coerceAtLeast(maxOf(annPlaceable.width, basePlaceable.width))
+                                    val h = constraints.maxHeight
+                                    val baseY = (h - basePlaceable.height).coerceAtLeast(0)
+                                    val annY = (baseY - annPlaceable.height - gapPx.roundToInt()).coerceAtLeast(0)
+                                    layout(w, h) {
+                                        annPlaceable.placeRelative(
+                                            x = ((w - annPlaceable.width) / 2).coerceAtLeast(0),
+                                            y = annY,
+                                        )
+                                        basePlaceable.placeRelative(
+                                            x = ((w - basePlaceable.width) / 2).coerceAtLeast(0),
+                                            y = baseY,
+                                        )
+                                    }
+                                }
+                            }
+                        cursor = mEnd
+                        continue
+                    }
                     val bmp = bitmaps[idx] ?: continue
                     appendPlainRange(cursor, mStart)
                     val id = "ic_$idx"
@@ -7153,7 +7341,10 @@ internal class ParagraphTextMeasurer(
         }
         val mapping = buildDisplayTextMapping(block.text, block.spans, textReplacementRules, chineseScriptMode)
         if (mapping.displayText.isEmpty()) return null
-        val resolvedStyle = resolveParagraphStyle(block, isFirstSlice = true)
+        val resolvedStyle =
+            resolveParagraphStyle(block, isFirstSlice = true).let { base ->
+                effectiveLineHeightWithRuby(base, mapping.remappedSpans, resolvedBlockFontSizeSp(base))
+            }
         val widthPx = resolveBlockWidthPx(block.layoutGroup).coerceAtLeast(1)
         val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, resolvedStyle)
         val layout =
@@ -7192,7 +7383,9 @@ internal class ParagraphTextMeasurer(
                 baseFontSizeSp,
                 respectPublisherStyles,
                 embeddedFonts,
-            )
+            ).let { base ->
+                effectiveLineHeightWithRuby(base, mapping.remappedSpans, resolvedBlockFontSizeSp(base))
+            }
         val markerWidth =
             runCatching {
                 textMeasurer.measure(text = AnnotatedString(block.marker), style = style, softWrap = false).size.width
@@ -7334,7 +7527,9 @@ internal class ParagraphTextMeasurer(
                 baseFontSizeSp,
                 respectPublisherStyles,
                 embeddedFonts,
-            )
+            ).let { base ->
+                effectiveLineHeightWithRuby(base, spans, resolvedBlockFontSizeSp(base))
+            }
         val markerWidth =
             runCatching {
                 textMeasurer.measure(text = AnnotatedString(block.marker), style = style, softWrap = false).size.width
@@ -7514,7 +7709,9 @@ internal class ParagraphTextMeasurer(
                         baseFontSizeSp,
                         respectPublisherStyles,
                         embeddedFonts,
-                    )
+                    ).let { base ->
+                        effectiveLineHeightWithRuby(base, mapping.remappedSpans, resolvedBlockFontSizeSp(base))
+                    }
                 val widthPx = resolveBlockWidthPx(block.layoutGroup)
                 val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
                 val measured =
@@ -7563,7 +7760,9 @@ internal class ParagraphTextMeasurer(
                         baseFontSizeSp,
                         respectPublisherStyles,
                         embeddedFonts,
-                    )
+                    ).let { base ->
+                        effectiveLineHeightWithRuby(base, mapping.remappedSpans, resolvedBlockFontSizeSp(base))
+                    }
                 val innerW = (resolveBlockWidthPx(block.layoutGroup) - (18f * metrics.density).toInt()).coerceAtLeast(1)
                 val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
                 val measured =
@@ -7576,7 +7775,8 @@ internal class ParagraphTextMeasurer(
                         )
                     }.getOrNull() ?: return null
                 val textH = measuredLayoutHeightPx(measured)
-                textH + extraBlockVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
+                val mediaH = estimateEmbeddedMediaHeightPx(block.spans, metrics.density)
+                textH + mediaH + extraBlockVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
             }
             is TextBlock.CodeBlock -> {
                 val measured = measureCodeBlockLayout(block, metrics) ?: return null
@@ -7759,8 +7959,37 @@ internal suspend fun paginateBlocksForViewport(
             val (topExtraPx, bottomExtraPx) = splitExtraVerticalPaddingPx(block.typography, block.layoutGroupOrNull(), metrics)
             val paragraphIndentUnits = firstLineIndentUnits(block, metrics)
             val blockGroup = block.layoutGroup
-            val fullMeasured = paragraphMeasurer?.measureParagraphLayout(block)
-            if (fullMeasured != null && fullMeasured.layout.lineCount > 0) {
+            val hasEmbeddedMedia = block.spans.any { isEmbeddedMediaHref(it.linkHref) }
+            if (hasEmbeddedMedia) {
+                val mediaHeightPx = estimateEmbeddedMediaHeightPx(block.spans, metrics.density)
+                val nonMediaChars =
+                    (
+                        block.text.length -
+                            block.spans
+                                .filter { isEmbeddedMediaHref(it.linkHref) }
+                                .sumOf { (it.end - it.start).coerceAtLeast(0) }
+                    ).coerceAtLeast(0)
+                val textLines =
+                    if (nonMediaChars > 0) {
+                        estimateWrappedLines(
+                            block.text.take(nonMediaChars.coerceIn(0, block.text.length)),
+                            effectiveWidthUnits,
+                            paragraphIndentUnits,
+                        )
+                    } else {
+                        0
+                    }
+                val blockHeightPx = topExtraPx + textLines * effectiveLineHeightPx + mediaHeightPx + bottomExtraPx
+                if (current.isNotEmpty() && usedHeight + gap + blockHeightPx > maxHeight) {
+                    flushPage()
+                }
+                if (current.isEmpty()) currentStartCharOffset = blockCharOffset
+                val gapHere = if (current.isEmpty()) 0f else metrics.paragraphGapPx
+                usedHeight += gapHere + blockHeightPx
+                current += block
+            } else {
+                val fullMeasured = paragraphMeasurer?.measureParagraphLayout(block)
+                if (fullMeasured != null && fullMeasured.layout.lineCount > 0) {
                 val layout = fullMeasured.layout
                 val totalLines = layout.lineCount
                 val tailExtra = fullMeasured.tailExtraPx
@@ -7986,6 +8215,7 @@ internal suspend fun paginateBlocksForViewport(
                         }
                     }
                 }
+            }
             }
         } else if (block is TextBlock.ListItem && block.text.isNotEmpty()) {
             val paragraph =
@@ -9141,7 +9371,9 @@ private fun hasInlineMediaSpans(
 ): Boolean =
     spans.any {
         (!it.mathSource.isNullOrBlank() && it.mathFormat != null && irMathRenderer != null) ||
-            (!it.inlineImagePath.isNullOrBlank() && irImageLoader != null)
+            (!it.inlineImagePath.isNullOrBlank() && irImageLoader != null) ||
+            !it.rubyAnnotation.isNullOrBlank() ||
+            isEmbeddedMediaHref(it.linkHref)
     }
 
 /**
@@ -9341,7 +9573,68 @@ private fun RichInlineText(
     trackHitTarget: Boolean,
     onHitTargetUpdate: ((plainText: String, layout: TextLayoutResult?, origin: Offset?, annotated: AnnotatedString) -> Unit)?,
     modifier: Modifier = Modifier,
+    allowEmbeddedMediaCards: Boolean = true,
 ) {
+    val mediaSegments =
+        remember(text, spans, allowEmbeddedMediaCards) {
+            if (allowEmbeddedMediaCards && spans.any { isEmbeddedMediaHref(it.linkHref) }) {
+                splitTextBlockByEmbeddedMedia(text, spans)
+            } else {
+                null
+            }
+        }
+    if (mediaSegments != null) {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (segment in mediaSegments) {
+                when (segment) {
+                    is TextOrMediaSegment.Text -> {
+                        if (segment.text.isNotBlank()) {
+                            RichInlineText(
+                                text = segment.text,
+                                spans = segment.spans,
+                                style = style,
+                                textColor = textColor,
+                                accentColor = accentColor,
+                                codeBg = codeBg,
+                                baseFontSizeSp = baseFontSizeSp,
+                                allowMarkdownFallback = allowMarkdownFallback,
+                                chineseScriptMode = chineseScriptMode,
+                                textReplacementRules = textReplacementRules,
+                                lineIndex = lineIndex,
+                                annotations = annotations,
+                                highlightBgColor = highlightBgColor,
+                                activeTtsSentence = activeTtsSentence,
+                                ttsHighlightBgColor = ttsHighlightBgColor,
+                                activeTtsWordStart = activeTtsWordStart,
+                                activeTtsWordEnd = activeTtsWordEnd,
+                                irMathRenderer = irMathRenderer,
+                                irImageLoader = irImageLoader,
+                                respectPublisherStyles = respectPublisherStyles,
+                                irEmbeddedFonts = irEmbeddedFonts,
+                                trackHitTarget = false,
+                                onHitTargetUpdate = null,
+                                modifier = Modifier.fillMaxWidth(),
+                                allowEmbeddedMediaCards = false,
+                            )
+                        }
+                    }
+                    is TextOrMediaSegment.Media -> {
+                        EmbeddedMediaCard(
+                            media = segment.media,
+                            textColor = textColor,
+                            accentColor = accentColor,
+                            codeBg = codeBg,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     val displayText =
         remember(text, chineseScriptMode, textReplacementRules) {
             val replaced =
@@ -9353,6 +9646,10 @@ private fun RichInlineText(
     val txtFootnotePeekEnabled = LocalTxtFootnotePeekEnabled.current
     val blockFontSizeSp = if (style.fontSize.isSp) style.fontSize.value else baseFontSizeSp
     val blockIsBold = (style.fontWeight?.weight ?: FontWeight.Normal.weight) >= FontWeight.Bold.weight
+    val effectiveStyle =
+        remember(style, spans, blockFontSizeSp) {
+            effectiveLineHeightWithRuby(style, spans, blockFontSizeSp)
+        }
     val baseAnnotated =
         remember(
             displayText,
@@ -9401,6 +9698,7 @@ private fun RichInlineText(
             spans = spans,
             baseAnnotated = decorated,
             baseFontSizeSp = baseFontSizeSp,
+            baseTextStyle = effectiveStyle,
             textColor = textColor,
             accentColor = accentColor,
             codeBg = codeBg,
@@ -9457,7 +9755,7 @@ private fun RichInlineText(
         text = renderedAnnotated,
         inlineContent = inlineMath.inlineContent,
         color = textColor,
-        style = style,
+        style = effectiveStyle,
         maxLines = effectiveMaxLines,
         // Split paragraphs append transparent continuation text so Android justifies the bottom line.
         // Using TextOverflow.Visible prevents Compose from clipping last-line descenders (g, y, p, q)
@@ -10578,3 +10876,764 @@ private const val WINDOW_PREFETCH_BLOCKS = 40
 private const val PAGE_TURN_CAMERA_DISTANCE_MULT = 18f
 private val PageTurn3dForwardEasing = CubicBezierEasing(0.32f, 0.10f, 0.25f, 1.0f)
 private val PageTurn3dBackwardEasing = CubicBezierEasing(0.25f, 0.80f, 0.25f, 1.0f)
+
+private const val RUBY_LINE_HEIGHT_MULTIPLIER = 1.95f
+private const val RUBY_FONT_SCALE = 0.50f
+private const val MEDIA_AUDIO_PREFIX = "media:audio:"
+private const val MEDIA_VIDEO_PREFIX = "media:video:"
+private const val EMBEDDED_AUDIO_CARD_HEIGHT_DP = 76f
+private const val EMBEDDED_VIDEO_CARD_HEIGHT_DP = 244f
+private const val EMBEDDED_MEDIA_POSTER_HEIGHT_DP = 176f
+private const val EMBEDDED_MEDIA_PLAYER_HEIGHT_DP = 192f
+
+private enum class EmbeddedMediaKind {
+    AUDIO,
+    VIDEO,
+}
+
+private data class EmbeddedMediaRef(
+    val kind: EmbeddedMediaKind,
+    val rawHref: String,
+    val resourcePath: String,
+    val displayTitle: String,
+)
+
+private sealed interface TextOrMediaSegment {
+    data class Text(
+        val text: String,
+        val spans: List<IrTextSpan>,
+    ) : TextOrMediaSegment
+
+    data class Media(
+        val media: EmbeddedMediaRef,
+    ) : TextOrMediaSegment
+}
+
+private fun isEmbeddedMediaHref(href: String?): Boolean {
+    val raw = href?.trim().orEmpty()
+    return raw.startsWith(MEDIA_AUDIO_PREFIX, ignoreCase = true) ||
+        raw.startsWith(MEDIA_VIDEO_PREFIX, ignoreCase = true)
+}
+
+private fun parseEmbeddedMediaLink(
+    href: String?,
+    labelText: String = "",
+): EmbeddedMediaRef? {
+    val raw = href?.trim().orEmpty()
+    val (kind, path) =
+        when {
+            raw.startsWith(MEDIA_AUDIO_PREFIX, ignoreCase = true) ->
+                EmbeddedMediaKind.AUDIO to raw.substring(MEDIA_AUDIO_PREFIX.length).trim()
+            raw.startsWith(MEDIA_VIDEO_PREFIX, ignoreCase = true) ->
+                EmbeddedMediaKind.VIDEO to raw.substring(MEDIA_VIDEO_PREFIX.length).trim()
+            else -> return null
+        }
+    if (path.isEmpty()) return null
+    val fallbackName =
+        path
+            .substringBefore('#')
+            .substringBefore('?')
+            .substringAfterLast('/')
+            .ifBlank { path }
+    val cleanedLabel =
+        labelText
+            .trim()
+            .removePrefix("[")
+            .removeSuffix("]")
+            .replace(Regex("^(?i)(audio|video)\\s*:\\s*"), "")
+            .trim()
+    return EmbeddedMediaRef(
+        kind = kind,
+        rawHref = raw,
+        resourcePath = path,
+        displayTitle = cleanedLabel.ifBlank { fallbackName },
+    )
+}
+
+private fun splitTextBlockByEmbeddedMedia(
+    text: String,
+    spans: List<IrTextSpan>,
+): List<TextOrMediaSegment>? {
+    val mediaSpans =
+        spans
+            .filter { isEmbeddedMediaHref(it.linkHref) }
+            .sortedBy { it.start }
+    if (mediaSpans.isEmpty()) return null
+    val len = text.length
+    val segments = mutableListOf<TextOrMediaSegment>()
+    var cursor = 0
+    for (span in mediaSpans) {
+        val mStart = span.start.coerceIn(cursor, len)
+        val mEnd = span.end.coerceIn(mStart, len)
+        val labelText = if (mEnd > mStart) text.substring(mStart, mEnd) else ""
+        val mediaRef = parseEmbeddedMediaLink(span.linkHref, labelText) ?: continue
+        if (mStart > cursor) {
+            val segText = text.substring(cursor, mStart)
+            if (segText.isNotBlank()) {
+                val rebased = rebaseIrSpans(spans.filter { !isEmbeddedMediaHref(it.linkHref) }, cursor, mStart)
+                segments += TextOrMediaSegment.Text(segText, rebased)
+            }
+        }
+        segments += TextOrMediaSegment.Media(mediaRef)
+        cursor = mEnd
+    }
+    if (cursor < len) {
+        val tail = text.substring(cursor, len)
+        if (tail.isNotBlank()) {
+            val rebased = rebaseIrSpans(spans.filter { !isEmbeddedMediaHref(it.linkHref) }, cursor, len)
+            segments += TextOrMediaSegment.Text(tail, rebased)
+        }
+    }
+    return segments.ifEmpty { null }
+}
+
+private fun estimateEmbeddedMediaHeightPx(
+    spans: List<IrTextSpan>,
+    density: Float,
+): Float {
+    var totalDp = 0f
+    for (span in spans) {
+        val ref = parseEmbeddedMediaLink(span.linkHref) ?: continue
+        totalDp +=
+            when (ref.kind) {
+                EmbeddedMediaKind.AUDIO -> EMBEDDED_AUDIO_CARD_HEIGHT_DP
+                EmbeddedMediaKind.VIDEO -> EMBEDDED_VIDEO_CARD_HEIGHT_DP
+            }
+        totalDp += 8f
+    }
+    return totalDp * density.coerceAtLeast(1f)
+}
+
+private fun effectiveLineHeightWithRuby(
+    baseStyle: TextStyle,
+    spans: List<IrTextSpan>,
+    blockFontSizeSp: Float,
+): TextStyle {
+    if (spans.none { !it.rubyAnnotation.isNullOrBlank() }) return baseStyle
+    val effectiveBaseSp = if (blockFontSizeSp > 0f) blockFontSizeSp else BASE_FONT_SIZE_SP
+    val minLineHeightSp = effectiveBaseSp * RUBY_LINE_HEIGHT_MULTIPLIER
+    val currentLineHeightSp =
+        when {
+            baseStyle.lineHeight.isSp -> baseStyle.lineHeight.value
+            baseStyle.lineHeight.isEm -> effectiveBaseSp * baseStyle.lineHeight.value
+            else -> effectiveBaseSp * 1.5f
+        }
+    return if (currentLineHeightSp < minLineHeightSp) {
+        baseStyle.copy(lineHeight = minLineHeightSp.sp)
+    } else {
+        baseStyle
+    }
+}
+
+private fun formatMediaDurationMs(ms: Int): String {
+    val totalSec = (ms.coerceAtLeast(0)) / 1000
+    val minutes = totalSec / 60
+    val seconds = totalSec % 60
+    return String.format(java.util.Locale.ROOT, "%d:%02d", minutes, seconds)
+}
+
+private class AudioPlayerHolder {
+    var player: MediaPlayer? = null
+}
+
+private class VideoViewHolder {
+    var view: VideoView? = null
+}
+
+@Composable
+private fun EmbeddedMediaCard(
+    media: EmbeddedMediaRef,
+    textColor: Color,
+    accentColor: Color,
+    codeBg: Color,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = LocalReaderIsDark.current
+    val chrome =
+        LocalReaderToolbarChrome.current
+            ?: remember(textColor, accentColor, codeBg, isDark) {
+                val baseSurface = if (codeBg != Color.Unspecified) codeBg else textColor.copy(alpha = 0.06f)
+                QuietChromeTokens(
+                    bg = baseSurface,
+                    surface = baseSurface,
+                    card = baseSurface,
+                    groupBg = baseSurface,
+                    ink = textColor,
+                    inkMuted = textColor.copy(alpha = 0.66f),
+                    accent = accentColor,
+                    accentSoft = accentColor.copy(alpha = if (isDark) 0.24f else 0.14f),
+                    border = textColor.copy(alpha = 0.16f),
+                    borderSubtle = textColor.copy(alpha = 0.10f),
+                    isDark = isDark,
+                )
+            }
+    when (media.kind) {
+        EmbeddedMediaKind.AUDIO -> InlineAudioPlayerCard(media = media, chrome = chrome, modifier = modifier)
+        EmbeddedMediaKind.VIDEO -> InlineVideoPlayerCard(media = media, chrome = chrome, modifier = modifier)
+    }
+}
+
+@Composable
+private fun InlineAudioPlayerCard(
+    media: EmbeddedMediaRef,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val extractor = LocalIrMediaExtractor.current
+    val scope = rememberCoroutineScope()
+    val holder = remember(media.rawHref) { AudioPlayerHolder() }
+    var isExtracting by remember(media.rawHref) { mutableStateOf(false) }
+    var isPrepared by remember(media.rawHref) { mutableStateOf(false) }
+    var isPlaying by remember(media.rawHref) { mutableStateOf(false) }
+    var isUnavailable by remember(media.rawHref) { mutableStateOf(false) }
+    var hasError by remember(media.rawHref) { mutableStateOf(false) }
+    var positionMs by remember(media.rawHref) { mutableIntStateOf(0) }
+    var durationMs by remember(media.rawHref) { mutableIntStateOf(0) }
+    var isScrubbing by remember(media.rawHref) { mutableStateOf(false) }
+    var scrubFraction by remember(media.rawHref) { mutableFloatStateOf(0f) }
+
+    fun releasePlayer() {
+        val current = holder.player ?: return
+        holder.player = null
+        runCatching {
+            if (current.isPlaying) {
+                current.stop()
+            }
+        }
+        runCatching { current.reset() }
+        runCatching { current.release() }
+        isPrepared = false
+        isPlaying = false
+    }
+
+    DisposableEffect(media.rawHref) {
+        onDispose {
+            releasePlayer()
+        }
+    }
+
+    LaunchedEffect(isPlaying, isPrepared, isScrubbing, holder) {
+        while (isPlaying && isPrepared) {
+            val mp = holder.player ?: break
+            if (!isScrubbing) {
+                val pos = runCatching { mp.currentPosition }.getOrDefault(positionMs)
+                positionMs = pos.coerceIn(0, durationMs.coerceAtLeast(pos))
+            }
+            delay(250L)
+        }
+    }
+
+    fun startFromFile(file: File) {
+        releasePlayer()
+        hasError = false
+        isUnavailable = false
+        val player = MediaPlayer()
+        holder.player = player
+        runCatching {
+            player.setDataSource(file.absolutePath)
+            player.setOnPreparedListener { mp ->
+                if (holder.player !== mp) return@setOnPreparedListener
+                durationMs = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(0)
+                positionMs = 0
+                isPrepared = true
+                runCatching { mp.start() }
+                    .onSuccess { isPlaying = true }
+                    .onFailure {
+                        hasError = true
+                        isPlaying = false
+                    }
+            }
+            player.setOnCompletionListener { mp ->
+                if (holder.player !== mp) return@setOnCompletionListener
+                isPlaying = false
+                positionMs = 0
+                runCatching { mp.seekTo(0) }
+            }
+            player.setOnErrorListener { mp, _, _ ->
+                if (holder.player === mp) {
+                    isPlaying = false
+                    isPrepared = false
+                    hasError = true
+                }
+                true
+            }
+            player.prepareAsync()
+        }.onFailure {
+            releasePlayer()
+            hasError = true
+        }
+    }
+
+    fun onTogglePlayback() {
+        if (isExtracting) return
+        val existing = holder.player
+        if (existing != null && isPrepared) {
+            if (isPlaying) {
+                runCatching { existing.pause() }
+                isPlaying = false
+            } else {
+                runCatching { existing.start() }
+                    .onSuccess { isPlaying = true }
+                    .onFailure {
+                        hasError = true
+                        isPlaying = false
+                    }
+            }
+            return
+        }
+        val activeExtractor = extractor
+        if (activeExtractor == null) {
+            isUnavailable = true
+            hasError = false
+            return
+        }
+        isExtracting = true
+        hasError = false
+        isUnavailable = false
+        scope.launch {
+            val extracted = runCatching { activeExtractor(media.rawHref) }.getOrNull()
+            isExtracting = false
+            if (extracted == null || !extracted.isFile) {
+                isUnavailable = true
+                return@launch
+            }
+            startFromFile(extracted)
+        }
+    }
+
+    val displayedFraction =
+        when {
+            isScrubbing -> scrubFraction.coerceIn(0f, 1f)
+            durationMs > 0 -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
+        }
+    val playCd = stringResource(com.linleon.reader.core.ui.R.string.reader_media_play_cd)
+    val pauseCd = stringResource(com.linleon.reader.core.ui.R.string.reader_media_pause_cd)
+    val retryCd = stringResource(com.linleon.reader.core.ui.R.string.reader_media_retry_cd)
+    val audioLabel = stringResource(com.linleon.reader.core.ui.R.string.reader_media_audio_label)
+    val loadingText = stringResource(com.linleon.reader.core.ui.R.string.reader_media_loading)
+    val unavailableText = stringResource(com.linleon.reader.core.ui.R.string.reader_media_unavailable)
+    val errorText = stringResource(com.linleon.reader.core.ui.R.string.reader_media_error)
+
+    QuietSurface(
+        role = QuietMaterialRole.CARD_CONTENT,
+        chrome = chrome,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, chrome.border),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconButton(
+                onClick = ::onTogglePlayback,
+                modifier =
+                    Modifier
+                        .size(48.dp)
+                        .background(chrome.accentSoft, CircleShape),
+            ) {
+                when {
+                    isExtracting ->
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = chrome.accent,
+                        )
+                    isPlaying ->
+                        Icon(
+                            imageVector = Lucide.Pause,
+                            contentDescription = pauseCd,
+                            tint = chrome.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    hasError || isUnavailable ->
+                        Icon(
+                            imageVector = Lucide.RefreshCw,
+                            contentDescription = retryCd,
+                            tint = chrome.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    else ->
+                        Icon(
+                            imageVector = Lucide.Play,
+                            contentDescription = playCd,
+                            tint = chrome.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = if (hasError || isUnavailable) Lucide.CircleAlert else Lucide.Volume2,
+                        contentDescription = audioLabel,
+                        tint = if (hasError || isUnavailable) chrome.accent else chrome.inkMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = media.displayTitle,
+                        color = chrome.ink,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text =
+                            when {
+                                isExtracting -> loadingText
+                                isUnavailable -> unavailableText
+                                hasError -> errorText
+                                isPrepared && durationMs > 0 ->
+                                    "${formatMediaDurationMs(positionMs)} / ${formatMediaDurationMs(durationMs)}"
+                                else -> audioLabel
+                            },
+                        color = chrome.inkMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (isPrepared && durationMs > 0) {
+                    QuietThinSlider(
+                        value = displayedFraction,
+                        onValueChange = { frac ->
+                            isScrubbing = true
+                            scrubFraction = frac.coerceIn(0f, 1f)
+                            positionMs = (durationMs * scrubFraction).roundToInt()
+                        },
+                        onValueChangeFinished = {
+                            val target = (durationMs * scrubFraction).roundToInt().coerceIn(0, durationMs)
+                            positionMs = target
+                            runCatching { holder.player?.seekTo(target) }
+                            isScrubbing = false
+                        },
+                        chrome = chrome,
+                        height = 24.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 9.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(chrome.borderSubtle),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineVideoPlayerCard(
+    media: EmbeddedMediaRef,
+    chrome: QuietChromeTokens,
+    modifier: Modifier = Modifier,
+) {
+    val extractor = LocalIrMediaExtractor.current
+    val scope = rememberCoroutineScope()
+    val holder = remember(media.rawHref) { VideoViewHolder() }
+    var extractedFile by remember(media.rawHref) { mutableStateOf<File?>(null) }
+    var isExtracting by remember(media.rawHref) { mutableStateOf(false) }
+    var isPrepared by remember(media.rawHref) { mutableStateOf(false) }
+    var isPlaying by remember(media.rawHref) { mutableStateOf(false) }
+    var isUnavailable by remember(media.rawHref) { mutableStateOf(false) }
+    var hasError by remember(media.rawHref) { mutableStateOf(false) }
+    var positionMs by remember(media.rawHref) { mutableIntStateOf(0) }
+    var durationMs by remember(media.rawHref) { mutableIntStateOf(0) }
+    var isScrubbing by remember(media.rawHref) { mutableStateOf(false) }
+    var scrubFraction by remember(media.rawHref) { mutableFloatStateOf(0f) }
+
+    DisposableEffect(media.rawHref) {
+        onDispose {
+            runCatching { holder.view?.stopPlayback() }
+            holder.view = null
+        }
+    }
+
+    LaunchedEffect(isPlaying, isPrepared, isScrubbing, holder) {
+        while (isPlaying && isPrepared) {
+            val vv = holder.view ?: break
+            if (!isScrubbing) {
+                val pos = runCatching { vv.currentPosition }.getOrDefault(positionMs)
+                positionMs = pos.coerceIn(0, durationMs.coerceAtLeast(pos))
+            }
+            delay(250L)
+        }
+    }
+
+    fun requestExtractAndPlay() {
+        if (isExtracting) return
+        val activeFile = extractedFile
+        if (activeFile != null && activeFile.isFile) {
+            val vv = holder.view
+            if (vv != null && isPrepared) {
+                if (isPlaying) {
+                    runCatching { vv.pause() }
+                    isPlaying = false
+                } else {
+                    runCatching { vv.start() }
+                    isPlaying = true
+                }
+            }
+            return
+        }
+        val activeExtractor = extractor
+        if (activeExtractor == null) {
+            isUnavailable = true
+            hasError = false
+            return
+        }
+        isExtracting = true
+        hasError = false
+        isUnavailable = false
+        scope.launch {
+            val file = runCatching { activeExtractor(media.rawHref) }.getOrNull()
+            isExtracting = false
+            if (file == null || !file.isFile) {
+                isUnavailable = true
+                return@launch
+            }
+            extractedFile = file
+        }
+    }
+
+    val displayedFraction =
+        when {
+            isScrubbing -> scrubFraction.coerceIn(0f, 1f)
+            durationMs > 0 -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            else -> 0f
+        }
+    val playCd = stringResource(com.linleon.reader.core.ui.R.string.reader_media_play_cd)
+    val pauseCd = stringResource(com.linleon.reader.core.ui.R.string.reader_media_pause_cd)
+    val retryCd = stringResource(com.linleon.reader.core.ui.R.string.reader_media_retry_cd)
+    val videoLabel = stringResource(com.linleon.reader.core.ui.R.string.reader_media_video_label)
+    val loadingText = stringResource(com.linleon.reader.core.ui.R.string.reader_media_loading)
+    val unavailableText = stringResource(com.linleon.reader.core.ui.R.string.reader_media_unavailable)
+    val errorText = stringResource(com.linleon.reader.core.ui.R.string.reader_media_error)
+
+    QuietSurface(
+        role = QuietMaterialRole.CARD_CONTENT,
+        chrome = chrome,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, chrome.border),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            val activeFile = extractedFile
+            if (activeFile != null && !hasError) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(EMBEDDED_MEDIA_PLAYER_HEIGHT_DP.dp)
+                            .clipToBounds()
+                            .background(chrome.bg),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).also { vv ->
+                                holder.view = vv
+                                vv.setOnPreparedListener { mp ->
+                                    durationMs = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(0)
+                                    positionMs = 0
+                                    isPrepared = true
+                                    hasError = false
+                                    runCatching { vv.start() }
+                                    isPlaying = true
+                                }
+                                vv.setOnCompletionListener {
+                                    isPlaying = false
+                                    positionMs = 0
+                                    runCatching { vv.seekTo(0) }
+                                }
+                                vv.setOnErrorListener { _, _, _ ->
+                                    isPlaying = false
+                                    isPrepared = false
+                                    hasError = true
+                                    true
+                                }
+                                vv.setVideoPath(activeFile.absolutePath)
+                            }
+                        },
+                        update = { vv ->
+                            if (holder.view !== vv) {
+                                holder.view = vv
+                            }
+                        },
+                        onRelease = { vv ->
+                            runCatching { vv.stopPlayback() }
+                            if (holder.view === vv) {
+                                holder.view = null
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(EMBEDDED_MEDIA_POSTER_HEIGHT_DP.dp)
+                            .background(chrome.ink.copy(alpha = if (chrome.isDark) 0.14f else 0.08f))
+                            .clickable(onClick = ::requestExtractAndPlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(56.dp)
+                                .background(chrome.surface.copy(alpha = 0.92f), CircleShape)
+                                .border(1.dp, chrome.border, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            isExtracting ->
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    strokeWidth = 2.dp,
+                                    color = chrome.accent,
+                                )
+                            hasError || isUnavailable ->
+                                Icon(
+                                    imageVector = Lucide.RefreshCw,
+                                    contentDescription = retryCd,
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            else ->
+                                Icon(
+                                    imageVector = Lucide.Play,
+                                    contentDescription = playCd,
+                                    tint = chrome.accent,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                        }
+                    }
+                    Text(
+                        text =
+                            when {
+                                isExtracting -> loadingText
+                                isUnavailable -> unavailableText
+                                hasError -> errorText
+                                else -> videoLabel
+                            },
+                        color = chrome.inkMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(
+                    onClick = ::requestExtractAndPlay,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    when {
+                        isExtracting ->
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = chrome.accent,
+                            )
+                        isPlaying ->
+                            Icon(
+                                imageVector = Lucide.Pause,
+                                contentDescription = pauseCd,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        hasError || isUnavailable ->
+                            Icon(
+                                imageVector = Lucide.RefreshCw,
+                                contentDescription = retryCd,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        else ->
+                            Icon(
+                                imageVector = Lucide.Play,
+                                contentDescription = playCd,
+                                tint = chrome.accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = media.displayTitle,
+                            color = chrome.ink,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isPrepared && durationMs > 0) {
+                            Text(
+                                text = "${formatMediaDurationMs(positionMs)} / ${formatMediaDurationMs(durationMs)}",
+                                color = chrome.inkMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (isPrepared && durationMs > 0) {
+                        QuietThinSlider(
+                            value = displayedFraction,
+                            onValueChange = { frac ->
+                                isScrubbing = true
+                                scrubFraction = frac.coerceIn(0f, 1f)
+                                positionMs = (durationMs * scrubFraction).roundToInt()
+                            },
+                            onValueChangeFinished = {
+                                val target = (durationMs * scrubFraction).roundToInt().coerceIn(0, durationMs)
+                                positionMs = target
+                                runCatching { holder.view?.seekTo(target) }
+                                isScrubbing = false
+                            },
+                            chrome = chrome,
+                            height = 24.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
