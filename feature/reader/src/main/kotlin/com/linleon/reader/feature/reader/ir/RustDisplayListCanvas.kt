@@ -8,9 +8,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import com.linleon.reader.feature.reader.style.PublisherColorMapper
 import com.linleon.reader.feature.reader.style.SystemFontCatalog
 import com.linleon.reader.model.CustomFont
+import com.linleon.reader.model.PublisherColorMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -235,6 +239,7 @@ internal class RustDisplayListPainter {
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val scratchRect = RectF()
     private val typefaceCache = HashMap<String, Typeface>(16)
+    private val colorCache = HashMap<Long, Int>(32)
 
     fun draw(
         canvas: AndroidCanvas,
@@ -245,6 +250,9 @@ internal class RustDisplayListPainter {
         preferredFontFamily: String = "System Serif",
         selectedCustomFont: CustomFont? = null,
         respectPublisherStyles: Boolean = false,
+        publisherColorMode: PublisherColorMode = PublisherColorMode.ADAPT_TO_THEME,
+        defaultTextArgb: Int = 0xFF1A1A1A.toInt(),
+        isDarkTheme: Boolean = false,
     ) {
         val saveCount = canvas.save()
         if (displayList.widthPx > 0f && displayList.heightPx > 0f && viewportWidthPx > 0f && viewportHeightPx > 0f) {
@@ -296,6 +304,10 @@ internal class RustDisplayListPainter {
                             preferredFontFamily = preferredFontFamily,
                             selectedCustomFont = selectedCustomFont,
                             respectPublisherStyles = respectPublisherStyles,
+                            publisherColorMode = publisherColorMode,
+                            bgArgb = displayList.bgArgb,
+                            defaultTextArgb = defaultTextArgb,
+                            isDarkTheme = isDarkTheme,
                         )
                     lastBaselineY = cmd.baselineY
                     lastEndX = drawX + drawnWidth
@@ -340,8 +352,20 @@ internal class RustDisplayListPainter {
         preferredFontFamily: String,
         selectedCustomFont: CustomFont?,
         respectPublisherStyles: Boolean,
+        publisherColorMode: PublisherColorMode,
+        bgArgb: Int,
+        defaultTextArgb: Int,
+        isDarkTheme: Boolean,
     ): Float {
-        textPaint.color = cmd.argb
+        textPaint.color =
+            resolveTextColorArgb(
+                rawArgb = cmd.argb,
+                mode = publisherColorMode,
+                bgArgb = bgArgb,
+                defaultTextArgb = defaultTextArgb,
+                isDarkTheme = isDarkTheme,
+                isLargeText = cmd.fontSizePx >= 42f,
+            )
         textPaint.textSize = cmd.fontSizePx
         textPaint.textScaleX = 1f
         textPaint.isUnderlineText = (cmd.styleFlags and STYLE_UNDERLINE) != 0
@@ -382,6 +406,36 @@ internal class RustDisplayListPainter {
         val top = cmd.y + (cmd.h - drawH) * 0.5f
         scratchRect.set(left, top, left + drawW, top + drawH)
         canvas.drawBitmap(bmp, null, scratchRect, bitmapPaint)
+    }
+
+    private fun resolveTextColorArgb(
+        rawArgb: Int,
+        mode: PublisherColorMode,
+        bgArgb: Int,
+        defaultTextArgb: Int,
+        isDarkTheme: Boolean,
+        isLargeText: Boolean,
+    ): Int {
+        if (mode == PublisherColorMode.OFF || rawArgb == defaultTextArgb) return defaultTextArgb
+        if (mode == PublisherColorMode.ORIGINAL) return rawArgb
+        val cacheKey =
+            (rawArgb.toLong() and 0xFFFF_FFFFL) xor
+                ((bgArgb.toLong() and 0xFFFF_FFFFL) shl 32) xor
+                ((defaultTextArgb.toLong() and 0xFFFF_FFFFL) shl 16) xor
+                (if (isDarkTheme) 1L else 0L) xor
+                (if (isLargeText) 2L else 0L)
+        return colorCache.getOrPut(cacheKey) {
+            val mapped =
+                PublisherColorMapper.mapTextColor(
+                    rawArgb = rawArgb,
+                    mode = mode,
+                    backgroundColor = Color(bgArgb),
+                    defaultTextColor = Color(defaultTextArgb),
+                    isDarkTheme = isDarkTheme,
+                    isLargeText = isLargeText,
+                )
+            if (mapped == Color.Unspecified) defaultTextArgb else mapped.toArgb()
+        }
     }
 
     private fun resolveTypeface(
@@ -435,6 +489,9 @@ fun RustDisplayListPage(
     preferredFontFamily: String = "System Serif",
     selectedCustomFont: CustomFont? = null,
     respectPublisherStyles: Boolean = false,
+    publisherColorMode: PublisherColorMode = PublisherColorMode.ADAPT_TO_THEME,
+    defaultTextArgb: Int = 0xFF1A1A1A.toInt(),
+    isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val painter = remember { RustDisplayListPainter() }
@@ -448,6 +505,9 @@ fun RustDisplayListPage(
             preferredFontFamily = preferredFontFamily,
             selectedCustomFont = selectedCustomFont,
             respectPublisherStyles = respectPublisherStyles,
+            publisherColorMode = publisherColorMode,
+            defaultTextArgb = defaultTextArgb,
+            isDarkTheme = isDarkTheme,
         )
     }
 }

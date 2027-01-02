@@ -1133,6 +1133,9 @@ fun RustRenderView(
                             preferredFontFamily = settings.fontFamily,
                             selectedCustomFont = selectedCustomFont,
                             respectPublisherStyles = settings.publisherStyles,
+                            publisherColorMode = settings.publisherColorMode,
+                            defaultTextArgb = effectivePalette.textColor.toArgb(),
+                            isDarkTheme = isDark,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else if (pageBitmap != null && !pageBitmap.isRecycled) {
