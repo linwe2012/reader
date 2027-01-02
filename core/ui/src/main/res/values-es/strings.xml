@@ -1875,4 +1875,12 @@
     <string name="reader_engine_webview">WebView</string>
     <string name="reader_engine_native">Nativo</string>
     <string name="reader_engine_rust">Rust</string>
+    <string name="rust_selection_define">Definir</string>
+    <string name="rust_selection_highlight">Resaltar</string>
+    <string name="rust_selection_note">Nota</string>
+    <string name="rust_selection_clear">Borrar selección</string>
+    <string name="rust_selection_start_handle">Controlador de inicio de selección</string>
+    <string name="rust_selection_end_handle">Controlador de fin de selección</string>
+    <string name="rust_renderer_unavailable">Motor de renderizado Rust no disponible</string>
+    <string name="rust_renderer_layout_failed">No se pudo maquetar el capítulo en Rust</string>
 </resources>

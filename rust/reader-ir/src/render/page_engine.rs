@@ -16,6 +16,7 @@ use crate::{
     TextTransform,
 };
 
+use super::display_list::{text_style_flags, DisplayListEncoder};
 use super::media_embed;
 use super::txt_typography::{self, TxtTypographyOptions};
 use super::{argb_to_hex_rgb, font_database, svg_uses_current_color};
@@ -243,6 +244,165 @@ impl ChapterPageLayout {
         overlays: &[PageOverlaySpan],
     ) -> Option<Vec<u8>> {
         self.render_page_rgba_internal(page_index, overlays, None)
+    }
+
+    /// Encodes a page into a compact `RBDL` v1 binary display list for direct hardware-accelerated
+    /// rendering on Android `Canvas` / Skia without CPU SVG rasterization.
+    ///
+    /// Returns `None` if `page_index` is out of bounds or if the page contains inline vector media
+    /// (`MediaKind::Svg` or `MediaKind::Math`) that should fall back to `render_page_rgba_with_images`.
+    pub fn render_page_display_list(
+        &self,
+        page_index: usize,
+        overlays: &[PageOverlaySpan],
+    ) -> Option<Vec<u8>> {
+        let page = self.pages.get(page_index)?;
+        if page
+            .media_items
+            .iter()
+            .any(|m| matches!(m.kind, MediaKind::Svg { .. } | MediaKind::Math { .. }))
+        {
+            return None;
+        }
+
+        let mut enc = DisplayListEncoder::with_capacity(
+            self.config.width_px as f32,
+            self.config.height_px as f32,
+            self.config.bg_argb,
+            1024 + page.segments.len() * 64,
+        );
+
+        let emit_decor_rect = |enc: &mut DisplayListEncoder, r: &DecorativeRect| {
+            if ((r.fill_argb >> 24) & 0xFF) > 0 && r.w > 0.0 && r.h > 0.0 {
+                enc.fill_rect(r.x, r.y, r.w, r.h, r.rx, r.fill_argb);
+            }
+            if ((r.stroke_argb >> 24) & 0xFF) > 0 && r.stroke_width > 0.0 && r.w > 0.0 && r.h > 0.0
+            {
+                let x2 = r.x + r.w;
+                let y2 = r.y + r.h;
+                enc.stroke_line(r.x, r.y, x2, r.y, r.stroke_width, r.stroke_argb);
+                enc.stroke_line(r.x, y2, x2, y2, r.stroke_width, r.stroke_argb);
+                enc.stroke_line(r.x, r.y, r.x, y2, r.stroke_width, r.stroke_argb);
+                enc.stroke_line(x2, r.y, x2, y2, r.stroke_width, r.stroke_argb);
+            }
+        };
+
+        let emit_text_seg = |enc: &mut DisplayListEncoder, seg: &StyledSegment| {
+            if seg.text.is_empty() {
+                return;
+            }
+            let mut flags = 0u8;
+            if seg.style.bold {
+                flags |= text_style_flags::BOLD;
+            }
+            if seg.style.italic {
+                flags |= text_style_flags::ITALIC;
+            }
+            if seg.style.underline {
+                flags |= text_style_flags::UNDERLINE;
+            }
+            if seg.style.strike {
+                flags |= text_style_flags::STRIKE;
+            }
+            if seg.style.is_link {
+                flags |= text_style_flags::LINK;
+            }
+            if seg
+                .style
+                .font_family
+                .to_ascii_lowercase()
+                .contains("mono")
+            {
+                flags |= text_style_flags::MONOSPACE;
+            }
+            enc.draw_text_run(
+                seg.x,
+                seg.baseline_y + seg.style.baseline_shift_px,
+                seg.style.font_size_px,
+                seg.width,
+                seg.style.color_argb,
+                flags,
+                &seg.style.font_family,
+                &seg.text,
+            );
+        };
+
+        // 1. Block decorative boxes (code blocks, blockquote bars, tables).
+        for r in &page.decor_rects {
+            emit_decor_rect(&mut enc, r);
+        }
+
+        // 1b. Embedded raster images (or fallback frames when no resource path).
+        for item in &page.media_items {
+            if let MediaKind::Image {
+                resource_path,
+                fallback_segments,
+            } = &item.kind
+            {
+                if item.draw_frame_always {
+                    emit_decor_rect(&mut enc, &item.frame_rect);
+                }
+                if !resource_path.is_empty() {
+                    enc.draw_image_ref(item.x, item.y, item.w, item.h, resource_path);
+                } else {
+                    emit_decor_rect(&mut enc, &item.frame_rect);
+                    for seg in fallback_segments {
+                        emit_text_seg(&mut enc, seg);
+                    }
+                }
+            }
+        }
+
+        // 2. Background overlays (0 = highlight, 2 = tts, 3 = search) drawn behind text.
+        for ov in overlays {
+            if ov.kind == 1 {
+                continue;
+            }
+            let alpha = (effective_overlay_opacity(ov.argb, ov.kind) * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u32;
+            let argb = (alpha << 24) | (ov.argb & 0x00FF_FFFF);
+            for rect in collect_overlay_rects(page, ov) {
+                let rw = (rect[2] - rect[0]).max(0.0);
+                let rh = (rect[3] - rect[1]).max(0.0);
+                if rw > 0.0 && rh > 0.0 {
+                    enc.fill_rect(rect[0], rect[1], rw, rh, 2.0, argb);
+                }
+            }
+        }
+
+        // 3. Decorative lines (thematic breaks).
+        for l in &page.decor_lines {
+            if ((l.stroke_argb >> 24) & 0xFF) > 0 && l.stroke_width > 0.0 {
+                enc.stroke_line(l.x1, l.y1, l.x2, l.y2, l.stroke_width, l.stroke_argb);
+            }
+        }
+
+        // 4. Text runs.
+        for seg in &page.segments {
+            emit_text_seg(&mut enc, seg);
+        }
+
+        // 5. Underline overlays (kind == 1) drawn beneath line text.
+        for ov in overlays {
+            if ov.kind != 1 {
+                continue;
+            }
+            let alpha = (effective_overlay_opacity(ov.argb, ov.kind) * 255.0)
+                .round()
+                .clamp(0.0, 255.0) as u32;
+            let argb = (alpha << 24) | (ov.argb & 0x00FF_FFFF);
+            let stroke_h = (self.config.font_size_px * 0.09).clamp(2.0, 5.0);
+            for rect in collect_overlay_rects(page, ov) {
+                let rw = (rect[2] - rect[0]).max(0.0);
+                if rw > 0.0 {
+                    let uy = rect[3] - stroke_h - 1.0;
+                    enc.fill_rect(rect[0], uy, rw, stroke_h, 0.0, argb);
+                }
+            }
+        }
+
+        enc.try_finish().ok()
     }
 
     /// Renders a page to premultiplied RGBA8888 while embedding any supplied [`PageImageBlob`]
@@ -4089,5 +4249,69 @@ mod tests {
         let ul_pos = svg.find("#CC3300").expect("underline rect");
         assert!(hl_pos < text_pos);
         assert!(ul_pos > text_pos);
+    }
+
+    #[test]
+    fn render_page_display_list_encodes_text_and_overlays() {
+        use super::super::display_list::{decode_display_list, DisplayCommand};
+        use crate::{Block, ChapterIr, Inline};
+
+        let chapter = ChapterIr {
+            chapter_index: 0,
+            title: "Chapter 1".into(),
+            href: "ch1.xhtml".into(),
+            blocks: vec![Block::Paragraph {
+                id: String::new(),
+                style: Default::default(),
+                inlines: vec![Inline::Text {
+                    text: "Hello display list world".into(),
+                    style: InlineStyle::default(),
+                }],
+            }],
+            fallback_reason: crate::FallbackReason::None,
+            fallback_detail: String::new(),
+        };
+        let cfg = PageViewportConfig {
+            width_px: 400,
+            height_px: 600,
+            pad_left_px: 20.0,
+            pad_top_px: 20.0,
+            pad_right_px: 20.0,
+            pad_bottom_px: 20.0,
+            font_size_px: 18.0,
+            line_height_mult: 1.5,
+            paragraph_gap_px: 12.0,
+            heading_scale: 1.3,
+            bg_argb: 0xFFFF_FFFF,
+            ink_argb: 0xFF11_1111,
+            accent_argb: 0xFF00_66CC,
+            first_line_indent_cjk: false,
+            chapter_page_break: false,
+            is_dark: false,
+        };
+        let layout = layout_chapter(&chapter, cfg);
+        assert!(layout.page_count() >= 1);
+        let overlays = [PageOverlaySpan {
+            block_index: 0,
+            start_char: 0,
+            end_char: 5,
+            argb: 0xFFFF_D54F,
+            kind: 0,
+        }];
+        let bytes = layout
+            .render_page_display_list(0, &overlays)
+            .expect("display list should encode");
+        let decoded = decode_display_list(&bytes).expect("display list should decode");
+        assert_eq!(decoded.width_px, 400.0);
+        assert_eq!(decoded.height_px, 600.0);
+        assert_eq!(decoded.bg_argb, 0xFFFF_FFFF);
+        assert!(decoded
+            .commands
+            .iter()
+            .any(|c| matches!(c, DisplayCommand::FillRect { .. })));
+        assert!(decoded
+            .commands
+            .iter()
+            .any(|c| matches!(c, DisplayCommand::DrawTextRun { text, .. } if text.contains("Hello"))));
     }
 }

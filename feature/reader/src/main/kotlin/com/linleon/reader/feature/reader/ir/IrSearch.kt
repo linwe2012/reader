@@ -329,7 +329,10 @@ internal fun parseNativeSearchBatchRbsr(
         return null
     }
     return runCatching {
-        val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val buf =
+            java.nio.ByteBuffer
+                .wrap(bytes)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
         buf.position(4)
         val version = buf.short.toInt() and 0xFFFF
         if (version != 1) return@runCatching null

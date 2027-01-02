@@ -1550,6 +1550,51 @@ pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridg
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeRenderPageDisplayList<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout_handle: jlong,
+    page_index: jint,
+    overlay_block_indices: JIntArray<'local>,
+    overlay_start_chars: JIntArray<'local>,
+    overlay_end_chars: JIntArray<'local>,
+    overlay_colors: JIntArray<'local>,
+    overlay_kinds: JByteArray<'local>,
+) -> JByteArray<'local> {
+    if page_index < 0 {
+        set_last_error("Negative page index for Rust display list");
+        return JByteArray::default();
+    }
+    let layout = match get_layout(layout_handle) {
+        Ok(l) => l,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    let overlays = match decode_overlay_spans(
+        &env,
+        &overlay_block_indices,
+        &overlay_start_chars,
+        &overlay_end_chars,
+        &overlay_colors,
+        &overlay_kinds,
+    ) {
+        Ok(list) => list,
+        Err(e) => {
+            set_last_error(e);
+            return JByteArray::default();
+        }
+    };
+    match layout.render_page_display_list(page_index as usize, &overlays) {
+        Some(bytes) => env.byte_array_from_slice(&bytes).unwrap_or_default(),
+        None => JByteArray::default(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_linleon_reader_feature_reader_ir_RustRenderBridge_nativeHitTest<
     'local,
 >(

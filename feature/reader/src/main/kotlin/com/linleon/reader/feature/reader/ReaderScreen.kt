@@ -218,7 +218,6 @@ import com.linleon.reader.core.ui.components.LocalQuietGlassLiquid
 import com.linleon.reader.core.ui.components.LocalQuietGlassRuntimePolicy
 import com.linleon.reader.core.ui.components.QUIET_POPUP_MENU_ICON_SIZE
 import com.linleon.reader.core.ui.components.QuietAlertDialog
-import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.QuietFloatingNavPillBar
 import com.linleon.reader.core.ui.components.QuietFloatingNavTab
 import com.linleon.reader.core.ui.components.QuietGlassConsumerRequest
@@ -232,6 +231,7 @@ import com.linleon.reader.core.ui.components.QuietPopupMenuDivider
 import com.linleon.reader.core.ui.components.QuietPopupMenuItem
 import com.linleon.reader.core.ui.components.QuietSegmentedControl
 import com.linleon.reader.core.ui.components.QuietSnackbarHost
+import com.linleon.reader.core.ui.components.QuietTextInput
 import com.linleon.reader.core.ui.components.QuietThinSlider
 import com.linleon.reader.core.ui.components.QuietUnderlineTabs
 import com.linleon.reader.core.ui.components.ReaderTopBar
@@ -275,6 +275,7 @@ import com.linleon.reader.feature.reader.ir.IrFootnotePreview
 import com.linleon.reader.feature.reader.ir.IrSearchScope
 import com.linleon.reader.feature.reader.ir.NativeBookIrBridge
 import com.linleon.reader.feature.reader.ir.RustOverlaySpan
+import com.linleon.reader.feature.reader.ir.RustRenderNavigatorController
 import com.linleon.reader.feature.reader.ir.RustRenderView
 import com.linleon.reader.feature.reader.lookup.TextLookupDialog
 import com.linleon.reader.feature.reader.session.OpenedPublication
@@ -633,6 +634,32 @@ fun ReaderScreen(
     var rustChapterIndex by remember(state.rustRenderBookHandle, state.rustRenderChapterIndex) {
         mutableIntStateOf(state.rustRenderChapterIndex)
     }
+    val rustNavigatorController = remember { RustRenderNavigatorController() }
+
+    fun jumpToRustLocation(
+        href: String?,
+        position: Int? = null,
+        progression: Double? = null,
+    ) {
+        val maxCh = (state.rustRenderChapterCount - 1).coerceAtLeast(0)
+        val parsedCh =
+            href?.let { h ->
+                parseIrChapterIndex(h)
+                    ?: state.tocItems.indexOfFirst { it.href == h }.takeIf { it >= 0 }
+            }
+        val targetCh =
+            when {
+                parsedCh != null -> parsedCh.coerceIn(0, maxCh)
+                progression != null && state.rustRenderChapterCount > 0 ->
+                    (progression * maxCh).roundToInt().coerceIn(0, maxCh)
+                else -> rustChapterIndex
+            }
+        if (targetCh != rustChapterIndex) {
+            rustChapterIndex = targetCh
+        } else if (position != null && position >= 0) {
+            rustNavigatorController.goToPage(position)
+        }
+    }
     val windowSize = LocalWindowInfo.current.containerSize
     val isLandscape = windowSize.width > windowSize.height
     val snapshotSignature =
@@ -876,6 +903,17 @@ fun ReaderScreen(
                 val page = item.href.removePrefix("page:").toIntOrNull() ?: 0
                 comicNavigatorController.goToPage(page)
             }
+            isRustRenderActive -> {
+                val tocIdx = state.tocItems.indexOf(item).takeIf { it >= 0 }
+                val targetCh = parseIrChapterIndex(item.href) ?: tocIdx ?: 0
+                val maxCh = (state.rustRenderChapterCount - 1).coerceAtLeast(0)
+                val clamped = targetCh.coerceIn(0, maxCh)
+                if (clamped != rustChapterIndex) {
+                    rustChapterIndex = clamped
+                } else {
+                    rustNavigatorController.goToPage(0)
+                }
+            }
             isNativeTextRender -> {
                 val line = item.href.removePrefix("line:").toIntOrNull() ?: 0
                 textNavigatorController.goToLine(line)
@@ -911,6 +949,14 @@ fun ReaderScreen(
             }
         }
         when {
+            isRustRenderActive -> {
+                val decoded = match.locatorJson?.let { LocatorCodec.decode(it) }
+                jumpToRustLocation(
+                    href = decoded?.href ?: match.tocHref,
+                    position = decoded?.position,
+                    progression = decoded?.totalProgression,
+                )
+            }
             match.lineIndex >= 0 -> textNavigatorController.goToSearchMatch(match)
             match.locatorJson != null ->
                 navigatorController.goToLocatorJson(match.locatorJson, state.settings.animatePageTurns)
@@ -934,6 +980,12 @@ fun ReaderScreen(
                     comicNavigatorController.goToProgression(anchor.progression)
                 }
             }
+            isRustRenderActive ->
+                jumpToRustLocation(
+                    href = anchor.locator.href,
+                    position = anchor.locator.position,
+                    progression = anchor.progression,
+                )
             isNativeTextRender -> textNavigatorController.returnToSearchOrigin(anchor)
             else -> navigatorController.goToLocatorJson(anchor.locator.toJson(), state.settings.animatePageTurns)
         }
@@ -981,6 +1033,13 @@ fun ReaderScreen(
                 } else {
                     comicNavigatorController.goToProgression(target.progression)
                 }
+            }
+            isRustRenderActive -> {
+                jumpToRustLocation(
+                    href = target.locator.href,
+                    position = target.locator.position,
+                    progression = target.progression,
+                )
             }
             isNativeTextRender -> {
                 val line =
@@ -1047,6 +1106,14 @@ fun ReaderScreen(
                 } else {
                     comicNavigatorController.goToProgression(bookmark.progression)
                 }
+            }
+            isRustRenderActive -> {
+                val decoded = LocatorCodec.decode(bookmark.locatorJson)
+                jumpToRustLocation(
+                    href = decoded?.href,
+                    position = decoded?.position,
+                    progression = bookmark.progression,
+                )
             }
             isNativeTextRender -> {
                 val decoded = LocatorCodec.decode(bookmark.locatorJson)
@@ -1337,6 +1404,7 @@ fun ReaderScreen(
                 pauseTtsAutoFollow()
                 when {
                     isComicBook -> comicNavigatorController.goBackward()
+                    isRustRenderActive -> rustNavigatorController.previousPage()
                     isNativeTextRender -> textNavigatorController.goBackward()
                     else -> navigatorController.goBackward(state.settings.animatePageTurns)
                 }
@@ -1345,6 +1413,7 @@ fun ReaderScreen(
                 pauseTtsAutoFollow()
                 when {
                     isComicBook -> comicNavigatorController.goForward()
+                    isRustRenderActive -> rustNavigatorController.nextPage()
                     isNativeTextRender -> textNavigatorController.goForward()
                     else -> navigatorController.goForward(state.settings.animatePageTurns)
                 }
@@ -1646,6 +1715,7 @@ fun ReaderScreen(
                     delay(intervalMs)
                     when {
                         isComicBook -> comicNavigatorController.goForward()
+                        isRustRenderActive -> rustNavigatorController.nextPage()
                         isNativeTextRender -> textNavigatorController.goForward()
                         else -> navigatorController.goForward(animated = state.settings.animatePageTurns)
                     }
@@ -1813,6 +1883,7 @@ fun ReaderScreen(
                         gazeFollowPaginatedAccum = 0f
                         when {
                             isComicBook -> comicNavigatorController.goForward()
+                            isRustRenderActive -> rustNavigatorController.nextPage()
                             isNativeTextRender -> textNavigatorController.goForward()
                             else -> navigatorController.goForward(animated = state.settings.animatePageTurns)
                         }
@@ -2060,6 +2131,13 @@ fun ReaderScreen(
                                 palette = effectiveSettings.themePreset,
                                 overlays = rustOverlays,
                                 initialPageIndex = rustInitialPage,
+                                guideLineYPx =
+                                    if (gazeAnchorLineAlpha.value > 0.01f) {
+                                        gazeAnchorLineYFraction?.let { it * gazeViewportHeightPx }
+                                    } else {
+                                        null
+                                    },
+                                navigator = rustNavigatorController,
                                 onToggleOverlay = callbacks.onToggleOverlay,
                                 onLinkTap = { href, isFootnote, text ->
                                     when {
@@ -2113,7 +2191,11 @@ fun ReaderScreen(
                                         LocatorData(
                                             href = "ir-ch:$chIdx",
                                             type = book.format.mimeType,
-                                            title = state.tocItems.getOrNull(chIdx)?.title.orEmpty(),
+                                            title =
+                                                state.tocItems
+                                                    .getOrNull(chIdx)
+                                                    ?.title
+                                                    .orEmpty(),
                                             position = pageIdx,
                                             progression = chProg,
                                             totalProgression = totalProg,
@@ -2818,6 +2900,7 @@ fun ReaderScreen(
                             pauseTtsAutoFollow()
                             when {
                                 isComicBook -> comicNavigatorController.goToProgression(fraction.toDouble())
+                                isRustRenderActive -> jumpToRustLocation(href = null, progression = fraction.toDouble())
                                 isNativeTextRender -> textNavigatorController.goToProgression(fraction.toDouble())
                                 openedPublication != null -> {
                                     val order = openedPublication.publication.readingOrder
@@ -3704,7 +3787,9 @@ fun ReaderScreen(
                         )
                         TextButton(
                             onClick = { showCompatDetailsDialog = true },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding =
+                                androidx.compose.foundation.layout
+                                    .PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
                             Text(
                                 text = stringResource(UiR.string.reader_compat_details),
@@ -3717,7 +3802,9 @@ fun ReaderScreen(
                                 dismissedCompatFlags = state.unsupportedLayoutFlags
                                 callbacks.onSwitchRenderEngineMode(BookRenderEngineMode.COMPATIBILITY_WEBVIEW)
                             },
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            contentPadding =
+                                androidx.compose.foundation.layout
+                                    .PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
                             Text(
                                 text = stringResource(UiR.string.reader_compat_switch),
@@ -3743,26 +3830,27 @@ fun ReaderScreen(
 
             if (showCompatDetailsDialog) {
                 val flags = state.unsupportedLayoutFlags
-                val flagLabels = buildList {
-                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.POSITION_ABSOLUTE_OR_FIXED) != 0) {
-                        add(stringResource(UiR.string.reader_compat_flag_position))
+                val flagLabels =
+                    buildList {
+                        if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.POSITION_ABSOLUTE_OR_FIXED) != 0) {
+                            add(stringResource(UiR.string.reader_compat_flag_position))
+                        }
+                        if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.COMPLEX_FLOAT) != 0) {
+                            add(stringResource(UiR.string.reader_compat_flag_float))
+                        }
+                        if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.GRID_OR_FLEX) != 0) {
+                            add(stringResource(UiR.string.reader_compat_flag_grid_flex))
+                        }
+                        if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.MULTI_COLUMN) != 0) {
+                            add(stringResource(UiR.string.reader_compat_flag_multicol))
+                        }
+                        if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.TRANSFORM) != 0) {
+                            add(stringResource(UiR.string.reader_compat_flag_transform))
+                        }
+                        if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.REMOTE_STYLESHEET) != 0) {
+                            add(stringResource(UiR.string.reader_compat_flag_remote_css))
+                        }
                     }
-                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.COMPLEX_FLOAT) != 0) {
-                        add(stringResource(UiR.string.reader_compat_flag_float))
-                    }
-                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.GRID_OR_FLEX) != 0) {
-                        add(stringResource(UiR.string.reader_compat_flag_grid_flex))
-                    }
-                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.MULTI_COLUMN) != 0) {
-                        add(stringResource(UiR.string.reader_compat_flag_multicol))
-                    }
-                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.TRANSFORM) != 0) {
-                        add(stringResource(UiR.string.reader_compat_flag_transform))
-                    }
-                    if ((flags and com.linleon.reader.model.IrUnsupportedLayoutFlags.REMOTE_STYLESHEET) != 0) {
-                        add(stringResource(UiR.string.reader_compat_flag_remote_css))
-                    }
-                }
                 com.linleon.reader.core.ui.components.QuietModalDialog(
                     onDismissRequest = { showCompatDetailsDialog = false },
                     chrome = chrome,
@@ -7817,7 +7905,10 @@ private fun buildRustOverlays(
             }
         val blockIndex =
             loc.blockIndex?.takeIf { it >= 0 }
-                ?: loc.href.takeIf { it.startsWith("line:") }?.removePrefix("line:")?.toIntOrNull()
+                ?: loc.href
+                    .takeIf { it.startsWith("line:") }
+                    ?.removePrefix("line:")
+                    ?.toIntOrNull()
                 ?: loc.position?.takeIf { it >= 0 }
         if (matchesChapter && blockIndex != null && blockIndex >= 0) {
             val sentStart = activeTtsSentence.startOffset.coerceAtLeast(0)

@@ -1024,7 +1024,11 @@ object TextBookIndexer {
                 val globalLine = baseLine + i
                 if (globalLine < safeStart) continue
                 if (globalLine > safeEnd || out.length >= maxChars) break
-                out.append(globalLine).append(": ").append(lines[i]).append('\n')
+                out
+                    .append(globalLine)
+                    .append(": ")
+                    .append(lines[i])
+                    .append('\n')
             }
         }
         return out.toString()
@@ -1413,8 +1417,7 @@ class IndexedTextBookSession(
             TextBookIndexer.readLineRange(source, index, startLine, endLine, maxChars)
         }
 
-    fun hasMoreBytesAfterSample(maxBytes: Int = 64 * 1024): Boolean =
-        synchronized(sourceLock) { source.length > maxBytes.toLong() }
+    fun hasMoreBytesAfterSample(maxBytes: Int = 64 * 1024): Boolean = synchronized(sourceLock) { source.length > maxBytes.toLong() }
 
     fun searchAll(
         query: String,

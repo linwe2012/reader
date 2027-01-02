@@ -131,6 +131,16 @@ object RustRenderBridge {
         overlayKinds: ByteArray?,
     ): ByteArray?
 
+    external fun nativeRenderPageDisplayList(
+        layoutHandle: Long,
+        pageIndex: Int,
+        overlayBlockIndices: IntArray?,
+        overlayStartChars: IntArray?,
+        overlayEndChars: IntArray?,
+        overlayColors: IntArray?,
+        overlayKinds: ByteArray?,
+    ): ByteArray?
+
     @JvmStatic
     external fun nativeHitTest(
         layoutHandle: Long,
@@ -350,6 +360,26 @@ object RustRenderBridge {
             kinds[i] = span.kind
         }
         return EncodedOverlayArrays(blockIndices, startChars, endChars, colors, kinds)
+    }
+
+    fun renderPageDisplayList(
+        layoutHandle: Long,
+        pageIndex: Int,
+        overlays: List<RustOverlaySpan> = emptyList(),
+    ): ByteArray? {
+        if (!isAvailable || layoutHandle <= 0L || pageIndex < 0) return null
+        val packed = encodeOverlayArrays(overlays)
+        return runCatching {
+            nativeRenderPageDisplayList(
+                layoutHandle = layoutHandle,
+                pageIndex = pageIndex,
+                overlayBlockIndices = packed.blockIndices,
+                overlayStartChars = packed.startChars,
+                overlayEndChars = packed.endChars,
+                overlayColors = packed.colors,
+                overlayKinds = packed.kinds,
+            )?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
     }
 
     fun renderPageRgba(

@@ -212,7 +212,7 @@ object TxtTypographyTransformer {
 
             when (ch) {
                 '"' -> {
-                    if (shouldForceOpenQuote(prev)) {
+                    if (shouldForceOpenQuote(prev, next)) {
                         doubleOpen = false
                     }
                     if (!doubleOpen) {
@@ -233,7 +233,7 @@ object TxtTypographyTransformer {
                     if (isContraction || isTrailingPossessive) {
                         out.append('’')
                     } else {
-                        if (shouldForceOpenQuote(prev)) {
+                        if (shouldForceOpenQuote(prev, next)) {
                             singleOpen = false
                         }
                         if (!singleOpen) {
@@ -391,8 +391,14 @@ object TxtTypographyTransformer {
         return looksLikeCjkText(trimmed)
     }
 
-    private fun shouldForceOpenQuote(prev: Char?): Boolean =
-        prev == null || prev.isWhitespace() || prev in QUOTE_FORCE_OPEN_PREDECESSORS
+    private fun shouldForceOpenQuote(
+        prev: Char?,
+        next: Char?,
+    ): Boolean {
+        if (prev == null || prev.isWhitespace()) return true
+        if ((prev == ',' || prev == '，') && (next == null || next.isWhitespace())) return false
+        return prev in QUOTE_FORCE_OPEN_PREDECESSORS
+    }
 
     private fun visualWidth(text: String): Int {
         var width = 0
@@ -442,8 +448,7 @@ object TxtTypographyTransformer {
             ch == '…'
     }
 
-    private fun isAsciiAlphaNum(ch: Char?): Boolean =
-        ch != null && (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9')
+    private fun isAsciiAlphaNum(ch: Char?): Boolean = ch != null && (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9')
 
     private fun findUrlRanges(text: String): List<IntRange> {
         val ranges = mutableListOf<IntRange>()

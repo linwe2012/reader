@@ -161,7 +161,11 @@ class UnifiedTextLayoutTest {
         }
         compose.waitForIdle()
         assertTrue(pages.size >= 2)
-        val firstSlice = pages.first().blockSlices.values.single()
+        val firstSlice =
+            pages
+                .first()
+                .blockSlices.values
+                .single()
         assertNotNull(firstSlice)
         assertEquals(0, pages.first().charOffsetInLine)
         assertTrue(pages[1].charOffsetInLine > 0)

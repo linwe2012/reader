@@ -421,7 +421,8 @@ class NativeBookIrSession private constructor(
         val targetChapterIdx =
             resolveTargetChapterIndex(locator) ?: return null
         val manifestIdx =
-            manifest.chapters.indexOfFirst { it.index == targetChapterIdx }
+            manifest.chapters
+                .indexOfFirst { it.index == targetChapterIdx }
                 .takeIf { it >= 0 }
                 ?: targetChapterIdx.takeIf { it in manifest.chapters.indices }
                 ?: return null
@@ -3029,12 +3030,16 @@ class NativeBookIrSession private constructor(
                 return emptyList()
             }
             return runCatching {
-                val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                val buf =
+                    java.nio.ByteBuffer
+                        .wrap(bytes)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 buf.position(4)
                 val version = buf.short.toInt() and 0xFFFF
                 if (version != 1) return@runCatching emptyList()
                 buf.short
                 val count = buf.int.coerceIn(0, 1024)
+
                 fun readStr(): String {
                     if (buf.remaining() < 4) return ""
                     val len = buf.int
@@ -3076,12 +3081,16 @@ class NativeBookIrSession private constructor(
                 return emptyList()
             }
             return runCatching {
-                val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                val buf =
+                    java.nio.ByteBuffer
+                        .wrap(bytes)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 buf.position(4)
                 val version = buf.short.toInt() and 0xFFFF
                 if (version != 1) return@runCatching emptyList()
                 buf.short
                 val count = buf.int.coerceIn(0, 50_000)
+
                 fun readStr(): String {
                     if (buf.remaining() < 4) return ""
                     val len = buf.int
@@ -3281,7 +3290,9 @@ internal fun scoreQuoteContextMatch(
         val beforeTail = normBefore.takeLast(minOf(normBefore.length, 24))
         val sliceStart = (foundIdx - beforeTail.length - 8).coerceAtLeast(0)
         val windowBefore = normBlock.substring(sliceStart, foundIdx)
-        if (windowBefore.contains(beforeTail) || beforeTail.endsWith(windowBefore.takeLast(minOf(windowBefore.length, 12)).ifEmpty { "\u0000" })) {
+        if (windowBefore.contains(beforeTail) ||
+            beforeTail.endsWith(windowBefore.takeLast(minOf(windowBefore.length, 12)).ifEmpty { "\u0000" })
+        ) {
             score += 40
         }
     }

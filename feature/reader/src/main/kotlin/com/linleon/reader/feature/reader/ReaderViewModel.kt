@@ -466,6 +466,7 @@ class ReaderViewModel(
             wrapCodeBlocks = settings.wrapCodeBlocks,
         )
     }
+
     private var embeddedFontsJob: Job? = null
     private var unsupportedFlagsJob: Job? = null
     private var backgroundTxtIndexJob: Job? = null
@@ -1403,7 +1404,9 @@ class ReaderViewModel(
                     return@launch
                 }
                 val currentLine =
-                    _uiState.value.currentLocator?.href?.let(::parseLineIndex)
+                    _uiState.value.currentLocator
+                        ?.href
+                        ?.let(::parseLineIndex)
                         ?: _uiState.value.textWindow?.startLineIndex
                         ?: 0
                 val newWindow =

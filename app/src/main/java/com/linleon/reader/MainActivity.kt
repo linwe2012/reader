@@ -124,7 +124,6 @@ import com.linleon.reader.feature.library.FileScanUiState
 import com.linleon.reader.feature.library.LibraryScreen
 import com.linleon.reader.feature.library.LibraryScreenCallbacks
 import com.linleon.reader.feature.library.LibrarySettingsScreen
-import com.linleon.reader.feature.library.TxtSettingsScreen
 import com.linleon.reader.feature.library.LibraryViewModel
 import com.linleon.reader.feature.library.LocalAiSettingsScreen
 import com.linleon.reader.feature.library.LocalCoverLightConfig
@@ -133,6 +132,7 @@ import com.linleon.reader.feature.library.OverlayGlassSettingsScreen
 import com.linleon.reader.feature.library.SettingsScreen
 import com.linleon.reader.feature.library.StorageCacheSettingsScreen
 import com.linleon.reader.feature.library.ThemeStudioScreen
+import com.linleon.reader.feature.library.TxtSettingsScreen
 import com.linleon.reader.feature.library.importer.SafBookImporter
 import com.linleon.reader.feature.library.initLibraryCoverDiskCache
 import com.linleon.reader.feature.library.prewarmAppIconVariant

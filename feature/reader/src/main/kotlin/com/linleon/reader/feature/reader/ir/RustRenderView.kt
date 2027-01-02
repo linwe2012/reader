@@ -1,6 +1,7 @@
 package com.linleon.reader.feature.reader.ir
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -56,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -75,14 +78,15 @@ import com.linleon.reader.core.ui.components.quietGlassBackground
 import com.linleon.reader.core.ui.theme.ReaderThemeResolver
 import com.linleon.reader.model.ReaderSettings
 import com.linleon.reader.model.ReaderThemePreset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.linleon.reader.core.ui.R as UiR
 
 /**
  * Text overlay span passed into the Rust page engine for highlights, underlines, TTS, or search.
@@ -157,7 +161,29 @@ private data class ActiveRustSelection(
 )
 
 /**
- * Experimental Compose viewport rendering Rust's RGBA8888 page bitmaps in a [HorizontalPager].
+ * Imperative navigation controller allowing [ReaderScreen] actions (volume keys, tap zones,
+ * auto-scroll, gaze-scroll, TOC, search, bookmarks, scrubber) to drive [RustRenderView].
+ */
+@Stable
+class RustRenderNavigatorController {
+    internal var onStepPage: ((Int) -> Unit)? = null
+    internal var onJumpToPage: ((Int) -> Unit)? = null
+
+    fun nextPage() {
+        onStepPage?.invoke(1)
+    }
+
+    fun previousPage() {
+        onStepPage?.invoke(-1)
+    }
+
+    fun goToPage(pageIndex: Int) {
+        onJumpToPage?.invoke(pageIndex)
+    }
+}
+
+/**
+ * Experimental Compose viewport rendering Rust pages via hardware RBDL display lists (with RGBA fallback).
  */
 @Composable
 fun RustRenderView(
@@ -180,6 +206,7 @@ fun RustRenderView(
     guideLineYPx: Float? = null,
     verticalMode: Boolean = false,
     bookCacheKey: String = "",
+    navigator: RustRenderNavigatorController? = null,
     modifier: Modifier = Modifier,
 ) {
     val systemIsDark = isSystemInDarkTheme()
@@ -370,6 +397,8 @@ fun RustRenderView(
             mutableStateOf(if (cachedDiskEntry != null) bookPageCountKey else null)
         }
         val pageBitmaps = remember { mutableStateMapOf<Int, Bitmap>() }
+        val pageDisplayLists = remember { mutableStateMapOf<Int, RustDisplayList>() }
+        val pageImageBitmaps = remember(bookHandle) { mutableStateMapOf<String, Bitmap>() }
         val pagePlainTexts = remember { mutableStateMapOf<Int, String>() }
         val lruOrder = remember { ArrayDeque<Int>() }
         var renderedOverlays by remember { mutableStateOf<List<RustOverlaySpan>?>(null) }
@@ -461,6 +490,11 @@ fun RustRenderView(
                     if (!bmp.isRecycled) bmp.recycle()
                 }
                 pageBitmaps.clear()
+                pageDisplayLists.clear()
+                pageImageBitmaps.values.forEach { bmp ->
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
+                pageImageBitmaps.clear()
                 pagePlainTexts.clear()
                 lruOrder.clear()
                 if (oldHandle > 0L) {
@@ -547,6 +581,7 @@ fun RustRenderView(
                 }
 
             pageBitmaps.clear()
+            pageDisplayLists.clear()
             pagePlainTexts.clear()
             lruOrder.clear()
             layoutHandle = newHandle
@@ -580,6 +615,35 @@ fun RustRenderView(
                 val target = initialPageIndex.coerceIn(0, pageCount - 1)
                 if (pagerState.currentPage != target) {
                     pagerState.scrollToPage(target)
+                }
+            }
+        }
+
+        DisposableEffect(navigator, pagerState, pageCount, chapterIndex, chapterCount) {
+            if (navigator != null) {
+                navigator.onStepPage = { delta ->
+                    scope.launch {
+                        val current = pagerState.currentPage
+                        val nextIdx = current + delta
+                        when {
+                            nextIdx in 0 until pageCount -> pagerState.animateScrollToPage(nextIdx)
+                            delta > 0 && chapterIndex < chapterCount - 1 -> currentOnChapterStep(1)
+                            delta < 0 && chapterIndex > 0 -> currentOnChapterStep(-1)
+                        }
+                    }
+                }
+                navigator.onJumpToPage = { targetPage ->
+                    scope.launch {
+                        if (pageCount > 0) {
+                            pagerState.scrollToPage(targetPage.coerceIn(0, pageCount - 1))
+                        }
+                    }
+                }
+            }
+            onDispose {
+                if (navigator != null) {
+                    navigator.onStepPage = null
+                    navigator.onJumpToPage = null
                 }
             }
         }
@@ -630,9 +694,10 @@ fun RustRenderView(
             val toRecycle = mutableListOf<Bitmap>()
             if (renderedOverlays != overlaySnapshot) {
                 renderedOverlays = overlaySnapshot
-                if (pageBitmaps.isNotEmpty()) {
+                if (pageBitmaps.isNotEmpty() || pageDisplayLists.isNotEmpty()) {
                     toRecycle.addAll(pageBitmaps.values)
                     pageBitmaps.clear()
+                    pageDisplayLists.clear()
                     lruOrder.clear()
                 }
             }
@@ -645,10 +710,72 @@ fun RustRenderView(
                     }
                 }
             for (pageIdx in targets) {
-                if (pageBitmaps.containsKey(pageIdx)) {
+                if (pageDisplayLists.containsKey(pageIdx) || pageBitmaps.containsKey(pageIdx)) {
                     lruOrder.remove(pageIdx)
                     lruOrder.addLast(pageIdx)
                     continue
+                }
+                if (!isVertSnapshot) {
+                    val displayList =
+                        withContext(Dispatchers.Default) {
+                            val raw =
+                                RustRenderBridge.renderPageDisplayList(
+                                    layoutHandle = handleSnapshot,
+                                    pageIndex = pageIdx,
+                                    overlays = overlaySnapshot,
+                                )
+                            parseRustDisplayList(raw)
+                        }
+                    if (displayList != null) {
+                        if (layoutHandle != handleSnapshot || layoutIsVertical != isVertSnapshot) {
+                            return@LaunchedEffect
+                        }
+                        val imageRefs =
+                            displayList.commands
+                                .filterIsInstance<RustDisplayCommand.DrawImageRef>()
+                                .map { it.resourcePath }
+                                .distinct()
+                                .filter { it.isNotEmpty() && !pageImageBitmaps.containsKey(it) }
+                        if (imageRefs.isNotEmpty() && bookHandleSnapshot > 0L) {
+                            val decodedImages =
+                                withContext(Dispatchers.IO) {
+                                    buildMap<String, Bitmap> {
+                                        for (resPath in imageRefs) {
+                                            val bytes =
+                                                runCatching {
+                                                    NativeBookIrBridge.nativeLoadResource(bookHandleSnapshot, resPath)
+                                                }.getOrNull()
+                                            if (bytes != null && bytes.isNotEmpty()) {
+                                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp ->
+                                                    put(resPath, bmp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            if (layoutHandle == handleSnapshot && layoutIsVertical == isVertSnapshot) {
+                                pageImageBitmaps.putAll(decodedImages)
+                            } else {
+                                decodedImages.values.forEach { if (!it.isRecycled) it.recycle() }
+                                return@LaunchedEffect
+                            }
+                        }
+                        pageDisplayLists[pageIdx] = displayList
+                        lruOrder.remove(pageIdx)
+                        lruOrder.addLast(pageIdx)
+                        while (lruOrder.size > MAX_CACHED_PAGES) {
+                            val candidate =
+                                lruOrder.firstOrNull { abs(it - center) > PREFETCH_RADIUS }
+                                    ?: lruOrder.firstOrNull { it != center }
+                                    ?: break
+                            lruOrder.remove(candidate)
+                            pageDisplayLists.remove(candidate)
+                            pageBitmaps.remove(candidate)?.let { evicted ->
+                                toRecycle.add(evicted)
+                            }
+                        }
+                        continue
+                    }
                 }
                 val bitmap =
                     withContext(Dispatchers.Default) {
@@ -682,6 +809,7 @@ fun RustRenderView(
                             ?: lruOrder.firstOrNull { it != center }
                             ?: break
                     lruOrder.remove(candidate)
+                    pageDisplayLists.remove(candidate)
                     pageBitmaps.remove(candidate)?.let { evicted ->
                         toRecycle.add(evicted)
                     }
@@ -772,9 +900,9 @@ fun RustRenderView(
                 Text(
                     text =
                         if (!RustRenderBridge.isAvailable) {
-                            "Rust renderer unavailable"
+                            stringResource(UiR.string.rust_renderer_unavailable)
                         } else {
-                            "Unable to layout chapter in Rust"
+                            stringResource(UiR.string.rust_renderer_layout_failed)
                         },
                     style = MaterialTheme.typography.bodyMedium,
                     color = effectivePalette.textColor.copy(alpha = 0.7f),
@@ -790,6 +918,7 @@ fun RustRenderView(
                         .fillMaxSize()
                         .nestedScroll(overscrollNestedConnection),
             ) { pageIdx ->
+                val pageDisplayList = pageDisplayLists[pageIdx]
                 val pageBitmap = pageBitmaps[pageIdx]
                 val pagePlainText = pagePlainTexts[pageIdx].orEmpty()
                 val pageSelection = activeSelection?.takeIf { it.pageIndex == pageIdx }
@@ -993,7 +1122,13 @@ fun RustRenderView(
                                 )
                             },
                 ) {
-                    if (pageBitmap != null && !pageBitmap.isRecycled) {
+                    if (pageDisplayList != null) {
+                        RustDisplayListPage(
+                            displayList = pageDisplayList,
+                            imageBitmaps = pageImageBitmaps,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (pageBitmap != null && !pageBitmap.isRecycled) {
                         Image(
                             bitmap = pageBitmap.asImageBitmap(),
                             contentDescription = null,
@@ -1356,18 +1491,17 @@ private fun RustSelectionTeardropHandle(
         }
     val offsetY = (tipY - tipTopPx).roundToInt()
 
+    val handleDesc =
+        stringResource(
+            if (isStart) UiR.string.rust_selection_start_handle else UiR.string.rust_selection_end_handle,
+        )
     Box(
         modifier =
             Modifier
                 .offset { IntOffset(offsetX, offsetY) }
                 .size(SELECTION_HANDLE_TOUCH_DP.dp)
                 .semantics {
-                    contentDescription =
-                        if (isStart) {
-                            "Selection start handle"
-                        } else {
-                            "Selection end handle"
-                        }
+                    contentDescription = handleDesc
                 }.pointerInput(layoutHandle, pageIndex, isStart) {
                     var anchor = Offset.Zero
                     var moving = Offset.Zero
@@ -1481,25 +1615,25 @@ private fun RustSelectionActionPill(
     ) {
         SelectionPillButton(
             icon = Lucide.Copy,
-            label = "Copy",
+            label = stringResource(UiR.string.action_copy),
             tint = inkColor,
             onClick = onCopy,
         )
         SelectionPillButton(
             icon = Lucide.BookOpen,
-            label = "Define",
+            label = stringResource(UiR.string.rust_selection_define),
             tint = inkColor,
             onClick = onDefine,
         )
         SelectionPillButton(
             icon = Lucide.Highlighter,
-            label = "Highlight",
+            label = stringResource(UiR.string.rust_selection_highlight),
             tint = accentColor,
             onClick = onHighlight,
         )
         SelectionPillButton(
             icon = Lucide.Pencil,
-            label = "Note",
+            label = stringResource(UiR.string.rust_selection_note),
             tint = inkColor,
             onClick = onNote,
         )
@@ -1513,7 +1647,7 @@ private fun RustSelectionActionPill(
         ) {
             Icon(
                 imageVector = Lucide.X,
-                contentDescription = "Clear selection",
+                contentDescription = stringResource(UiR.string.rust_selection_clear),
                 tint = inkColor.copy(alpha = 0.65f),
                 modifier = Modifier.size(15.dp),
             )

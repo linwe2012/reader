@@ -1869,4 +1869,12 @@
     <string name="reader_engine_webview">WebView</string>
     <string name="reader_engine_native">ネイティブ</string>
     <string name="reader_engine_rust">Rust</string>
+    <string name="rust_selection_define">辞書で調べる</string>
+    <string name="rust_selection_highlight">ハイライト</string>
+    <string name="rust_selection_note">メモ</string>
+    <string name="rust_selection_clear">選択を解除</string>
+    <string name="rust_selection_start_handle">選択開始ハンドル</string>
+    <string name="rust_selection_end_handle">選択終了ハンドル</string>
+    <string name="rust_renderer_unavailable">Rust レンダラーが利用できません</string>
+    <string name="rust_renderer_layout_failed">Rust で章をレイアウトできませんでした</string>
 </resources>
