@@ -271,6 +271,13 @@
     <string name="theme_studio_ambient_themes">氛围阅读主题</string>
     <string name="theme_studio_custom_palette">自定义配色</string>
     <string name="theme_studio_paper_base">纸张底色</string>
+    <string name="theme_studio_paper_warmth">纸张色温</string>
+    <string name="theme_studio_caption_lighter">更浅</string>
+    <string name="theme_studio_caption_darker">更深</string>
+    <string name="theme_studio_caption_cool">冷调</string>
+    <string name="theme_studio_caption_neutral">中性</string>
+    <string name="theme_studio_caption_warm">暖调</string>
+    <string name="theme_studio_fine_tune_color">精细调色（HSV 与色值）</string>
     <string name="theme_studio_caption_warm_white">暖白</string>
     <string name="theme_studio_caption_oat_linen">燕麦亚麻</string>
     <string name="theme_studio_caption_warm_night">暖夜</string>

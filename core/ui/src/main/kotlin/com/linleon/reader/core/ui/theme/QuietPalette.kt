@@ -218,9 +218,9 @@ object QuietReaderPalettes {
     val paperDarkStops: List<Pair<Float, String>> =
         listOf(
             0.00f to "#343B40",
-            0.35f to "#2B3338",
-            0.68f to "#211D24",
-            1.00f to "#141216",
+            0.35f to "#241F1A",
+            0.68f to "#1A1918",
+            1.00f to "#0F0F0F",
         )
 
     /** Continuous gradient stops for the Ink Density slider on light paper. */
@@ -396,6 +396,167 @@ object QuietReaderPalettes {
         val l1 = relativeLuminance(bg)
         val l2 = relativeLuminance(fg)
         return (maxOf(l1, l2) + CONTRAST_OFFSET) / (minOf(l1, l2) + CONTRAST_OFFSET)
+    }
+
+    private const val PAPER_LIGHT_MAX_L = 0.99f
+    private const val PAPER_LIGHT_MIN_L = 0.72f
+    private const val PAPER_DARK_MAX_L = 0.26f
+    private const val PAPER_DARK_MIN_L = 0.03f
+    private const val PAPER_DARK_TAPER_L = 0.06f
+    private const val WARM_PAPER_HUE_DEG = 34f
+    private const val COOL_PAPER_HUE_DEG = 208f
+    private const val PAPER_LIGHT_MAX_WARM_SAT = 0.36f
+    private const val PAPER_LIGHT_MAX_COOL_SAT = 0.28f
+    private const val PAPER_DARK_MAX_WARM_SAT = 0.30f
+    private const val PAPER_DARK_MAX_COOL_SAT = 0.26f
+    private const val PAPER_STOP_COUNT = 4
+
+    /**
+     * Adjusts paper lightness along [position] in `0f..1f` (`0f` = lighter, `1f` = darker) while
+     * preserving the hue and saturation of [anchorHex].
+     */
+    fun adjustPaperLightness(
+        anchorHex: String,
+        position: Float,
+        isDark: Boolean,
+    ): String {
+        val (h, s, _) = rgbToHsl(parseHexColor(anchorHex))
+        val p = position.coerceIn(0f, 1f)
+        val maxL = if (isDark) PAPER_DARK_MAX_L else PAPER_LIGHT_MAX_L
+        val minL = if (isDark) PAPER_DARK_MIN_L else PAPER_LIGHT_MIN_L
+        val targetL = maxL + (minL - maxL) * p
+        val adjustedS =
+            if (isDark && targetL < PAPER_DARK_TAPER_L) {
+                s * ((targetL - PAPER_DARK_MIN_L) / (PAPER_DARK_TAPER_L - PAPER_DARK_MIN_L)).coerceIn(0f, 1f)
+            } else {
+                s
+            }
+        return hslToHex(h, adjustedS, targetL)
+    }
+
+    /** Estimates the [adjustPaperLightness] slider position (`0f` = lighter, `1f` = darker) for [hex]. */
+    fun estimatePaperLightness(
+        hex: String,
+        isDark: Boolean,
+    ): Float {
+        val (_, _, l) = rgbToHsl(parseHexColor(hex))
+        val maxL = if (isDark) PAPER_DARK_MAX_L else PAPER_LIGHT_MAX_L
+        val minL = if (isDark) PAPER_DARK_MIN_L else PAPER_LIGHT_MIN_L
+        val span = (maxL - minL).coerceAtLeast(0.0001f)
+        return ((maxL - l) / span).coerceIn(0f, 1f)
+    }
+
+    /** Builds hue-preserving gradient stops for the Paper Base (lightness) slider anchored on [anchorHex]. */
+    fun paperLightnessStopsFor(
+        anchorHex: String,
+        isDark: Boolean,
+    ): List<Pair<Float, String>> =
+        (0..PAPER_STOP_COUNT).map { idx ->
+            val pos = idx / PAPER_STOP_COUNT.toFloat()
+            pos to adjustPaperLightness(anchorHex, pos, isDark)
+        }
+
+    /**
+     * Adjusts paper color temperature along [position] in `0f..1f` (`0f` = cool slate, `0.5f` = neutral,
+     * `1f` = warm oat/sepia) while preserving the HSL lightness of [anchorHex].
+     */
+    fun adjustPaperWarmth(
+        anchorHex: String,
+        position: Float,
+        isDark: Boolean,
+    ): String {
+        val (_, _, l) = rgbToHsl(parseHexColor(anchorHex))
+        val signed = ((position.coerceIn(0f, 1f) - 0.5f) * 2f).coerceIn(-1f, 1f)
+        val maxWarm = if (isDark) PAPER_DARK_MAX_WARM_SAT else PAPER_LIGHT_MAX_WARM_SAT
+        val maxCool = if (isDark) PAPER_DARK_MAX_COOL_SAT else PAPER_LIGHT_MAX_COOL_SAT
+        val targetH = if (signed >= 0f) WARM_PAPER_HUE_DEG else COOL_PAPER_HUE_DEG
+        val targetS = if (signed >= 0f) signed * maxWarm else (-signed) * maxCool
+        return hslToHex(targetH, targetS, l)
+    }
+
+    /** Estimates the [adjustPaperWarmth] slider position (`0f` = cool, `0.5f` = neutral, `1f` = warm). */
+    fun estimatePaperWarmth(
+        hex: String,
+        isDark: Boolean,
+    ): Float {
+        val color = parseHexColor(hex)
+        val (_, s, _) = rgbToHsl(color)
+        if (s < 0.005f) return 0.5f
+        val rbDelta = color.red - color.blue
+        val maxSat =
+            if (rbDelta >= 0f) {
+                if (isDark) PAPER_DARK_MAX_WARM_SAT else PAPER_LIGHT_MAX_WARM_SAT
+            } else {
+                if (isDark) PAPER_DARK_MAX_COOL_SAT else PAPER_LIGHT_MAX_COOL_SAT
+            }
+        val sign =
+            when {
+                rbDelta > 0.002f -> 1f
+                rbDelta < -0.002f -> -1f
+                else -> 0f
+            }
+        val normalized = (s / maxSat).coerceIn(0f, 1f)
+        return (0.5f + sign * normalized * 0.5f).coerceIn(0f, 1f)
+    }
+
+    /** Builds Cool → Neutral → Warm gradient stops at the current lightness of [anchorHex]. */
+    fun paperWarmthStopsFor(
+        anchorHex: String,
+        isDark: Boolean,
+    ): List<Pair<Float, String>> =
+        (0..PAPER_STOP_COUNT).map { idx ->
+            val pos = idx / PAPER_STOP_COUNT.toFloat()
+            pos to adjustPaperWarmth(anchorHex, pos, isDark)
+        }
+
+    private fun rgbToHsl(color: Color): FloatArray {
+        val r = color.red.coerceIn(0f, 1f)
+        val g = color.green.coerceIn(0f, 1f)
+        val b = color.blue.coerceIn(0f, 1f)
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        val delta = max - min
+        val l = (max + min) / 2f
+        val s =
+            if (delta < 0.0001f) {
+                0f
+            } else {
+                delta / (1f - kotlin.math.abs(2f * l - 1f)).coerceAtLeast(0.0001f)
+            }
+        val h =
+            when {
+                delta < 0.0001f -> 0f
+                max == r -> 60f * (((g - b) / delta) % 6f)
+                max == g -> 60f * (((b - r) / delta) + 2f)
+                else -> 60f * (((r - g) / delta) + 4f)
+            }.let { if (it < 0f) it + 360f else it }
+        return floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+    }
+
+    private fun hslToHex(
+        hueDeg: Float,
+        saturation: Float,
+        lightness: Float,
+    ): String {
+        val h = ((hueDeg % 360f) + 360f) % 360f
+        val s = saturation.coerceIn(0f, 1f)
+        val l = lightness.coerceIn(0f, 1f)
+        val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+        val x = c * (1f - kotlin.math.abs(((h / 60f) % 2f) - 1f))
+        val m = l - c / 2f
+        val (r1, g1, b1) =
+            when {
+                h < 60f -> Triple(c, x, 0f)
+                h < 120f -> Triple(x, c, 0f)
+                h < 180f -> Triple(0f, c, x)
+                h < 240f -> Triple(0f, x, c)
+                h < 300f -> Triple(x, 0f, c)
+                else -> Triple(c, 0f, x)
+            }
+        val r = ((r1 + m) * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
+        val g = ((g1 + m) * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
+        val b = ((b1 + m) * CHANNEL_MAX).roundToInt().coerceIn(0, 255)
+        return "#%02X%02X%02X".format(r, g, b)
     }
 
     /** Gently nudges [currentInkHex] toward deep umber or warm paper white for WCAG comfort. */

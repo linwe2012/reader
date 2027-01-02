@@ -271,6 +271,13 @@
     <string name="theme_studio_ambient_themes">Ambient reading themes</string>
     <string name="theme_studio_custom_palette">Custom palette</string>
     <string name="theme_studio_paper_base">Paper base</string>
+    <string name="theme_studio_paper_warmth">Paper warmth</string>
+    <string name="theme_studio_caption_lighter">Lighter</string>
+    <string name="theme_studio_caption_darker">Darker</string>
+    <string name="theme_studio_caption_cool">Cool</string>
+    <string name="theme_studio_caption_neutral">Neutral</string>
+    <string name="theme_studio_caption_warm">Warm</string>
+    <string name="theme_studio_fine_tune_color">Fine-tune color (HSV &amp; Hex)</string>
     <string name="theme_studio_caption_warm_white">Warm white</string>
     <string name="theme_studio_caption_oat_linen">Oat linen</string>
     <string name="theme_studio_caption_warm_night">Warm night</string>
