@@ -2316,7 +2316,10 @@ class ReaderViewModel(
     }
 
     fun dismissTxtTocHealthReport() {
-        val bookId = _uiState.value.book?.id?.value
+        val bookId =
+            _uiState.value.book
+                ?.id
+                ?.value
         if (!bookId.isNullOrBlank()) {
             val current = currentTxtTocOverrides(bookId)
             if (!current.hideHealthWarnings) {

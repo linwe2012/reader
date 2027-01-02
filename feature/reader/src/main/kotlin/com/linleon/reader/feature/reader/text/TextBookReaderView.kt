@@ -2093,6 +2093,7 @@ fun TextBookReaderView(
                                 accentColor = fgAccentColor,
                                 codeBg = fgCodeBg,
                                 densityFactor = density.density,
+                                fontScale = density.fontScale,
                                 publisherColorConfig = publisherColorConfig,
                                 wrapCodeBlocks = settings.wrapCodeBlocks,
                             )
@@ -7268,6 +7269,7 @@ internal class ParagraphTextMeasurer(
     private val accentColor: Color = Color.Unspecified,
     private val codeBg: Color = Color.Unspecified,
     private val densityFactor: Float = 1f,
+    private val fontScale: Float = 1f,
     private val publisherColorConfig: ReaderPublisherColorConfig = ReaderPublisherColorConfig(),
     private val wrapCodeBlocks: Boolean = false,
 ) {
@@ -7371,15 +7373,14 @@ internal class ParagraphTextMeasurer(
         val widthPx = resolveBlockWidthPx(block.layoutGroup).coerceAtLeast(1)
         val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, resolvedStyle)
         val layout =
-            runCatching {
-                textMeasurer.measure(
-                    text = annotated,
-                    style = resolvedStyle,
-                    constraints = Constraints(maxWidth = widthPx),
-                    softWrap = true,
-                    overflow = TextOverflow.Clip,
-                )
-            }.getOrNull() ?: return null
+            measureReaderJustifiedLayout(
+                textMeasurer = textMeasurer,
+                text = annotated,
+                style = resolvedStyle,
+                maxWidthPx = widthPx,
+                density = densityFactor,
+                fontScale = fontScale,
+            )?.layout ?: return null
         return MeasuredBlockLayout(
             layout = layout,
             displayText = mapping.displayText,
@@ -7418,15 +7419,14 @@ internal class ParagraphTextMeasurer(
         val widthPx = (resolveBlockWidthPx(block.layoutGroup) - widthReductionPx).coerceAtLeast(1)
         val annotated = buildStyledAnnotated(mapping.displayText, mapping.remappedSpans, style)
         val layout =
-            runCatching {
-                textMeasurer.measure(
-                    text = annotated,
-                    style = style,
-                    constraints = Constraints(maxWidth = widthPx),
-                    softWrap = true,
-                    overflow = TextOverflow.Clip,
-                )
-            }.getOrNull() ?: return null
+            measureReaderJustifiedLayout(
+                textMeasurer = textMeasurer,
+                text = annotated,
+                style = style,
+                maxWidthPx = widthPx,
+                density = densityFactor,
+                fontScale = fontScale,
+            )?.layout ?: return null
         return MeasuredBlockLayout(
             layout = layout,
             displayText = mapping.displayText,
@@ -10175,13 +10175,35 @@ private fun RichInlineText(
             }
         }
     val effectiveMaxLines = if (useContinuation) maxDisplayLines else Int.MAX_VALUE
+    val needsReaderJustification =
+        effectiveStyle.textAlign == TextAlign.Justify && inlineMath.inlineContent.isEmpty()
+    var inlineMeasuredWidthPx by remember { mutableIntStateOf(0) }
+    val inlineDensity = LocalDensity.current
+    val inlineTextMeasurer = rememberTextMeasurer(cacheSize = 8)
+    val justifiedInline =
+        remember(renderedAnnotated, effectiveStyle, inlineMeasuredWidthPx, inlineDensity, needsReaderJustification) {
+            if (needsReaderJustification && inlineMeasuredWidthPx > 0) {
+                measureReaderJustifiedLayout(
+                    textMeasurer = inlineTextMeasurer,
+                    text = renderedAnnotated,
+                    style = effectiveStyle,
+                    maxWidthPx = inlineMeasuredWidthPx,
+                    density = inlineDensity.density,
+                    fontScale = inlineDensity.fontScale,
+                )
+            } else {
+                null
+            }
+        }
+    val finalText = justifiedInline?.annotated ?: renderedAnnotated
+    val finalStyle = justifiedInline?.style ?: effectiveStyle
     Text(
-        text = renderedAnnotated,
+        text = finalText,
         inlineContent = inlineMath.inlineContent,
         color = textColor,
-        style = effectiveStyle,
+        style = finalStyle,
         maxLines = effectiveMaxLines,
-        // Split paragraphs append transparent continuation text so Android justifies the bottom line.
+        // Split paragraphs append transparent continuation text so Reader/Android justifies the bottom line.
         // Using TextOverflow.Visible prevents Compose from clipping last-line descenders (g, y, p, q)
         // at layout.size.height when hasVisualOverflow is true, while maxLines still caps rendered lines.
         overflow = resolveSplitParagraphOverflow(useContinuation),
@@ -10191,7 +10213,17 @@ private fun RichInlineText(
         },
         modifier =
             modifier
-                .drawRoundedHighlights(highlightLayout, highlightSpans)
+                .then(
+                    if (needsReaderJustification) {
+                        Modifier.onSizeChanged { size ->
+                            if (size.width > 0 && size.width != inlineMeasuredWidthPx) {
+                                inlineMeasuredWidthPx = size.width
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ).drawRoundedHighlights(highlightLayout, highlightSpans)
                 .then(
                     if (trackHitTarget && onHitTargetUpdate != null) {
                         Modifier.onGloballyPositioned { coords ->
