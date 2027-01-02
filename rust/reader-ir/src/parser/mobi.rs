@@ -10,9 +10,15 @@ use crate::{
 
 use super::css::{parse_stylesheet, CssStyleRule, MAX_RULES_PER_CHAPTER};
 use super::html::{
-    parse_html_to_chapter_with_layout, HtmlLayoutContext, HtmlLinkContext,
+    parse_html_to_chapter_with_caps, parse_html_to_chapter_with_layout, HtmlLayoutContext,
+    HtmlLinkContext,
 };
 use super::txt::decode_bytes_to_utf8;
+pub use super::build_semantic_outline_from_chapters;
+use super::{
+    html_has_heading_tag, should_replace_toc_with_semantic, toc_needs_semantic_scan,
+    MAX_OUTLINE_SCAN_BYTES, MAX_OUTLINE_SCAN_CHAPTERS,
+};
 
 pub struct MobiBook {
     pub manifest: BookManifest,
@@ -455,7 +461,7 @@ impl MobiBook {
         }
 
         // Parse native MOBI/KF8 INDX/CNCX hierarchical TOC if available
-        let toc = if ncx_index != 0xFFFF_FFFF {
+        let mut toc = if ncx_index != 0xFFFF_FFFF {
             let parsed_ncx = parse_mobi_ncx_toc(
                 header_record_idx,
                 ncx_index,
@@ -472,6 +478,42 @@ impl MobiBook {
         } else {
             fallback_toc
         };
+
+        // Semantic outline fallback when TOC is missing, single-entry, or flat
+        // despite explicit h1–h3 heading hierarchy inside chapters.
+        if toc_needs_semantic_scan(&toc, raw_chapters.len()) {
+            let mut outline_chapters: Vec<ChapterIr> = Vec::with_capacity(raw_chapters.len());
+            let mut scanned_bytes = 0usize;
+            for (i, seg) in raw_chapters.iter().enumerate().take(MAX_OUTLINE_SCAN_CHAPTERS) {
+                if scanned_bytes >= MAX_OUTLINE_SCAN_BYTES {
+                    break;
+                }
+                scanned_bytes = scanned_bytes.saturating_add(seg.len());
+                let ch_ref = &chapter_refs[i];
+                if html_has_heading_tag(seg) {
+                    outline_chapters.push(parse_html_to_chapter_with_caps(
+                        seg,
+                        ch_ref.index,
+                        &ch_ref.href,
+                        &ch_ref.title,
+                        caps,
+                    ));
+                } else {
+                    outline_chapters.push(ChapterIr {
+                        chapter_index: ch_ref.index,
+                        href: ch_ref.href.clone(),
+                        title: ch_ref.title.clone(),
+                        fallback_reason: FallbackReason::None,
+                        fallback_detail: String::new(),
+                        blocks: Vec::new(),
+                    });
+                }
+            }
+            let semantic = build_semantic_outline_from_chapters(&outline_chapters);
+            if should_replace_toc_with_semantic(&toc, raw_chapters.len(), &semantic) {
+                toc = semantic;
+            }
+        }
 
         let manifest = BookManifest {
             format,

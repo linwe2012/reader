@@ -8,7 +8,7 @@ use quick_xml::events::Event;
 use quick_xml::Reader as XmlReader;
 use crate::{
     BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, ChapterRef, EmbeddedFontFace,
-    FallbackReason, RendererCapabilities, TocNode, WritingDirection,
+    FallbackReason, RendererCapabilities, SmilSyncPoint, TocNode, WritingDirection,
 };
 use zip::ZipArchive;
 
@@ -17,8 +17,16 @@ use super::css::{
     MAX_IMPORT_DEPTH, MAX_RULES_PER_CHAPTER, MAX_STYLESHEET_BYTES, MAX_TOTAL_CSS_BYTES_PER_BOOK,
 };
 use super::html::{
-    extract_stylesheet_links, parse_html_to_chapter_with_layout, resolve_relative_path,
-    HtmlLayoutContext, HtmlLinkContext,
+    extract_stylesheet_links, parse_html_to_chapter_with_caps, parse_html_to_chapter_with_layout,
+    resolve_relative_path, HtmlLayoutContext, HtmlLinkContext,
+};
+use super::smil::{
+    parse_smil, MAX_SMIL_FILES_PER_BOOK, MAX_SMIL_FILE_BYTES, MAX_SMIL_SYNC_POINTS,
+};
+pub use super::build_semantic_outline_from_chapters;
+use super::{
+    html_has_heading_tag, should_replace_toc_with_semantic, toc_needs_semantic_scan,
+    MAX_OUTLINE_SCAN_BYTES, MAX_OUTLINE_SCAN_CHAPTERS,
 };
 
 #[derive(Debug, Clone)]
@@ -33,6 +41,7 @@ pub struct EpubBook {
     spine_hrefs: Vec<String>,
     href_to_chapter_idx: HashMap<String, i32>,
     css_manifest_hrefs: Vec<String>,
+    smil_manifest_hrefs: Vec<String>,
     caps: RendererCapabilities,
     /// Bounded per-book cache of parsed local CSS stylesheets keyed by normalized archive path.
     css_cache: HashMap<String, ParsedStylesheet>,
@@ -46,6 +55,7 @@ struct ManifestItem {
     href: String,
     media_type: String,
     properties: String,
+    media_overlay: String,
 }
 
 impl EpubBook {
@@ -169,6 +179,63 @@ impl EpubBook {
             }
         }
 
+        // Semantic outline fallback when publisher TOC is missing, single-entry, or flat
+        // despite explicit h1–h3 heading hierarchy inside the chapters.
+        if toc_needs_semantic_scan(&toc, chapters.len()) {
+            let mut outline_chapters: Vec<ChapterIr> = Vec::with_capacity(chapters.len());
+            let mut scanned_bytes = 0usize;
+            for ch_ref in chapters.iter().take(MAX_OUTLINE_SCAN_CHAPTERS) {
+                if scanned_bytes >= MAX_OUTLINE_SCAN_BYTES {
+                    break;
+                }
+                let remaining = MAX_OUTLINE_SCAN_BYTES - scanned_bytes;
+                let html_opt = read_zip_string_bounded(&mut archive, &ch_ref.href, remaining);
+                let Some(html) = html_opt else {
+                    outline_chapters.push(ChapterIr {
+                        chapter_index: ch_ref.index,
+                        href: ch_ref.href.clone(),
+                        title: ch_ref.title.clone(),
+                        fallback_reason: FallbackReason::None,
+                        fallback_detail: String::new(),
+                        blocks: Vec::new(),
+                    });
+                    continue;
+                };
+                scanned_bytes = scanned_bytes.saturating_add(html.len());
+                if html_has_heading_tag(&html) || ch_ref.title.is_empty() {
+                    outline_chapters.push(parse_html_to_chapter_with_caps(
+                        &html,
+                        ch_ref.index,
+                        &ch_ref.href,
+                        &ch_ref.title,
+                        caps,
+                    ));
+                } else {
+                    outline_chapters.push(ChapterIr {
+                        chapter_index: ch_ref.index,
+                        href: ch_ref.href.clone(),
+                        title: ch_ref.title.clone(),
+                        fallback_reason: FallbackReason::None,
+                        fallback_detail: String::new(),
+                        blocks: Vec::new(),
+                    });
+                }
+            }
+            let semantic = build_semantic_outline_from_chapters(&outline_chapters);
+            if should_replace_toc_with_semantic(&toc, chapters.len(), &semantic) {
+                toc = semantic;
+                for node in &toc {
+                    if node.chapter_index >= 0 {
+                        if let Some(ch) = chapters.get_mut(node.chapter_index as usize) {
+                            if ch.title.is_empty() {
+                                ch.title = node.title.clone();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Resolve cover resource path
         let cover_resource = parsed_opf
             .cover_href
@@ -211,6 +278,46 @@ impl EpubBook {
         css_manifest_hrefs.sort();
         css_manifest_hrefs.dedup();
 
+        // Collect SMIL Media Overlay documents in spine order first, then any remaining
+        // manifest items declared as `application/smil+xml` (or ending in `.smil`).
+        let mut smil_seen: HashSet<String> = HashSet::new();
+        let mut smil_manifest_hrefs: Vec<String> = Vec::new();
+        for idref in &parsed_opf.spine_ids {
+            if smil_manifest_hrefs.len() >= MAX_SMIL_FILES_PER_BOOK {
+                break;
+            }
+            if let Some(item) = parsed_opf.items.get(idref) {
+                let overlay_id = item.media_overlay.trim();
+                if !overlay_id.is_empty() {
+                    if let Some(overlay_item) = parsed_opf.items.get(overlay_id) {
+                        let resolved = resolve_relative_path(&opf_path, &overlay_item.href);
+                        if !resolved.is_empty() && smil_seen.insert(resolved.clone()) {
+                            smil_manifest_hrefs.push(resolved);
+                        }
+                    }
+                }
+            }
+        }
+        let mut extra_smil: Vec<String> = parsed_opf
+            .items
+            .values()
+            .filter(|it| {
+                it.media_type.eq_ignore_ascii_case("application/smil+xml")
+                    || it.href.to_ascii_lowercase().ends_with(".smil")
+            })
+            .map(|it| resolve_relative_path(&opf_path, &it.href))
+            .filter(|p| !p.is_empty())
+            .collect();
+        extra_smil.sort();
+        for p in extra_smil {
+            if smil_manifest_hrefs.len() >= MAX_SMIL_FILES_PER_BOOK {
+                break;
+            }
+            if smil_seen.insert(p.clone()) {
+                smil_manifest_hrefs.push(p);
+            }
+        }
+
         let font_obfuscation = enc_xml_opt
             .as_deref()
             .map(|xml| parse_font_obfuscation_map(xml, &parsed_opf.unique_identifier))
@@ -222,6 +329,7 @@ impl EpubBook {
             spine_hrefs,
             href_to_chapter_idx,
             css_manifest_hrefs,
+            smil_manifest_hrefs,
             caps,
             css_cache: HashMap::new(),
             css_cached_bytes: 0,
@@ -482,6 +590,29 @@ impl EpubBook {
                     });
                 }
             }
+        }
+        out
+    }
+
+    /// Loads all EPUB 3 Media Overlay (`.smil`) sync points referenced by the manifest,
+    /// in spine order followed by any remaining `application/smil+xml` manifest items.
+    pub fn load_media_overlays(&mut self) -> Vec<SmilSyncPoint> {
+        if self.smil_manifest_hrefs.is_empty() {
+            return Vec::new();
+        }
+        let paths = self.smil_manifest_hrefs.clone();
+        let mut out = Vec::new();
+        for smil_path in paths {
+            let remaining = MAX_SMIL_SYNC_POINTS.saturating_sub(out.len());
+            if remaining == 0 {
+                break;
+            }
+            let Some(xml) =
+                read_zip_string_bounded(&mut self.archive, &smil_path, MAX_SMIL_FILE_BYTES)
+            else {
+                continue;
+            };
+            out.extend(parse_smil(&xml, &smil_path, remaining));
         }
         out
     }
@@ -1006,6 +1137,7 @@ fn read_manifest_item(e: &quick_xml::events::BytesStart<'_>) -> Option<(String, 
     let mut href = String::new();
     let mut media_type = String::new();
     let mut properties = String::new();
+    let mut media_overlay = String::new();
     for attr in e.attributes().flatten() {
         let k = local_name(attr.key.as_ref()).to_ascii_lowercase();
         let v = attr.unescape_value().map(|c| c.into_owned()).unwrap_or_default();
@@ -1014,6 +1146,7 @@ fn read_manifest_item(e: &quick_xml::events::BytesStart<'_>) -> Option<(String, 
             "href" => href = v,
             "media-type" => media_type = v,
             "properties" => properties = v,
+            "media-overlay" => media_overlay = v,
             _ => {}
         }
     }
@@ -1026,6 +1159,7 @@ fn read_manifest_item(e: &quick_xml::events::BytesStart<'_>) -> Option<(String, 
             href,
             media_type,
             properties,
+            media_overlay,
         },
     ))
 }
@@ -1655,5 +1789,255 @@ mod tests {
         assert_eq!(book.manifest.fallback_reason, FallbackReason::None);
         assert_eq!(book.load_resource("OEBPS/fonts/idpf.ttf").unwrap(), raw_font);
         assert_eq!(book.load_resource("OEBPS/fonts/adobe.ttf").unwrap(), raw_font);
+    }
+
+    fn write_test_epub(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "reader_ir_{tag}_{}_{}.epub",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let file = File::create(&path).unwrap();
+        let mut zip = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default();
+        for (name, body) in files {
+            zip.start_file(*name, opts).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn epub_loads_media_overlays_in_spine_order_without_duplicates() {
+        let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+        let opf = r#"<?xml version="1.0"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Media Overlay Book</dc:title>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml" media-overlay="mo1"/>
+    <item id="ch2" href="text/ch2.xhtml" media-type="application/xhtml+xml" media-overlay="mo2"/>
+    <item id="mo2" href="smil/ch2.smil" media-type="application/smil+xml"/>
+    <item id="mo1" href="smil/ch1.smil" media-type="application/smil+xml"/>
+    <item id="mo_extra" href="smil/appendix.smil" media-type="application/smil+xml"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch1"/>
+    <itemref idref="ch2"/>
+  </spine>
+</package>"#;
+        let smil1 = r#"<?xml version="1.0"?>
+<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0">
+  <body>
+    <seq id="s1">
+      <par id="p1"><text src="../text/ch1.xhtml#p1"/><audio src="../audio/ch1.mp3" clipBegin="00:00:00.000" clipEnd="00:00:03.250"/></par>
+      <par id="p2"><text src="../text/ch1.xhtml#p2"/><audio src="../audio/ch1.mp3" clipBegin="3.25s" clipEnd="7.5s"/></par>
+    </seq>
+  </body>
+</smil>"#;
+        let smil2 = r#"<?xml version="1.0"?>
+<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0">
+  <body>
+    <par id="p1"><text src="../text/ch2.xhtml#p1"/><audio src="../audio/ch2.mp3" clipBegin="01:02.50" clipEnd="npt=65000ms"/></par>
+  </body>
+</smil>"#;
+        let smil_extra = r#"<?xml version="1.0"?>
+<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0">
+  <body>
+    <par id="p1"><text src="../text/ch2.xhtml#end"/><audio src="../audio/extra.mp3" clipBegin="0s" clipEnd="2s"/></par>
+  </body>
+</smil>"#;
+
+        let path = write_test_epub(
+            "smil",
+            &[
+                ("META-INF/container.xml", container),
+                ("OEBPS/content.opf", opf),
+                ("OEBPS/text/ch1.xhtml", "<html><body><p id='p1'>A</p><p id='p2'>B</p></body></html>"),
+                ("OEBPS/text/ch2.xhtml", "<html><body><p id='p1'>C</p><p id='end'>D</p></body></html>"),
+                ("OEBPS/smil/ch1.smil", smil1),
+                ("OEBPS/smil/ch2.smil", smil2),
+                ("OEBPS/smil/appendix.smil", smil_extra),
+            ],
+        );
+
+        let mut book = EpubBook::open(&path).unwrap();
+        let pts = book.load_media_overlays();
+        assert_eq!(pts.len(), 4);
+        assert_eq!(
+            pts[0],
+            SmilSyncPoint {
+                text_href: "OEBPS/text/ch1.xhtml".to_string(),
+                anchor_id: "p1".to_string(),
+                audio_href: "OEBPS/audio/ch1.mp3".to_string(),
+                clip_begin_ms: 0,
+                clip_end_ms: 3_250,
+            }
+        );
+        assert_eq!(pts[1].text_href, "OEBPS/text/ch1.xhtml");
+        assert_eq!(pts[1].anchor_id, "p2");
+        assert_eq!(pts[1].clip_begin_ms, 3_250);
+        assert_eq!(pts[1].clip_end_ms, 7_500);
+        assert_eq!(pts[2].text_href, "OEBPS/text/ch2.xhtml");
+        assert_eq!(pts[2].clip_begin_ms, 62_500);
+        assert_eq!(pts[2].clip_end_ms, 65_000);
+        assert_eq!(pts[3].audio_href, "OEBPS/audio/extra.mp3");
+
+        // OpenedBook forwards to EpubBook cleanly.
+        let mut opened = crate::OpenedBook::open(&path, Some(BookFormatKind::Epub)).unwrap();
+        assert_eq!(opened.load_media_overlays(), pts);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn semantic_outline_fallback_builds_hierarchy_and_preserves_rich_publisher_toc() {
+        let container = r#"<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>"#;
+        let ch1 = r#"<html><body><h1 id="p1">Part I</h1><h2 id="c1">Chapter 1</h2><h3 id="s1">Scene 1</h3><p>Text</p></body></html>"#;
+        let ch2 = r#"<html><body><h2 id="c2">Chapter 2</h2><p>More</p></body></html>"#;
+
+        // 1. Missing TOC -> hierarchical h1 -> h2 -> h3 outline across chapters.
+        let opf_no_toc = r#"<?xml version="1.0"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>No TOC</dc:title></metadata>
+  <manifest>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/><itemref idref="ch2"/></spine>
+</package>"#;
+        let path_no_toc = write_test_epub(
+            "outline_empty",
+            &[
+                ("META-INF/container.xml", container),
+                ("OEBPS/content.opf", opf_no_toc),
+                ("OEBPS/ch1.xhtml", ch1),
+                ("OEBPS/ch2.xhtml", ch2),
+            ],
+        );
+        let book_no_toc = EpubBook::open(&path_no_toc).unwrap();
+        let _ = std::fs::remove_file(&path_no_toc);
+        let summary: Vec<(&str, i32, &str, u8)> = book_no_toc
+            .manifest
+            .toc
+            .iter()
+            .map(|n| (n.title.as_str(), n.chapter_index, n.anchor_id.as_str(), n.level))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("Part I", 0, "p1", 0),
+                ("Chapter 1", 0, "c1", 1),
+                ("Scene 1", 0, "s1", 2),
+                ("Chapter 2", 1, "c2", 1),
+            ]
+        );
+
+        // 2. Flat publisher TOC in multi-section book with explicit headings -> upgraded.
+        let opf_with_nav = r#"<?xml version="1.0"?>
+<package version="3.0" xmlns="http://www.idpf.org/2007/opf">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>With Nav</dc:title></metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/><itemref idref="ch2"/></spine>
+</package>"#;
+        let flat_nav = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+  <nav epub:type="toc"><ol><li><a href="ch1.xhtml">Flat 1</a></li><li><a href="ch2.xhtml">Flat 2</a></li></ol></nav>
+</body></html>"#;
+        let path_flat = write_test_epub(
+            "outline_flat",
+            &[
+                ("META-INF/container.xml", container),
+                ("OEBPS/content.opf", opf_with_nav),
+                ("OEBPS/nav.xhtml", flat_nav),
+                ("OEBPS/ch1.xhtml", ch1),
+                ("OEBPS/ch2.xhtml", ch2),
+            ],
+        );
+        let book_flat = EpubBook::open(&path_flat).unwrap();
+        let _ = std::fs::remove_file(&path_flat);
+        assert_eq!(book_flat.manifest.toc.len(), 4);
+        assert_eq!(book_flat.manifest.toc[0].title, "Part I");
+        assert_eq!(book_flat.manifest.toc[2].level, 2);
+
+        // 3. Rich hierarchical publisher TOC -> preserved untouched.
+        let rich_nav = r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+  <nav epub:type="toc"><ol>
+    <li><a href="ch1.xhtml">Publisher Part</a><ol><li><a href="ch2.xhtml">Publisher Sub</a></li></ol></li>
+  </ol></nav>
+</body></html>"#;
+        let path_rich = write_test_epub(
+            "outline_rich",
+            &[
+                ("META-INF/container.xml", container),
+                ("OEBPS/content.opf", opf_with_nav),
+                ("OEBPS/nav.xhtml", rich_nav),
+                ("OEBPS/ch1.xhtml", ch1),
+                ("OEBPS/ch2.xhtml", ch2),
+            ],
+        );
+        let book_rich = EpubBook::open(&path_rich).unwrap();
+        let _ = std::fs::remove_file(&path_rich);
+        let rich_summary: Vec<(&str, u8)> = book_rich
+            .manifest
+            .toc
+            .iter()
+            .map(|n| (n.title.as_str(), n.level))
+            .collect();
+        assert_eq!(
+            rich_summary,
+            vec![("Publisher Part", 0), ("Publisher Sub", 1)]
+        );
+    }
+
+    #[test]
+    fn build_semantic_outline_normalizes_skipped_heading_levels() {
+        use crate::{Block, BlockStyle, Inline};
+        let chapters = vec![ChapterIr {
+            chapter_index: 0,
+            href: "ch0.xhtml".to_string(),
+            title: "Fallback".to_string(),
+            fallback_reason: FallbackReason::None,
+            fallback_detail: String::new(),
+            blocks: vec![
+                Block::Heading {
+                    level: 2,
+                    id: "a".to_string(),
+                    style: BlockStyle::default(),
+                    inlines: vec![Inline::plain("Alpha")],
+                },
+                Block::Heading {
+                    level: 3,
+                    id: "b".to_string(),
+                    style: BlockStyle::default(),
+                    inlines: vec![Inline::plain("Beta")],
+                },
+                Block::Heading {
+                    level: 2,
+                    id: "c".to_string(),
+                    style: BlockStyle::default(),
+                    inlines: vec![Inline::plain("Gamma")],
+                },
+            ],
+        }];
+        let outline = build_semantic_outline_from_chapters(&chapters);
+        let levels: Vec<(&str, u8)> = outline
+            .iter()
+            .map(|n| (n.title.as_str(), n.level))
+            .collect();
+        assert_eq!(levels, vec![("Alpha", 0), ("Beta", 1), ("Gamma", 0)]);
     }
 }

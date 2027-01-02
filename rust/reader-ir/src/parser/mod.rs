@@ -8,15 +8,145 @@ pub mod html;
 pub mod markdown;
 #[cfg(feature = "mobi")]
 pub mod mobi;
+#[cfg(feature = "epub")]
+pub mod smil;
 #[cfg(feature = "txt")]
 pub mod txt;
 
 use std::path::Path;
 
 use crate::{
-    BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, EmbeddedFontFace,
-    RendererCapabilities,
+    Block, BookFormatKind, BookManifest, ChapterIr, ChapterLayoutExt, EmbeddedFontFace,
+    RendererCapabilities, SmilSyncPoint, TocNode,
 };
+
+/// Maximum number of outline entries produced by [`build_semantic_outline_from_chapters`].
+pub const MAX_OUTLINE_NODES: usize = 5_000;
+/// Maximum number of chapters scanned during eager semantic outline fallback on open.
+#[cfg(any(feature = "epub", feature = "mobi"))]
+pub(crate) const MAX_OUTLINE_SCAN_CHAPTERS: usize = 256;
+/// Maximum total raw HTML bytes scanned during eager semantic outline fallback on open.
+#[cfg(any(feature = "epub", feature = "mobi"))]
+pub(crate) const MAX_OUTLINE_SCAN_BYTES: usize = 16 * 1024 * 1024;
+
+/// Builds a normalized hierarchical `TocNode` outline (0-based levels `0..=2`) from
+/// explicit `h1`–`h3` heading blocks across `chapters`, falling back to each chapter's
+/// non-empty title when a chapter contains no `h1`–`h3` headings.
+pub fn build_semantic_outline_from_chapters(chapters: &[ChapterIr]) -> Vec<TocNode> {
+    let mut out = Vec::new();
+    let mut level_stack: Vec<u8> = Vec::with_capacity(3);
+
+    for ch in chapters {
+        if out.len() >= MAX_OUTLINE_NODES {
+            break;
+        }
+        let mut emitted_heading = false;
+        for block in &ch.blocks {
+            if out.len() >= MAX_OUTLINE_NODES {
+                break;
+            }
+            if let Block::Heading {
+                level, id, inlines, ..
+            } = block
+            {
+                if !(1..=3).contains(level) {
+                    continue;
+                }
+                let mut raw_title = String::new();
+                for inl in inlines {
+                    inl.plain_text_into(&mut raw_title);
+                }
+                let title = normalize_outline_title(&raw_title);
+                if title.is_empty() {
+                    continue;
+                }
+                while level_stack.last().copied().is_some_and(|top| top >= *level) {
+                    level_stack.pop();
+                }
+                let normalized_level = level_stack.len().min(2) as u8;
+                level_stack.push(*level);
+                out.push(TocNode {
+                    title,
+                    href: ch.href.clone(),
+                    chapter_index: ch.chapter_index as i32,
+                    anchor_id: id.clone(),
+                    level: normalized_level,
+                });
+                emitted_heading = true;
+            }
+        }
+        if !emitted_heading && out.len() < MAX_OUTLINE_NODES {
+            let title = normalize_outline_title(&ch.title);
+            if !title.is_empty() {
+                while level_stack.last().copied().is_some_and(|top| top >= 1) {
+                    level_stack.pop();
+                }
+                let normalized_level = level_stack.len().min(2) as u8;
+                level_stack.push(1);
+                out.push(TocNode {
+                    title,
+                    href: ch.href.clone(),
+                    chapter_index: ch.chapter_index as i32,
+                    anchor_id: String::new(),
+                    level: normalized_level,
+                });
+            }
+        }
+    }
+
+    out
+}
+
+/// Returns true if an existing TOC should be replaced by `semantic` while preserving
+/// publisher TOCs that are already meaningful and hierarchical.
+pub fn should_replace_toc_with_semantic(
+    toc: &[TocNode],
+    chapter_count: usize,
+    semantic: &[TocNode],
+) -> bool {
+    if semantic.is_empty() {
+        return false;
+    }
+    if toc.is_empty() {
+        return true;
+    }
+    let semantic_has_hierarchy = semantic.iter().any(|n| n.level > 0);
+    if toc.len() <= 1 && chapter_count > 1 {
+        return semantic.len() > toc.len() || semantic_has_hierarchy;
+    }
+    // Flat multi-entry TOC in a multi-section book: only upgrade if explicit headings add hierarchy.
+    chapter_count > 1 && toc.iter().all(|n| n.level == 0) && semantic_has_hierarchy
+}
+
+pub(crate) fn toc_needs_semantic_scan(toc: &[TocNode], chapter_count: usize) -> bool {
+    toc.is_empty()
+        || (toc.len() <= 1 && chapter_count > 1)
+        || (chapter_count > 1 && toc.iter().all(|n| n.level == 0))
+}
+
+fn normalize_outline_title(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Fast zero-allocation check for `<h1` / `<h2` / `<h3` start tags in raw HTML/XHTML.
+#[cfg(any(feature = "epub", feature = "mobi"))]
+pub(crate) fn html_has_heading_tag(html: &str) -> bool {
+    let bytes = html.as_bytes();
+    let mut i = 0usize;
+    while i + 3 < bytes.len() {
+        if bytes[i] == b'<'
+            && (bytes[i + 1] == b'h' || bytes[i + 1] == b'H')
+            && matches!(bytes[i + 2], b'1' | b'2' | b'3')
+        {
+            let next = bytes[i + 3];
+            if next == b'>' || next == b'/' || next.is_ascii_whitespace() {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
 
 #[cfg(feature = "epub")]
 use self::epub::EpubBook;
@@ -219,6 +349,19 @@ impl OpenedBook {
             Self::Epub(b) => b.list_font_faces(),
             #[cfg(feature = "mobi")]
             Self::Mobi(b) => b.list_font_faces(),
+            #[cfg(feature = "txt")]
+            Self::Text(_) => Vec::new(),
+        }
+    }
+
+    /// Loads EPUB 3 Media Overlay (`.smil`) timing sync points in spine/manifest order.
+    /// Returns an empty vector for non-EPUB books or books without Media Overlays.
+    pub fn load_media_overlays(&mut self) -> Vec<SmilSyncPoint> {
+        match self {
+            #[cfg(feature = "epub")]
+            Self::Epub(b) => b.load_media_overlays(),
+            #[cfg(feature = "mobi")]
+            Self::Mobi(_) => Vec::new(),
             #[cfg(feature = "txt")]
             Self::Text(_) => Vec::new(),
         }

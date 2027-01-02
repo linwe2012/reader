@@ -5,6 +5,8 @@ use crate::{
     Block, BlockStyle, BookFormatKind, BookManifest, ChapterIr, ChapterRef, FallbackReason,
     Inline, TocNode, WritingDirection,
 };
+pub use super::build_semantic_outline_from_chapters;
+use super::should_replace_toc_with_semantic;
 
 pub struct ParsedTextBook {
     pub manifest: BookManifest,
@@ -239,7 +241,7 @@ pub fn parse_txt_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
         })
         .collect();
 
-    let toc: Vec<TocNode> = chapters
+    let mut toc: Vec<TocNode> = chapters
         .iter()
         .map(|ch| TocNode {
             title: ch.title.clone(),
@@ -249,6 +251,11 @@ pub fn parse_txt_str(raw: &str, fallback_title: &str) -> ParsedTextBook {
             level: 0,
         })
         .collect();
+
+    let semantic = build_semantic_outline_from_chapters(&chapters);
+    if should_replace_toc_with_semantic(&toc, chapters.len(), &semantic) {
+        toc = semantic;
+    }
 
     let manifest = BookManifest {
         format: BookFormatKind::Txt,
